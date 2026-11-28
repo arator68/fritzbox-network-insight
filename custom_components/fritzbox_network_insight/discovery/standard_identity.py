@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 HOST_BASE = "1.3.6.1.2.1.25.3.2.1"
@@ -73,4 +74,8 @@ def extract_standard_identity(values):
     serial = printer.get("serial_number", "") if isinstance(printer, dict) else ""
     if isinstance(serial, str) and serial.strip().lower() not in {"", "unknown", "none", "n/a", "not available"}:
         result["device_serial_number"] = serial.strip()
+    # A labelled version is evidence, not an inferred model or hardware revision.
+    versions = set(re.findall(r"\bFirmware\s+Ver(?:sion)?\.?\s*[:=]?\s*(\d+(?:\.\d+)+)\b", system, re.IGNORECASE))
+    if len(versions) == 1 and result.get("device_model"):
+        result["device_firmware_version"] = versions.pop()
     return result
