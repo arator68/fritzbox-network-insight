@@ -31,6 +31,7 @@ from .device_details import (
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
+from .discovery.standard_identity import extract_standard_identity
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -317,28 +318,27 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
         changed = False
         if mac is not None and "snmp" in protocols:
-            identified = classify_snmp_system(result_details)
-            if identified:
+            identified = {**extract_standard_identity(result_details), **classify_snmp_system(result_details)}
+            if identified or any(result_details.get(field) for field in ("device_model", "device_serial_number", "device_manufacturer")):
                 for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
                     if result_details.get(field):
                         identified[field] = result_details[field]
+                identified = {**self.device_identifications.get(mac, {}), **identified}
                 if self.device_identifications.get(mac) != identified:
                     self.device_identifications[mac] = identified
                     changed = True
-                result_details.update({
-                    "device_type": identified["detected_device_type"],
-                    "device_type_source": identified["detected_device_type_source"],
-                    "device_type_confidence": identified["device_type_confidence"],
-                    "device_manufacturer": identified["device_manufacturer"],
-                    "device_model": identified["device_model"],
-                })
+                result_details.update({key: value for key, value in identified.items() if key.startswith("device_")})
+                if identified.get("detected_device_type"):
+                    result_details["device_type"] = identified["detected_device_type"]
+                    result_details["device_type_source"] = identified["detected_device_type_source"]
                 # Update the live host record so status sensors change immediately.
                 self._update_identified_device_registry(mac, identified)
                 if publish and self.data and mac in self.data:
                     host = self.data[mac]
                     host.update(identified)
                     host.update(classify_device(host))
-                    host["device_type_confidence"] = identified["device_type_confidence"]
+                    if identified.get("device_type_confidence"):
+                        host["device_type_confidence"] = identified["device_type_confidence"]
 
         self.discovery_results[mac] = {
             "status": status,
