@@ -478,6 +478,10 @@ class FritzBoxHostStatusSensor(
         for key, field in (("hw_version", "device_hardware_version"), ("sw_version", "device_firmware_version")):
             if host.get(field):
                 info[key] = host[field]
+        if host.get("device_software_version"):
+            info["sw_version"] = host["device_software_version"]
+        if host.get("device_serial_number"):
+            info["serial_number"] = host["device_serial_number"]
         info.update(router_identity(self.coordinator, self.coordinator.entry, self._mac))
         return info
 
