@@ -247,8 +247,13 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             changes["model"] = model
         for key, field in (("hw_version", "device_hardware_version"), ("sw_version", "device_firmware_version")):
             value = identification.get(field)
+            if key == "sw_version":
+                value = identification.get("device_software_version") or value
             if value and getattr(device, key) != value:
                 changes[key] = value
+        serial = identification.get("device_serial_number")
+        if serial and getattr(device, "serial_number", None) != serial:
+            changes["serial_number"] = serial
         if changes:
             registry.async_update_device(device.id, **changes)
 
