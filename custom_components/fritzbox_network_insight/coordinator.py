@@ -314,6 +314,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if mac is not None and "snmp" in protocols:
             identified = classify_snmp_system(result_details)
             if identified:
+                for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
+                    if result_details.get(field):
+                        identified[field] = result_details[field]
                 if self.device_identifications.get(mac) != identified:
                     self.device_identifications[mac] = identified
                     changed = True
