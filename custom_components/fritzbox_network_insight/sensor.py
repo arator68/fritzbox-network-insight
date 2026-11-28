@@ -529,6 +529,8 @@ class FritzBoxHostStatusSensor(
         for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number"):
             if host.get(key):
                 attributes[key] = host[key]
+        if host.get("ha_registry"):
+            attributes["ha_registry"] = host["ha_registry"]
         # Small repeater collection status; full raw responses stay in memory.
         repeater_ip = host.get("ip_address")
         repeater_configs = self.coordinator.entry.options.get("repeaters", {})
