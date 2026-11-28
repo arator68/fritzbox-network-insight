@@ -50,3 +50,27 @@ async def async_read_standard_identity(engine: Any, user: Any, target: Any) -> d
         read(PRINTER_BASE, {16: "printer_name", 17: "serial_number"}, "printer_mib"),
     )
     return {**host, **printer}
+
+
+def extract_standard_identity(values):
+    """Extract metadata independently of device classification."""
+    def unique_row(key):
+        try:
+            rows = json.loads(values.get(key, "{}"))
+            return next(iter(rows.values())) if isinstance(rows, dict) and len(rows) == 1 else {}
+        except (ValueError, TypeError):
+            return {}
+    result = {}
+    host = unique_row("host_resources_mib_rows")
+    printer = unique_row("printer_mib_rows")
+    description = host.get("description", "") if isinstance(host, dict) else ""
+    system = str(values.get("sys_descr") or "")
+    # Only split a short device description when the leading manufacturer
+    # token is independently corroborated by the system description.
+    parts = description.strip().split(maxsplit=1)
+    if len(parts) == 2 and system.startswith(parts[0] + " ") and len(parts[1]) <= 128:
+        result["device_manufacturer"], result["device_model"] = parts
+    serial = printer.get("serial_number", "") if isinstance(printer, dict) else ""
+    if isinstance(serial, str) and serial.strip().lower() not in {"", "unknown", "none", "n/a", "not available"}:
+        result["device_serial_number"] = serial.strip()
+    return result
