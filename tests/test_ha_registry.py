@@ -21,4 +21,6 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(module.registry_observations([self.device({"b"})], {"b":module.DOMAIN}), {})
     def test_ambiguous(self):
         result = module.registry_observations([self.device({"a"}),self.device({"b"})], {"a":"brother","b":module.DOMAIN})
-        self.assertEqual(result["aabbccddeeff"], {"status":"ambiguous"})
+        self.assertEqual(result["aabbccddeeff"]["status"], "ambiguous")
+        self.assertEqual(len(result["aabbccddeeff"]["candidates"]), 2)
+        self.assertEqual(result["aabbccddeeff"]["candidates"][0]["integrations"], ["brother"])
