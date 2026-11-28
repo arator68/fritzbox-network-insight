@@ -48,11 +48,7 @@ class IdentificationStore:
                 and isinstance(value, str)
                 and 0 < len(value) <= 256
             }
-            if (
-                cleaned.get("detected_device_type")
-                and cleaned.get("detected_device_type_source")
-                and cleaned.get("device_type_confidence")
-            ):
+            if cleaned:
                 result[mac] = cleaned
         return result
 
