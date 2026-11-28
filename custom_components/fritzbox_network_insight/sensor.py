@@ -522,7 +522,7 @@ class FritzBoxHostStatusSensor(
             "interface_type": host["interface_type"],
             "seen_in_latest_scan": True,
         }
-        for key in ("device_hardware_version", "device_firmware_version"):
+        for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number"):
             if host.get(key):
                 attributes[key] = host[key]
         # Small repeater collection status; full raw responses stay in memory.
