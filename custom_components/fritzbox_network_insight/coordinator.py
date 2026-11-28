@@ -32,6 +32,7 @@ from .device_details import (
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
 from .discovery.standard_identity import extract_standard_identity
+from .discovery.ha_registry import read_registry, normalize_mac
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -633,7 +634,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._tplink_identities = {item.mac.upper(): item for item in identities}
             except Exception:
                 _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
+        registry_data = read_registry(self.hass)
         for mac, host in indexed.items():
+            host.pop("ha_registry", None)
+            if observation := registry_data.get(normalize_mac(mac)):
+                host["ha_registry"] = observation
             identity = self._tplink_identities.get(mac.upper())
             identification = self.device_identifications.get(mac)
             enrich_tplink_host(host, identity, identification)
