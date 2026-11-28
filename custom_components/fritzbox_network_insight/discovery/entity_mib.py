@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 BASE = "1.3.6.1.2.1.47.1.1.1.1"
@@ -29,6 +30,13 @@ async def async_read_entity_identity(engine: Any, user: Any, target: Any) -> dic
     """Optional bounded read; unsupported MIBs do not fail SNMP discovery."""
     from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, walk_cmd
 
+    def report(status, rows, count):
+        identity = parse_identity(rows) if status == "ok" else {}
+        return {**identity, "entity_mib_status": status if status != "ok" else ("identified" if identity else "no_unique_identity"),
+                "entity_mib_row_count": str(count),
+                "entity_mib_classes": json.dumps(rows.get(5, {})),
+                "entity_mib_parents": json.dumps(rows.get(4, {}))}
+
     async def read():
         rows: dict[int, dict[str, str]] = {}
         count = 0
@@ -37,14 +45,14 @@ async def async_read_entity_identity(engine: Any, user: Any, target: Any) -> dic
             ObjectType(ObjectIdentity(BASE)), lexicographicMode=False,
         ):
             if error or status:
-                return {}
+                return report("snmp_error", rows, count)
             for oid, value in bindings:
                 key = str(oid)
                 if not key.startswith(BASE + "."):
-                    return parse_identity(rows)
+                    return report("ok" if count else "empty", rows, count)
                 count += 1
                 if count > 2048:
-                    return {}
+                    return report("row_limit", rows, count)
                 suffix = key[len(BASE) + 1:].split(".")
                 if len(suffix) != 2 or not all(x.isdecimal() for x in suffix):
                     continue
@@ -53,9 +61,11 @@ async def async_read_entity_identity(engine: Any, user: Any, target: Any) -> dic
                     "NoSuchObject", "NoSuchInstance", "EndOfMibView"
                 }:
                     rows.setdefault(int(column), {})[index] = str(value)
-        return parse_identity(rows)
+        return report("ok" if count else "empty", rows, count)
 
     try:
         return await asyncio.wait_for(read(), timeout=6)
+    except asyncio.TimeoutError:
+        return report("timeout", {}, 0)
     except Exception:
-        return {}
+        return report("error", {}, 0)
