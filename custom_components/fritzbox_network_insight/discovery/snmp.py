@@ -59,7 +59,7 @@ class SnmpDiscoveryAdapter:
             from pysnmp.hlapi.v3arch.asyncio import (
                 ContextData, ObjectIdentity, ObjectType, SnmpEngine,
                 UdpTransportTarget, UsmUserData, get_cmd,
-                usmDESPrivProtocol, usmHMACSHAAuthProtocol,
+                usmDESPrivProtocol, usmHMACSHAAuthProtocol, usmHMACMD5AuthProtocol,
                 usmHMAC192SHA256AuthProtocol, usmAesCfb128Protocol,
             )
 
@@ -67,7 +67,7 @@ class SnmpDiscoveryAdapter:
                 settings["username"],
                 settings["auth_password"],
                 settings["priv_password"],
-                authProtocol={"SHA-1": usmHMACSHAAuthProtocol, "SHA256": usmHMAC192SHA256AuthProtocol}[settings.get("auth_protocol", "SHA-1")],
+                authProtocol={"MD5": usmHMACMD5AuthProtocol, "SHA-1": usmHMACSHAAuthProtocol, "SHA256": usmHMAC192SHA256AuthProtocol}[settings.get("auth_protocol", "SHA-1")],
                 privProtocol={"DES": usmDESPrivProtocol, "AES-128": usmAesCfb128Protocol}[settings.get("priv_protocol", "DES")],
             )
             target = await UdpTransportTarget.create(
