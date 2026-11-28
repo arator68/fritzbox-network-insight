@@ -9,6 +9,7 @@ from typing import Any
 
 from . import DiscoveryEvidence
 from .entity_mib import async_read_entity_identity
+from .standard_identity import async_read_standard_identity
 from .lldp import async_read_lldp
 from .fdb import async_read_fdb
 from .port_telemetry import async_read_port_telemetry
@@ -90,16 +91,18 @@ class SnmpDiscoveryAdapter:
                 if not values:
                     return None
                 lldp_diagnostics: dict[str, Any] = {}
-                neighbors, fdb, ports, identity = await asyncio.gather(
+                neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
                     async_read_lldp(engine, user, target, lldp_diagnostics),
                     async_read_fdb(engine, user, target),
                     async_read_port_telemetry(engine, user, target),
                     async_read_entity_identity(engine, user, target),
+                    async_read_standard_identity(engine, user, target),
                 )
             finally:
                 engine.close_dispatcher()
             self.results[mac] = {
                 **identity,
+                **standard_identity,
                 "sys_descr": values.get(SYS_DESCR, ""),
                 "sys_object_id": values.get(SYS_OBJECT_ID, ""),
                 "sys_name": values.get(SYS_NAME, ""),
