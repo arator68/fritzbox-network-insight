@@ -354,7 +354,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         return vol.Schema({
             vol.Required("mac"): vol.In(choices),
             vol.Required("snmp_username"): str,
-            vol.Required("auth_protocol", default="SHA-1"): vol.In(["SHA-1", "SHA256"]),
+            vol.Required("auth_protocol", default="SHA-1"): vol.In(["SHA-1", "SHA256", "MD5"]),
             vol.Required("auth_password"): password,
             vol.Required("priv_protocol", default="DES"): vol.In(["DES", "AES-128"]),
             vol.Required("priv_password"): password,
