@@ -336,6 +336,8 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             devices = dict(self.config_entry.options.get("snmp_devices", {}))
             devices[user_input["mac"]] = {
                 "username": user_input["snmp_username"],
+                "auth_protocol": user_input.get("auth_protocol", "SHA-1"),
+                "priv_protocol": user_input.get("priv_protocol", "DES"),
                 "auth_password": user_input["auth_password"],
                 "priv_password": user_input["priv_password"],
             }
@@ -352,6 +354,8 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         return vol.Schema({
             vol.Required("mac"): vol.In(choices),
             vol.Required("snmp_username"): str,
+            vol.Required("auth_protocol", default="SHA-1"): vol.In(["SHA-1", "SHA256"]),
             vol.Required("auth_password"): password,
+            vol.Required("priv_protocol", default="DES"): vol.In(["DES", "AES-128"]),
             vol.Required("priv_password"): password,
         })
