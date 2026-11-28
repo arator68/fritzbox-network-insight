@@ -59,14 +59,15 @@ class SnmpDiscoveryAdapter:
                 ContextData, ObjectIdentity, ObjectType, SnmpEngine,
                 UdpTransportTarget, UsmUserData, get_cmd,
                 usmDESPrivProtocol, usmHMACSHAAuthProtocol,
+                usmHMAC192SHA256AuthProtocol, usmAesCfb128Protocol,
             )
 
             user = UsmUserData(
                 settings["username"],
                 settings["auth_password"],
                 settings["priv_password"],
-                authProtocol=usmHMACSHAAuthProtocol,
-                privProtocol=usmDESPrivProtocol,
+                authProtocol={"SHA-1": usmHMACSHAAuthProtocol, "SHA256": usmHMAC192SHA256AuthProtocol}[settings.get("auth_protocol", "SHA-1")],
+                privProtocol={"DES": usmDESPrivProtocol, "AES-128": usmAesCfb128Protocol}[settings.get("priv_protocol", "DES")],
             )
             target = await UdpTransportTarget.create(
                 (str(ip), 161), timeout=2, retries=0
