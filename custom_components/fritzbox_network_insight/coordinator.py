@@ -494,6 +494,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             _LOGGER.exception("Unexpected error while retrieving FRITZ!Box hosts")
             raise UpdateFailed("Unexpected error while retrieving FRITZ!Box hosts") from err
 
+        for host in hosts:
+            _LOGGER.debug(
+                "TR-064 host before indexing: router=%s MAC=%s IP=%s name=%r active=%s interface=%s",
+                self.client.host, host.get("mac"), host.get("ip_address"),
+                host.get("name"), host.get("active"), host.get("interface_type"),
+            )
         indexed = {host["mac"]: host for host in hosts}
         # WLAN observations are optional, throttled and never fail the host scan.
         now_wlan = monotonic()
