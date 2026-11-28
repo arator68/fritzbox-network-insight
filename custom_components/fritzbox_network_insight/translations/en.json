@@ -177,6 +177,8 @@
         "data": {
           "mac": "Device",
           "snmp_username": "SNMP username",
+          "auth_protocol": "Authentication protocol",
+          "priv_protocol": "Privacy protocol",
           "auth_password": "Authentication password",
           "priv_password": "Privacy password"
         }
