@@ -26,7 +26,12 @@ def registry_observations(devices, entry_domains):
         if not external:
             continue
         if len(candidates) != 1:
-            result[mac] = {"status": "ambiguous"}
+            result[mac] = {"status": "ambiguous", "candidates": [
+                {"integrations": domains, "own_registry": own,
+                 "metadata": {field: value for field in FIELDS
+                              if isinstance(value := getattr(device, field, None), str) and value.strip()}}
+                for device, domains, own in candidates
+            ]}
             continue
         device, domains, own = external[0]
         result[mac] = {
