@@ -45,10 +45,11 @@ async def async_setup_entry(
 ) -> None:
     """Add one global and one per-device explicit discovery button."""
     coordinator: FritzBoxDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    runner = ManualDiscoveryRunner((
-        SsdpDiscoveryAdapter(),
-        SnmpDiscoveryAdapter(entry.options.get('snmp_devices', {})),
-    ))
+    def runner():
+        return ManualDiscoveryRunner((
+            SsdpDiscoveryAdapter(),
+            SnmpDiscoveryAdapter(entry.options.get('snmp_devices', {})),
+        ))
     router = router_mac(coordinator, entry)
     prune_router_host_discovery(hass, coordinator, entry)
     known_macs: set[str] = set()
@@ -92,7 +93,7 @@ class DiscoverAllButton(
         self,
         coordinator: FritzBoxDataUpdateCoordinator,
         entry: ConfigEntry,
-        runner: ManualDiscoveryRunner,
+        runner,
     ) -> None:
         super().__init__(coordinator)
         self._runner = runner
@@ -101,7 +102,7 @@ class DiscoverAllButton(
 
     async def async_press(self) -> None:
         """Perform discovery only on explicit button press."""
-        result = await self._runner.async_run(dict(self.coordinator.data or {}))
+        result = await self._runner().async_run(dict(self.coordinator.data or {}))
         await self.coordinator.async_record_manual_discovery(
             None, status=result.status, requested=result.requested, checked=result.checked, protocols=result.protocols, details=result.details
         )
@@ -124,7 +125,7 @@ class DiscoverHostButton(
         self,
         coordinator: FritzBoxDataUpdateCoordinator,
         entry: ConfigEntry,
-        runner: ManualDiscoveryRunner,
+        runner,
         mac: str,
     ) -> None:
         super().__init__(coordinator)
@@ -140,7 +141,7 @@ class DiscoverHostButton(
 
     async def async_press(self) -> None:
         """Perform discovery only for this device's MAC."""
-        result = await self._runner.async_run(
+        result = await self._runner().async_run(
             dict(self.coordinator.data or {}), self._mac
         )
         await self.coordinator.async_record_manual_discovery(

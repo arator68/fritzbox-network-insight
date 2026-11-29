@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator = FritzBoxDataUpdateCoordinator(hass, client, entry)
 
+    await coordinator.async_load_discovery_summaries()
     await coordinator.async_load_identifications()
     await coordinator.async_load_topology()
     await coordinator.async_load_fdb_topology()
@@ -280,7 +281,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrated = migrate_router_device(hass, coordinator, entry)
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    previous_options = dict(entry.options)
+
+    async def options_updated(hass: HomeAssistant, updated_entry: ConfigEntry) -> None:
+        nonlocal previous_options
+        current = dict(updated_entry.options)
+        previous = previous_options
+        previous_options = current
+        if {k: v for k, v in previous.items() if k != "snmp_devices"} != {
+            k: v for k, v in current.items() if k != "snmp_devices"
+        }:
+            await hass.config_entries.async_reload(updated_entry.entry_id)
+        elif previous.get("snmp_devices") != current.get("snmp_devices"):
+            coordinator._snmp_last_attempt = 0.0
+
+    entry.async_on_unload(entry.add_update_listener(options_updated))
     return True
 
 
@@ -301,9 +316,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload protocol adapters when user updates SNMP credentials."""
-    await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete only persistent data owned by the removed config entry.
@@ -319,6 +331,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.fdb.{entry.entry_id}",
         f"{DOMAIN}.manual_links.{entry.entry_id}",
         f"{DOMAIN}.port_history.{entry.entry_id}",
+        f"{DOMAIN}.discovery_results.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()

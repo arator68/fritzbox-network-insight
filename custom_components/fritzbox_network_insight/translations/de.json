@@ -96,7 +96,9 @@
       "wlan_connection_peer": {
         "name": "Direkt verbunden mit"
       },
-      "connection_role": {"name": "Geräterolle"},
+      "connection_role": {
+        "name": "Geräterolle"
+      },
       "connection_type": {
         "name": "Verbindungstyp"
       },
@@ -138,6 +140,9 @@
       },
       "router_fritz_os": {
         "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Letzte Geräteerkennung"
       }
     }
   },
@@ -173,12 +178,9 @@
         }
       },
       "snmp": {
-        "title": "SNMP-Gerät einrichten",
+        "title": "SNMP-Geräte verwalten",
         "data": {
-          "mac": "Gerät",
-          "snmp_username": "SNMP-Benutzername",
-          "auth_password": "Authentifizierungspasswort",
-          "priv_password": "Verschlüsselungspasswort"
+          "action": "Aktion auswählen"
         }
       },
       "repeater_test": {
@@ -195,12 +197,38 @@
           "host": "Erkannter Repeater",
           "back": "Zurück"
         }
+      },
+      "snmp_edit": {
+        "title": "SNMP-Gerät hinzufügen oder bearbeiten",
+        "data": {
+          "mac": "Gerät",
+          "snmp_username": "SNMP-Benutzername",
+          "auth_protocol": "Authentifizierungsprotokoll",
+          "priv_protocol": "Verschlüsselungsprotokoll",
+          "auth_password": "Authentifizierungspasswort",
+          "priv_password": "Verschlüsselungspasswort",
+          "enabled": "Aktiviert"
+        },
+        "description": "Beim Bearbeiten Passwörter leer lassen, um sie beizubehalten."
+      },
+      "snmp_test": {
+        "title": "SNMP-Verbindung testen",
+        "description": "{device}: {result}",
+        "data": {
+          "back": "Zurück"
+        }
       }
     },
     "error": {
       "required": "Bitte alle erforderlichen Felder ausfüllen.",
       "cannot_connect": "Verbindung fehlgeschlagen. Repeater-Adresse und Zugangsdaten prüfen.",
-      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen."
+      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen.",
+      "snmp_invalid_address": "Keine gültige lokale IPv4-Adresse.",
+      "snmp_authentication": "Authentifizierung fehlgeschlagen.",
+      "snmp_encryption": "Verschlüsselung fehlgeschlagen.",
+      "snmp_unknown_user": "SNMP-Benutzer unbekannt.",
+      "snmp_timeout": "Keine SNMP-Antwort.",
+      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."

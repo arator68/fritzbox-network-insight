@@ -13,11 +13,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
+from .discovery.tplink_interfaces import async_discover as async_discover_tplink, enrich_host as enrich_tplink_host
 from .mac_vendor import lookup_mac_vendor
 from .mesh import fetch_mesh, parse_mesh
 from .mesh_wlan_details import extract_mesh_wlan_details
@@ -30,6 +32,8 @@ from .device_details import (
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
+from .discovery.standard_identity import extract_standard_identity
+from .discovery.ha_registry import read_registry, normalize_mac
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -61,6 +65,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         entry: ConfigEntry,
     ) -> None:
         self.client = client
+        self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
+        self.discovery_summaries = {}
+        self._discovery_summary_lock = asyncio.Lock()
         self.discovery_results: dict[str | None, dict[str, Any]] = {}
         self.switch_port_telemetry_store = SwitchPortTelemetryStore(hass, entry.entry_id)
         self.device_identifications: dict[str, dict[str, str]] = {}
@@ -93,6 +100,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._repeater_diag_values: dict[str, int] = {}
         self._repeater_client_values: dict[str, dict[str, dict[str, int]]] = {}
         self._repeater_diag_observed_at: str | None = None
+        self._tplink_last_attempt: float | None = None
+        self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
         self._dns_cache: dict[str, tuple[float, str | None]] = {}
@@ -103,6 +112,32 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=DEFAULT_SCAN_INTERVAL,
         )
+
+    async def async_load_discovery_summaries(self) -> None:
+        try:
+            saved = await self.discovery_summary_store.async_load()
+            if isinstance(saved, dict):
+                self.discovery_summaries = {
+                    (None if key == "global" else key): value
+                    for key, value in saved.items() if isinstance(value, dict)
+                }
+        except Exception:
+            _LOGGER.exception("Could not restore discovery results")
+
+    async def async_save_discovery_summary(self, mac, record, mode):
+        summary = {key: record[key] for key in (
+            "status", "requested", "checked", "protocols", "last_run"
+        ) if key in record}
+        summary["discovery_mode"] = mode
+        async with self._discovery_summary_lock:
+            self.discovery_summaries[mac] = summary
+            try:
+                await self.discovery_summary_store.async_save({
+                    key if key is not None else "global": value
+                    for key, value in self.discovery_summaries.items()
+                })
+            except Exception:
+                _LOGGER.exception("Could not save discovery results")
 
     async def async_load_identifications(self) -> None:
         """Restore verified identifications before the first FRITZ!Box scan."""
@@ -230,7 +265,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def _update_identified_device_registry(
         self, mac: str, identification: dict[str, str]
     ) -> None:
-        """Update an existing HA device after verified SNMP identification."""
+        """Update an existing HA device after verified protocol identification."""
         registry = dr.async_get(self.hass)
         device = registry.async_get_device(identifiers={(DOMAIN, mac)})
         if device is None:
@@ -242,14 +277,25 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             changes["manufacturer"] = manufacturer
         if model and device.model != model:
             changes["model"] = model
+        for key, field in (("hw_version", "device_hardware_version"), ("sw_version", "device_firmware_version")):
+            value = identification.get(field)
+            if key == "sw_version":
+                value = identification.get("device_software_version") or value
+            if value and getattr(device, key) != value:
+                changes[key] = value
+        serial = identification.get("device_serial_number")
+        if serial and getattr(device, "serial_number", None) != serial:
+            changes["serial_number"] = serial
         if changes:
             registry.async_update_device(device.id, **changes)
 
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
-        protocols: tuple[str, ...] = (), details: dict[str, str] | None = None
+        protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
+        publish: bool = True, scan_hosts: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         """Publish a manual result and update verified MAC-based identification."""
+        observation_hosts = scan_hosts if scan_hosts is not None else (self.data or {})
         result_details = dict(details or {})
         # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
         # This is an observation annotation, not an inferred network edge.
@@ -259,7 +305,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if isinstance(raw_neighbors, list) and all(
                     isinstance(item, dict) for item in raw_neighbors
                 ):
-                    matched = match_lldp_neighbors(raw_neighbors, self.data or {})
+                    matched = match_lldp_neighbors(raw_neighbors, observation_hosts)
                     result_details["lldp_neighbors"] = json.dumps(
                         matched, ensure_ascii=False
                     )
@@ -295,7 +341,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             try:
                 entries = json.loads(result_details["fdb_entries"])
                 if isinstance(entries, list) and all(isinstance(item, dict) for item in entries):
-                    observations = build_fdb_observations(mac, entries, self.data or {})
+                    observations = build_fdb_observations(mac, entries, observation_hosts)
                     self.fdb_observations[mac] = observations
                     fdb_changed = True
             except (ValueError, TypeError):
@@ -303,25 +349,27 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
         changed = False
         if mac is not None and "snmp" in protocols:
-            identified = classify_snmp_system(result_details)
-            if identified:
+            identified = {**extract_standard_identity(result_details), **classify_snmp_system(result_details)}
+            if identified or any(result_details.get(field) for field in ("device_model", "device_serial_number", "device_manufacturer")):
+                for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
+                    if result_details.get(field):
+                        identified[field] = result_details[field]
+                identified = {**self.device_identifications.get(mac, {}), **identified}
                 if self.device_identifications.get(mac) != identified:
                     self.device_identifications[mac] = identified
                     changed = True
-                result_details.update({
-                    "device_type": identified["detected_device_type"],
-                    "device_type_source": identified["detected_device_type_source"],
-                    "device_type_confidence": identified["device_type_confidence"],
-                    "device_manufacturer": identified["device_manufacturer"],
-                    "device_model": identified["device_model"],
-                })
+                result_details.update({key: value for key, value in identified.items() if key.startswith("device_")})
+                if identified.get("detected_device_type"):
+                    result_details["device_type"] = identified["detected_device_type"]
+                    result_details["device_type_source"] = identified["detected_device_type_source"]
                 # Update the live host record so status sensors change immediately.
                 self._update_identified_device_registry(mac, identified)
-                if self.data and mac in self.data:
+                if publish and self.data and mac in self.data:
                     host = self.data[mac]
                     host.update(identified)
                     host.update(classify_device(host))
-                    host["device_type_confidence"] = identified["device_type_confidence"]
+                    if identified.get("device_type_confidence"):
+                        host["device_type_confidence"] = identified["device_type_confidence"]
 
         self.discovery_results[mac] = {
             "status": status,
@@ -331,6 +379,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             **result_details,
             "last_run": datetime.now(timezone.utc).isoformat(),
         }
+        self.discovery_results[mac]["discovery_mode"] = "manual" if publish else "automatic"
+        await self.async_save_discovery_summary(
+            mac, self.discovery_results[mac], self.discovery_results[mac]["discovery_mode"]
+        )
         # Manual SNMP discovery runs independently of the periodic host scan.
         # Keep only complete, verified port telemetry for restart recovery.
         # Persisted readings are last-observed, never current link assertions.
@@ -349,7 +401,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         # A manual SNMP scan must publish the switch's own IF-MIB telemetry
         # immediately. Otherwise LLDP connection sensors see stale device details
         # until the next periodic host scan.
-        if self.device_details and mac is not None:
+        if publish and self.device_details and mac is not None:
             details = self.device_details.get(mac)
             if (
                 details is not None
@@ -374,7 +426,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             add_lan_port_details(
                 self.device_details, self.discovery_results, self.fdb_observations
             )
-        self.async_update_listeners()
+        if publish:
+            self.async_update_listeners()
         if fdb_changed:
             async with self._topology_save_lock:
                 try:
@@ -428,6 +481,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             self._snmp_last_attempt = monotonic()
             adapter = SnmpDiscoveryAdapter(configured)
             for mac in sorted(configured):
+                if not configured[mac].get("enabled", True):
+                    continue
                 host = hosts.get(mac)
                 if not host:
                     continue
@@ -437,6 +492,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         continue
                     details = adapter.results.get(mac, {})
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
+                        await self.async_save_discovery_summary(mac, {
+                            "status": "responded", "requested": 1, "checked": 1,
+                            "protocols": ["snmp"], "last_run": datetime.now(timezone.utc).isoformat(),
+                        }, "automatic")
                         continue
                     # An empty automatic walk must not erase previously verified
                     # observations while Home Assistant is starting.
@@ -454,7 +513,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         continue
                     await self.async_record_manual_discovery(
                         mac, status="responded", requested=1, checked=1,
-                        protocols=("snmp",), details=details,
+                        protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
                     )
                 except Exception:
                     _LOGGER.warning("Automatic SNMP topology refresh failed for %s", mac)
@@ -475,6 +534,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             _LOGGER.exception("Unexpected error while retrieving FRITZ!Box hosts")
             raise UpdateFailed("Unexpected error while retrieving FRITZ!Box hosts") from err
 
+        for host in hosts:
+            _LOGGER.debug(
+                "TR-064 host before indexing: router=%s MAC=%s IP=%s name=%r active=%s interface=%s",
+                self.client.host, host.get("mac"), host.get("ip_address"),
+                host.get("name"), host.get("active"), host.get("interface_type"),
+            )
         indexed = {host["mac"]: host for host in hosts}
         # WLAN observations are optional, throttled and never fail the host scan.
         now_wlan = monotonic()
@@ -607,8 +672,24 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             )
         for mac, host in indexed.items():
             indexed[mac] = await self._discovery.async_enrich(host)
+        now_tplink = monotonic()
+        if self._tplink_last_attempt is None or now_tplink - self._tplink_last_attempt >= 900:
+            self._tplink_last_attempt = now_tplink
+            try:
+                identities = await async_discover_tplink(self.hass)
+                self._tplink_identities = {item.mac.upper(): item for item in identities}
+            except Exception:
+                _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
+        registry_data = read_registry(self.hass)
         for mac, host in indexed.items():
+            host.pop("ha_registry", None)
+            if observation := registry_data.get(normalize_mac(mac)):
+                host["ha_registry"] = observation
+            identity = self._tplink_identities.get(mac.upper())
             identification = self.device_identifications.get(mac)
+            enrich_tplink_host(host, identity, identification)
+            if host.get("detected_device_type_source") == "tplink_easy_smart_discovery":
+                self._update_identified_device_registry(mac, host)
             if identification:
                 host.update(identification)
             host.update(classify_device(host))

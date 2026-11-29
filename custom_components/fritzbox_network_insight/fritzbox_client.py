@@ -4,6 +4,7 @@ Blocking library calls must only be invoked from Home Assistant's executor.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fritzconnection import FritzConnection
@@ -16,6 +17,9 @@ from fritzconnection.lib.fritzhosts import FritzHosts
 
 from .device import normalize_host
 from .router_monitoring import read_router_metrics
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class FritzBoxAuthenticationError(Exception):
@@ -65,6 +69,7 @@ class FritzBoxClient:
 
         unique: dict[str, dict[str, Any]] = {}
         for raw in raw_hosts:
+            _LOGGER.debug("TR-064 raw host: router=%s row=%r", self.host, raw)
             host = normalize_host(raw)
             if host is not None:
                 # MAC address is the stable identity; retain the first record.

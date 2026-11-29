@@ -1,0 +1,60 @@
+"""Exercise the actual options methods without requiring Home Assistant."""
+import ast
+import asyncio
+from pathlib import Path
+import unittest
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
+
+class Marker:
+    def __init__(self, name, **kwargs):
+        self.name = name
+
+class Vol:
+    Required = Optional = Marker
+    Schema = staticmethod(lambda value: value)
+    In = staticmethod(lambda value: value)
+
+selector = SimpleNamespace(
+    TextSelector=lambda value: value,
+    TextSelectorConfig=lambda **kwargs: kwargs,
+    TextSelectorType=SimpleNamespace(PASSWORD="password"),
+)
+tree = ast.parse((ROOT / "config_flow.py").read_text())
+original = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SnmpOptionsFlow")
+methods = [n for n in original.body if isinstance(n, ast.AsyncFunctionDef) or isinstance(n, ast.FunctionDef) if "snmp" in n.name]
+cls = ast.ClassDef(name="Flow", bases=[], keywords=[], body=methods, decorator_list=[])
+ns = {"vol": Vol, "selector": selector}
+exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])), "<options>", "exec"), ns)
+
+class SnmpManagementTests(unittest.TestCase):
+    def setUp(self):
+        self.mac = "00:11:22:33:44:55"
+        self.old = {"username":"admin", "auth_password":"auth-secret", "priv_password":"priv-secret", "auth_protocol":"MD5", "priv_protocol":"DES"}
+        self.flow = ns["Flow"]()
+        self.flow.config_entry = SimpleNamespace(options={"snmp_devices":{self.mac:dict(self.old)}, "repeaters":{"keep":{}}})
+        self.flow._snmp_hosts = lambda: {self.mac:{"name":"Printer"}}
+        self.flow._label = lambda de,en: en
+        self.flow.async_create_entry = lambda **kwargs: kwargs["data"]
+        self.flow.async_show_form = lambda **kwargs: kwargs
+        self.flow._editing_snmp_mac = self.mac
+
+    def test_edit_preserves_passwords_and_other_options(self):
+        result = asyncio.run(self.flow.async_step_snmp_edit({"snmp_username":"admin", "auth_protocol":"MD5", "priv_protocol":"DES", "enabled":True}))
+        self.assertEqual(result["snmp_devices"][self.mac], self.old)
+        self.assertEqual(result, self.flow.config_entry.options)
+        self.assertEqual(result["repeaters"], {"keep":{}})
+
+    def test_legacy_toggle_disables_without_losing_credentials(self):
+        result = asyncio.run(self.flow.async_step_snmp({"action":"toggle:"+self.mac}))
+        self.assertEqual(result["snmp_devices"][self.mac], {**self.old,"enabled":False})
+
+    def test_remove_preserves_other_options(self):
+        result = asyncio.run(self.flow.async_step_snmp({"action":"remove:"+self.mac}))
+        self.assertEqual(result["snmp_devices"], {})
+        self.assertEqual(result["repeaters"], {"keep":{}})
+
+    def test_changed_username_preserves_passwords(self):
+        result = asyncio.run(self.flow.async_step_snmp_edit({"snmp_username":"new-user", "auth_protocol":"MD5", "priv_protocol":"DES", "enabled":True}))
+        self.assertEqual(result["snmp_devices"][self.mac], {**self.old,"username":"new-user","enabled":True})
