@@ -46,6 +46,10 @@ class TestLanPortDetails(unittest.TestCase):
             "bridge_port": "7", "connection": "reachable_via_port",
         }]}
         join.add_lan_port_details(devices, discovery, fdb)
+        original = devices[DEVICE].values("lan_switch_port")
+        for _ in range(3):
+            join.add_lan_port_details(devices, discovery, fdb)
+            self.assertEqual(devices[DEVICE].values("lan_switch_port"), original)
         item = devices[DEVICE].values("lan_switch_port")[0]
         self.assertEqual(item.value["switch_port_reported_speed_mbps"], 100)
         self.assertEqual(item.value["connection"], "reachable_via_port")
@@ -53,6 +57,8 @@ class TestLanPortDetails(unittest.TestCase):
         self.assertEqual(item.value["direct_connection"], "unknown")
         self.assertEqual(item.value["endpoint_access"], "unknown")
         self.assertNotIn("reported_speed_mbps", item.value)
+        join.add_lan_port_details(devices, discovery, {})
+        self.assertFalse(devices[DEVICE].available("lan_switch_port"))
 
     def test_wlan_peer_is_observed_not_inferred_from_switch(self):
         devices = {DEVICE: model.build_device_details(DEVICE, {
