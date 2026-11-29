@@ -51,7 +51,8 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
                   and n.name == "_async_refresh_snmp_topology")
         mac = "AA:BB:CC:DD:EE:FF"
         details = {"sys_descr": "Vendor controller Firmware Ver.1.08", "fdb_status": "unavailable"}
-        adapter = SimpleNamespace(async_discover=AsyncMock(return_value=object()), results={mac: details})
+        response = object()
+        adapter = SimpleNamespace(async_discover=AsyncMock(return_value=object()), results={mac: details}, responses={mac: response})
         import json
         from datetime import datetime, timezone
         import logging
@@ -66,11 +67,13 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _record_snmp_identity=Mock(return_value=True),
+            _device_status=SimpleNamespace(record_snmp=Mock()),
             _async_save_identifications=AsyncMock(),
             async_save_discovery_summary=AsyncMock(),
             async_record_manual_discovery=AsyncMock(),
             fdb_observations={mac: [{"existing": "observation"}]})
         await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
+        c._device_status.record_snmp.assert_called_once_with(mac, response)
         c._record_snmp_identity.assert_called_once_with(mac, details)
         c._async_save_identifications.assert_awaited_once()
         c.async_save_discovery_summary.assert_awaited_once()
