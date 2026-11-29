@@ -157,6 +157,7 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("_port_loss", devices[MAC])
         with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "up"})):
             await monitor.async_update(devices, {SW: {}}, {MAC})
+            self.assertTrue(devices[MAC]["switch_port_observations"][0]["transition_armed"])
         with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
             await monitor.async_update(devices, {SW: {}}, {MAC})
             event = devices[MAC]["_port_loss"]["loss_monotonic"]
@@ -190,4 +191,5 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(devices[MAC]["switch_port_observations"][0]["binding_evidence"],
                              "fdb_restored")
             self.assertFalse(devices[MAC]["switch_port_observations"][0]["presence_monitoring"])
+            self.assertFalse(devices[MAC]["switch_port_observations"][0]["transition_armed"])
             self.assertNotIn("_port_loss", devices[MAC])
