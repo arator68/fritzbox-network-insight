@@ -73,3 +73,37 @@ class IcmpDiscoveryTests(unittest.TestCase):
         self.assertFalse(module.neighbour_matches(HEADER + row, IP, MAC, "eth1"))
         self.assertFalse(module.neighbour_matches(HEADER + row.replace(MAC.lower(), OTHER), IP, MAC, "eth0"))
         self.assertFalse(module.neighbour_matches(HEADER + row + row.replace(MAC.lower(), OTHER), IP, MAC, "eth0"))
+
+
+class IcmpProbeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_reply_with_matching_neighbour_returns_evidence(self):
+        from unittest.mock import AsyncMock, patch
+        adapters = [{"name": "eth0", "enabled": True,
+                     "ipv4": [{"address": "192.168.1.2", "network_prefix": 24}]}]
+        network = types.SimpleNamespace(async_get_adapters=AsyncMock(return_value=adapters))
+        components = types.ModuleType("homeassistant.components")
+        components.network = network
+        ha = types.ModuleType("homeassistant")
+        ha.components = components
+        icmplib = types.ModuleType("icmplib")
+        icmplib.SocketPermissionError = type("SocketPermissionError", (Exception,), {})
+        icmplib.async_ping = AsyncMock(return_value=types.SimpleNamespace(is_alive=True))
+        row = f"{IP} 0x1 0x2 {MAC} * eth0\n"
+        hass = types.SimpleNamespace(async_add_executor_job=AsyncMock(return_value=HEADER + row))
+        hosts = {MAC: {"mac": MAC, "ip_address": IP, "active": False}}
+        with patch.dict(sys.modules, {"homeassistant": ha, "homeassistant.components": components,
+                                     "icmplib": icmplib}):
+            discovery = module.IcmpDiscovery()
+            result = await discovery.async_discover(hass, hosts, {MAC})
+            self.assertEqual(set(result), {MAC})
+            self.assertEqual(result[MAC].ip, IP)
+            icmplib.async_ping.assert_awaited_once_with(IP, count=1, timeout=1, privileged=False)
+            # Immediate repeat is throttled.
+            self.assertEqual(await discovery.async_discover(hass, hosts, {MAC}), {})
+            self.assertEqual(icmplib.async_ping.await_count, 1)
+            hass.async_add_executor_job.return_value = HEADER + row.replace(MAC, OTHER)
+            self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
+            icmplib.async_ping.return_value = types.SimpleNamespace(is_alive=False)
+            self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
+            icmplib.async_ping.side_effect = icmplib.SocketPermissionError()
+            self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
