@@ -31,8 +31,8 @@ def row(mac=MAC, index=6, name=NAME):
 def snapshot(rows):
     return {"fdb_status": "ok", "fdb_truncated": "false", "port_telemetry_status": "ok",
             "fdb_entries": json.dumps(rows),
-            "port_telemetry": json.dumps([{"if_index": 6, "interface_name": NAME},
-                {"if_index": 7, "interface_name": "port7"}])}
+            "port_telemetry": json.dumps([{"if_index": 6, "interface_name": NAME, "oper_status": "up"},
+                {"if_index": 7, "interface_name": "port7", "oper_status": "up"}])}
 
 
 def hosts():
@@ -110,3 +110,30 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(module, "_read_ports", new=AsyncMock(return_value={})):
             await monitor.async_update(devices, {SW: {}})
         self.assertNotIn("switch_port_observations", devices[MAC])
+
+
+    async def test_opt_in_requires_up_then_down_and_does_not_retime_loss(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices)
+        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+            self.assertNotIn("_port_loss", devices[MAC])
+        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "up"})):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+            event = devices[MAC]["_port_loss"]["loss_monotonic"]
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+            self.assertEqual(devices[MAC]["_port_loss"]["loss_monotonic"], event)
+            await monitor.async_update(devices, {SW: {}}, set())
+            self.assertNotIn("_port_loss", devices[MAC])
+
+    async def test_up_clears_loss(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices)
+        for status in ("up", "down", "up"):
+            with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: status})):
+                await monitor.async_update(devices, {SW: {}}, {MAC})
+                self.assertEqual("_port_loss" in devices[MAC], status == "down")
