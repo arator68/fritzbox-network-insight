@@ -44,6 +44,7 @@ class DeviceStatusResolver:
         self._snmp: dict[str, SnmpResponse] = {}
         self._icmp: dict[str, IcmpResponse] = {}
         self._last_tr064: dict[str, bool | None] = {}
+        self._contradicted_port_loss = {}
 
     def record_snmp(self, mac: str, response: SnmpResponse) -> None:
         previous = self._snmp.get(mac)
@@ -96,6 +97,10 @@ class DeviceStatusResolver:
                     or hosts.get(mac, {}).get("mac") != mac):
                 self._icmp.pop(mac, None)
 
+        self._contradicted_port_loss = {
+            mac: event for mac, event in self._contradicted_port_loss.items()
+            if mac in hosts and mac in port_selected
+        }
         for mac, host in hosts.items():
             raw = host.get("active")
             tr064 = raw if isinstance(raw, bool) else None
@@ -127,7 +132,10 @@ class DeviceStatusResolver:
                     if icmp and icmp.observed_monotonic <= event:
                         self._icmp.pop(mac, None)
                         icmp = None
-                    valid_loss = True
+                    identity = (switch, loss["if_index"], event)
+                    if response is not None or icmp is not None:
+                        self._contradicted_port_loss[mac] = identity
+                    valid_loss = self._contradicted_port_loss.get(mac) != identity
                     observations["switch_port"] = {
                         "oper_status": "down",
                         "switch_mac": switch,
@@ -135,6 +143,7 @@ class DeviceStatusResolver:
                         "interface_name": loss["interface_name"],
                         "observed_at": loss["observed_at"],
                         "evidence": "opt_in_wired_port_transition",
+                        "contradicted_by_device_reply": not valid_loss,
                     }
             if icmp:
                 observations["icmp"] = {
