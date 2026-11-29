@@ -20,3 +20,10 @@ class StandardIdentityTests(unittest.TestCase):
         values = {"sys_descr": "Vendor Firmware Ver.1.2, Firmware Ver.3.4",
                   "host_resources_mib_rows": '{"1":{"description":"Vendor Model"}}'}
         self.assertNotIn("snmp_system_firmware_version", module.extract_standard_identity(values))
+
+    def test_printer_controller_version_is_not_device_firmware(self):
+        values = {"sys_descr": "Brother NC-6700h, Firmware Ver.1.08 (11.05.12),MID 84E-201",
+                  "host_resources_mib_rows": '{"1":{"description":"Brother HL-3040CN series"}}'}
+        result = module.extract_standard_identity(values)
+        self.assertEqual(result["snmp_system_firmware_version"], "1.08")
+        self.assertNotIn("device_firmware_version", result)
