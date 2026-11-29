@@ -207,12 +207,25 @@
           "enabled": "Enabled"
         },
         "description": "Leave passwords blank when editing to retain them."
+      },
+      "snmp_test": {
+        "title": "Test SNMP connection",
+        "description": "{device}: {result}",
+        "data": {
+          "back": "Back"
+        }
       }
     },
     "error": {
       "required": "Fill all required fields.",
       "cannot_connect": "Connection failed. Check repeater address and credentials.",
-      "no_repeaters_found": "No additional repeaters detected. Check Mesh discovery or add a repeater manually."
+      "no_repeaters_found": "No additional repeaters detected. Check Mesh discovery or add a repeater manually.",
+      "snmp_invalid_address": "No valid local IPv4 address.",
+      "snmp_authentication": "Authentication failed.",
+      "snmp_encryption": "Encryption failed.",
+      "snmp_unknown_user": "Unknown SNMP user.",
+      "snmp_timeout": "No SNMP response.",
+      "snmp_protocol_error": "SNMP protocol or local library error."
     },
     "abort": {
       "no_devices": "No devices available."
