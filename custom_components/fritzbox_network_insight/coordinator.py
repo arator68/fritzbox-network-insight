@@ -22,6 +22,7 @@ from .discovery.snmp import SnmpDiscoveryAdapter
 from .discovery.tplink_interfaces import async_discover as async_discover_tplink, enrich_host as enrich_tplink_host
 from .mac_vendor import lookup_mac_vendor
 from .mesh import fetch_mesh, parse_mesh
+from .mesh_refresh import pending_mesh_refresh, mesh_refresh_due, resolve_mesh_refresh
 from .mesh_wlan_details import extract_mesh_wlan_details
 from .wlan_details import fetch_wlan_devices
 from .repeater_wlan_diagnostics import fetch_repeater_wlan_diagnostics, fetch_repeater_clients
@@ -88,6 +89,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.entry = entry
         self.mesh_topology: dict[str, Any] = {"nodes": [], "links": [], "aliases": {}}
         self._mesh_last_attempt: float = 0.0
+        self._mesh_refresh_pending: dict[str, float] = {}
         self._mesh_wlan_details: dict[str, list[dict[str, Any]]] = {}
         self._mesh_wlan_observed_at: str | None = None
         self._wlan_observations: dict[str, dict[str, dict[str, Any]]] = {}
@@ -657,9 +659,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         else:
             self._repeater_client_values = {}
         await self._async_refresh_snmp_topology(indexed)
-        # Mesh refresh every 15 minutes; keep the last successful result.
+        # Regular mesh refresh plus bounded retries for returning hosts.
         now_mesh = monotonic()
-        if not self._mesh_last_attempt or now_mesh - self._mesh_last_attempt >= 900:
+        self._mesh_refresh_pending = pending_mesh_refresh(
+            self.data, indexed, self._mesh_refresh_pending, now_mesh
+        )
+        if mesh_refresh_due(self._mesh_last_attempt, now_mesh, self._mesh_refresh_pending):
             self._mesh_last_attempt = now_mesh
             try:
                 payload = await self.hass.async_add_executor_job(
@@ -671,6 +676,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     payload, parsed_mesh.get("aliases", {})
                 )
                 self.mesh_topology = parsed_mesh
+                self._mesh_refresh_pending = resolve_mesh_refresh(
+                    self._mesh_refresh_pending, parsed_mesh
+                )
                 self._mesh_wlan_observed_at = datetime.now(timezone.utc).isoformat()
             except Exception as err:
                 _LOGGER.warning("AVM Mesh refresh failed; retaining previous data: %s", err)
