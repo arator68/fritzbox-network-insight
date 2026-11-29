@@ -19,6 +19,7 @@ ALLOWED_FIELDS = frozenset({
     "device_type_confidence", "device_manufacturer", "device_model",
     "device_hardware_version", "device_firmware_version",
     "device_software_version", "device_serial_number", "snmp_system_firmware_version",
+    "device_firmware_source",
 })
 
 
