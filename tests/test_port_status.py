@@ -1,0 +1,112 @@
+"""Test live IF-MIB diagnostics without Home Assistant or network access."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch, AsyncMock
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight" / "discovery"
+PACKAGE = "port_status_test_package"
+package = types.ModuleType(PACKAGE)
+package.__path__ = [str(ROOT)]
+sys.modules[PACKAGE] = package
+spec = importlib.util.spec_from_file_location(PACKAGE + ".port_status", ROOT / "port_status.py")
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+
+SW = "02:00:00:00:00:01"
+MAC = "02:00:00:00:00:02"
+OTHER = "02:00:00:00:00:03"
+NAME = "gigabitEthernet 1/0/6"
+
+
+def row(mac=MAC, index=6, name=NAME):
+    return {"mac": mac, "if_index": str(index), "interface_name": name,
+            "connection": "reachable_via_port"}
+
+
+def snapshot(rows):
+    return {"fdb_status": "ok", "fdb_truncated": "false", "port_telemetry_status": "ok",
+            "fdb_entries": json.dumps(rows),
+            "port_telemetry": json.dumps([{"if_index": 6, "interface_name": NAME},
+                {"if_index": 7, "interface_name": "port7"}])}
+
+
+def hosts():
+    return {SW: {"mac": SW, "device_type": "switch", "ip_address": "192.168.1.2"},
+            MAC: {"mac": MAC, "interface_type": "Ethernet", "active": True, "status_active": True}}
+
+
+class PortStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.monitor = module.PortStatusMonitor()
+        self.hosts = hosts()
+        self.config = {SW: {"enabled": True}}
+
+    def seed(self, rows=None):
+        self.monitor.record_snapshot(SW, snapshot([row()] if rows is None else rows),
+                                     self.hosts, now=100, timestamp="stamp")
+
+    def test_live_binding_and_expiration(self):
+        self.seed()
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101)[SW][0][0], MAC)
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 700), {})
+
+    def test_shared_port_or_moved_mac_rejects_binding(self):
+        self.seed()
+        self.seed([row(), row(OTHER)])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+        self.seed()
+        self.seed([row(index=7, name="port7")])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101)[SW][0][1].if_index, 7)
+
+    def test_missing_fdb_keeps_bounded_historical_binding(self):
+        self.seed()
+        self.hosts[MAC]["interface_type"] = None
+        self.seed([])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101)[SW][0][1].monotonic_at, 100)
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 700), {})
+
+    def test_wifi_and_disabled_switch_excluded(self):
+        self.seed()
+        self.hosts[MAC]["interface_type"] = "802.11"
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+        self.hosts[MAC]["interface_type"] = "Ethernet"
+        self.seed()
+        self.assertEqual(self.monitor.plan(self.hosts, {SW: {"enabled": False}}, 101), {})
+
+    def test_incomplete_snapshot_not_seeded(self):
+        details = snapshot([row()])
+        details["fdb_truncated"] = "true"
+        self.monitor.record_snapshot(SW, details, self.hosts, now=100)
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+
+    def test_unresolved_interface_not_seeded(self):
+        self.seed([row(), row(OTHER, index=8, name="unresolved")])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+
+    def test_exact_ifindex_and_name_required(self):
+        values = {f"{module.IF_NAME}.6": NAME, f"{module.IF_OPER_STATUS}.6": "2"}
+        self.assertEqual(module.parse_readings(values, {6: NAME}), {6: "down"})
+        self.assertEqual(module.parse_readings(values, {6: "wrong"}), {})
+        self.assertEqual(module.parse_readings({}, {6: NAME}), {})
+
+
+class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_down_is_diagnostic_only_and_failed_poll_clears_it(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices)
+        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
+            await monitor.async_update(devices, {SW: {}})
+        reading = devices[MAC]["switch_port_observations"][0]
+        self.assertEqual(reading["oper_status"], "down")
+        self.assertFalse(reading["direct_link_verified"])
+        self.assertTrue(devices[MAC]["active"])
+        self.assertTrue(devices[MAC]["status_active"])
+        with patch.object(module, "_read_ports", new=AsyncMock(return_value={})):
+            await monitor.async_update(devices, {SW: {}})
+        self.assertNotIn("switch_port_observations", devices[MAC])
