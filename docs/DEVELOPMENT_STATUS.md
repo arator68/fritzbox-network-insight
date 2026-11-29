@@ -1,3 +1,30 @@
+# Aktueller Entwicklungsstand – 29.11.2026
+
+**Branch:** `develop` · **Letzter Merge:** [PR #51](https://github.com/arator68/fritzbox-network-insight/pull/51), Merge-Commit `f7652f808d66b277cc51b9155e0cc1394f306b78`. Kein Merge nach main.
+
+## Abgeschlossen
+
+- TP-Link Easy Smart Discovery: MAC-basierte Identifikation per Broadcast alle 15 Minuten; TL-SG1024DE in HA OS mit Modell, Hardware und Firmware bestätigt.
+- SNMPv3 pro Gerät: SHA-1/DES (SG3428), SHA256/AES-128 (ADS-4700W), MD5/DES (HL-3040CN) praktisch bestätigt. Hinzufügen, Bearbeiten, Aktivieren, Deaktivieren, Entfernen und Verbindungstest; SNMP-Änderungen ohne Reload, unveränderte Konfiguration ebenfalls ohne Reload.
+- Standard-MIBs ENTITY-MIB, HOST-RESOURCES-MIB und Printer-MIB ergänzt. Brother-Modell und Seriennummer aus Standard-MIBs bestätigt. ENTITY-MIB bei getesteten Geräten leer.
+- HA-Geräteregistry als Diagnosequelle, keine automatische Übernahme mehrdeutiger Identitäten.
+- Router-Metadaten und automatische Erkennung ergänzt.
+- Dauerhafte SNMP-Ergebniszusammenfassung mit Modus und Zeitstempel; eigener Zeitstempelsensor. Laserdrucker: automatische Antwort um 09:35:58 MEZ; nach Deaktivierung und HA-Neustart unverändert wiederhergestellt. Keine Zugangsdaten im Ergebnisspeicher.
+- Validate #1222 für PR-Head `f08eb3610a70b8fb4c2910b92f0946432d6f2307` erfolgreich. Merge bestätigt; Post-Merge-CI zum Zeitpunkt der Dokumentation noch nicht gemeldet.
+
+## Nächste Schritte
+
+1. Fehler bei manueller Geräteerkennung: Switch-Port und Geschwindigkeit vorübergehend unbekannt. Ursache anhand aktueller Coordinator-/Detail-Datenflüsse nachweisen und Regressionstest ergänzen. Keine Topologieänderung auf Verdacht.
+2. Firmware des Netzwerkcontrollers von Gerätefirmware unterscheiden: HL-3040CN meldet sysDescr 1.08, tatsächliche Druckerfirmware laut Brother-Integration/BRAdmin 1.18.
+3. HA-Registry: feldweise sichere Identitätsauflösung, eigene und generische Tracker-Daten nicht als unabhängige Evidenz behandeln.
+4. SG3428: verfügbare Hardware-/Firmwaredaten prüfen; Router-Peer-Namen korrekt darstellen, keine erfundenen Portwerte.
+5. Temporäre TR-064-Debuglogs entfernen. Drucker-IP-Problem war veralteter FRITZ!Box-TR-064-Eintrag; durch Löschen und erneutes Anmelden behoben, keine Codekorrektur nötig.
+6. Weitere Regressionstests und offene ältere PRs gemäß vorherigem Status prüfen. Manuelle Topologieverwaltung bleibt vorerst unverändert.
+
+Neue Codearbeiten auf separatem Branch von develop. AVM-Mesh bleibt Grundlage, MAC primär, SNMP/LLDP nur bei belastbarer Evidenz, Karte reine Darstellung.
+
+---
+
 # Aktueller Entwicklungsstand – 28.11.2026
 
 **Branch:** `develop` · **Letzter Merge:** [PR #50](https://github.com/arator68/fritzbox-network-insight/pull/50), Merge-Commit `f117692972586846ef61f4b47c46ce60da3a6c6a`. `main` bleibt unverändert. Die folgenden älteren Statusabschnitte sind Historie.
