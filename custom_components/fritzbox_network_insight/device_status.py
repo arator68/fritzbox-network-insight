@@ -29,6 +29,7 @@ class SnmpResponse:
 class DeviceStatusResolver:
     def __init__(self) -> None:
         self._snmp: dict[str, SnmpResponse] = {}
+        self._last_tr064: dict[str, bool | None] = {}
 
     def record_snmp(self, mac: str, response: SnmpResponse) -> None:
         previous = self._snmp.get(mac)
@@ -45,6 +46,20 @@ class DeviceStatusResolver:
             ip = host.get("ip_address")
             if isinstance(ip, str) and ip:
                 addresses.setdefault(ip, set()).add(mac)
+        # A later AVM online -> offline transition supersedes an older reply.
+        # A reply obtained after the host-list observation remains positive.
+        for mac, host in hosts.items():
+            raw = host.get("active")
+            observed = host.get("tr064_observed_monotonic")
+            response = self._snmp.get(mac)
+            if (self._last_tr064.get(mac) is True and raw is False
+                    and isinstance(observed, (int, float)) and response is not None
+                    and response.observed_monotonic <= observed):
+                self._snmp.pop(mac, None)
+        self._last_tr064 = {
+            mac: host.get("active") if isinstance(host.get("active"), bool) else None
+            for mac, host in hosts.items()
+        }
         for mac, response in list(self._snmp.items()):
             settings = configured.get(mac)
             age = now - response.observed_monotonic
