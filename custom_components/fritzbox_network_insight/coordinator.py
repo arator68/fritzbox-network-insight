@@ -397,6 +397,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if mac is None or response_mac == mac:
                 self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
+        if publish and mac is not None and "snmp" in protocols:
+            try:
+                self._port_status_monitor.record_snapshot(mac, result_details, observation_hosts)
+            except Exception:
+                _LOGGER.debug("Optional manual port status snapshot rejected", exc_info=True)
         # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
         # This is an observation annotation, not an inferred network edge.
         if mac is not None and "lldp_neighbors" in result_details:
@@ -567,11 +572,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if evidence is None:
                         continue
                     details = adapter.results.get(mac, {})
-                    # Fresh, complete observations only; do not seed from storage.
-                    self._port_status_monitor.record_snapshot(mac, details, hosts)
                     response = adapter.responses.get(mac)
                     if response is not None:
                         self._device_status.record_snmp(mac, response)
+                    # Fresh, complete observations only; do not seed from storage.
+                    try:
+                        self._port_status_monitor.record_snapshot(mac, details, hosts)
+                    except Exception:
+                        _LOGGER.debug("Optional port status snapshot rejected", exc_info=True)
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
                         if self._record_snmp_identity(mac, dict(details)):
                             await self._async_save_identifications()
