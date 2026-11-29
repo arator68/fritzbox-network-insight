@@ -529,7 +529,10 @@ class FritzBoxHostStatusSensor(
             "interface_type": host["interface_type"],
             "seen_in_latest_scan": True,
         }
-        for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number"):
+        for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
+            if host.get(key):
+                attributes[key] = host[key]
+        for key in ("device_firmware_source", "registry_software_version", "registry_software_integrations"):
             if host.get(key):
                 attributes[key] = host[key]
         if host.get("ha_registry"):

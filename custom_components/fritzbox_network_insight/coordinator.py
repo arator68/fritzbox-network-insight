@@ -22,6 +22,7 @@ from .discovery.snmp import SnmpDiscoveryAdapter
 from .discovery.tplink_interfaces import async_discover as async_discover_tplink, enrich_host as enrich_tplink_host
 from .mac_vendor import lookup_mac_vendor
 from .mesh import fetch_mesh, parse_mesh
+from .mesh_refresh import pending_mesh_refresh, mesh_refresh_due, resolve_mesh_refresh
 from .mesh_wlan_details import extract_mesh_wlan_details
 from .wlan_details import fetch_wlan_devices
 from .repeater_wlan_diagnostics import fetch_repeater_wlan_diagnostics, fetch_repeater_clients
@@ -32,8 +33,8 @@ from .device_details import (
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
-from .discovery.standard_identity import extract_standard_identity
-from .discovery.ha_registry import read_registry, normalize_mac
+from .discovery.standard_identity import extract_standard_identity, merge_snmp_identity
+from .discovery.ha_registry import read_registry, normalize_mac, resolve_registry_software
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -88,6 +89,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.entry = entry
         self.mesh_topology: dict[str, Any] = {"nodes": [], "links": [], "aliases": {}}
         self._mesh_last_attempt: float = 0.0
+        self._mesh_refresh_pending: dict[str, float] = {}
         self._mesh_wlan_details: dict[str, list[dict[str, Any]]] = {}
         self._mesh_wlan_observed_at: str | None = None
         self._wlan_observations: dict[str, dict[str, dict[str, Any]]] = {}
@@ -289,6 +291,85 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if changes:
             registry.async_update_device(device.id, **changes)
 
+    def _refresh_registry_software(self, mac, host, identification, observation) -> bool:
+        """Refresh supplemental metadata without treating our own record as evidence."""
+        for key in ("registry_software_version", "registry_software_integrations"):
+            host.pop(key, None)
+        supplemental = resolve_registry_software(observation, identification or {})
+        host.update(supplemental)
+        if identification is None:
+            return False
+        marker = "registry_projected_software_version"
+        previous = identification.get(marker)
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+        if device is None or set(device.config_entries) != {self.entry.entry_id}:
+            return False
+        authoritative = identification.get("device_software_version") or identification.get("device_firmware_version")
+        version = supplemental.get("registry_software_version") if not authoritative else None
+        if version:
+            if device.sw_version != version:
+                registry.async_update_device(device.id, sw_version=version)
+            identification[marker] = version
+        else:
+            if not authoritative and previous and device.sw_version == previous:
+                registry.async_update_device(device.id, sw_version=None)
+            identification.pop(marker, None)
+        return previous != identification.get(marker)
+
+    def _record_snmp_identity(self, mac, result_details, publish=False) -> bool:
+        """Update protocol identity independently of FDB/LLDP availability."""
+        changed = False
+        identified = {**extract_standard_identity(result_details), **classify_snmp_system(result_details)}
+        if identified or any(result_details.get(field) for field in ("device_model", "device_serial_number", "device_manufacturer", "device_hardware_version", "device_firmware_version", "device_software_version")):
+            for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
+                if result_details.get(field):
+                    identified[field] = result_details[field]
+            previous = self.device_identifications.get(mac, {})
+            system_version = identified.get("snmp_system_firmware_version")
+            identified = merge_snmp_identity(previous, identified)
+            if previous.get("device_firmware_version") and not identified.get("device_firmware_version"):
+                if publish and self.data and mac in self.data:
+                    self.data[mac].pop("device_firmware_version", None)
+                registry = dr.async_get(self.hass)
+                device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+                if (device is not None and device.sw_version == system_version
+                        and set(device.config_entries) == {self.entry.entry_id}
+                        and not identified.get("device_software_version")):
+                    registry.async_update_device(device.id, sw_version=None)
+            if self.device_identifications.get(mac) != identified:
+                self.device_identifications[mac] = identified
+                changed = True
+            result_details.update({key: value for key, value in identified.items() if key.startswith("device_") or key == "snmp_system_firmware_version"})
+            if identified.get("detected_device_type"):
+                result_details["device_type"] = identified["detected_device_type"]
+                result_details["device_type_source"] = identified["detected_device_type_source"]
+            # Update the live host record so status sensors change immediately.
+            self._update_identified_device_registry(mac, identified)
+            if publish and self.data and mac in self.data:
+                host = self.data[mac]
+                host.update(identified)
+                observation = read_registry(self.hass).get(normalize_mac(mac))
+                if observation:
+                    host["ha_registry"] = observation
+                else:
+                    host.pop("ha_registry", None)
+                if self._refresh_registry_software(mac, host, identified, observation):
+                    self.device_identifications[mac] = identified
+                    changed = True
+                host.update(classify_device(host))
+                if identified.get("device_type_confidence"):
+                    host["device_type_confidence"] = identified["device_type_confidence"]
+
+        return changed
+
+    async def _async_save_identifications(self) -> None:
+        async with self._identification_save_lock:
+            try:
+                await self.identification_store.async_save(self.device_identifications)
+            except Exception:
+                _LOGGER.exception("Could not persist device identification")
+
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
@@ -347,29 +428,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except (ValueError, TypeError):
                 _LOGGER.debug("Invalid FDB observations; retaining previous topology")
 
-        changed = False
-        if mac is not None and "snmp" in protocols:
-            identified = {**extract_standard_identity(result_details), **classify_snmp_system(result_details)}
-            if identified or any(result_details.get(field) for field in ("device_model", "device_serial_number", "device_manufacturer")):
-                for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
-                    if result_details.get(field):
-                        identified[field] = result_details[field]
-                identified = {**self.device_identifications.get(mac, {}), **identified}
-                if self.device_identifications.get(mac) != identified:
-                    self.device_identifications[mac] = identified
-                    changed = True
-                result_details.update({key: value for key, value in identified.items() if key.startswith("device_")})
-                if identified.get("detected_device_type"):
-                    result_details["device_type"] = identified["detected_device_type"]
-                    result_details["device_type_source"] = identified["detected_device_type_source"]
-                # Update the live host record so status sensors change immediately.
-                self._update_identified_device_registry(mac, identified)
-                if publish and self.data and mac in self.data:
-                    host = self.data[mac]
-                    host.update(identified)
-                    host.update(classify_device(host))
-                    if identified.get("device_type_confidence"):
-                        host["device_type_confidence"] = identified["device_type_confidence"]
+        changed = (
+            self._record_snmp_identity(mac, result_details, publish)
+            if mac is not None and "snmp" in protocols else False
+        )
 
         self.discovery_results[mac] = {
             "status": status,
@@ -455,13 +517,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 except Exception:
                     _LOGGER.exception("Could not persist LLDP topology")
         if changed:
-            async with self._identification_save_lock:
-                try:
-                    await self.identification_store.async_save(
-                        self.device_identifications
-                    )
-                except Exception:
-                    _LOGGER.exception("Could not persist device identification")
+            await self._async_save_identifications()
 
     async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]]) -> None:
         """Periodically refresh configured switches; never invent physical links.
@@ -492,6 +548,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         continue
                     details = adapter.results.get(mac, {})
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
+                        if self._record_snmp_identity(mac, dict(details)):
+                            await self._async_save_identifications()
                         await self.async_save_discovery_summary(mac, {
                             "status": "responded", "requested": 1, "checked": 1,
                             "protocols": ["snmp"], "last_run": datetime.now(timezone.utc).isoformat(),
@@ -601,9 +659,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         else:
             self._repeater_client_values = {}
         await self._async_refresh_snmp_topology(indexed)
-        # Mesh refresh every 15 minutes; keep the last successful result.
+        # Regular mesh refresh plus bounded retries for returning hosts.
         now_mesh = monotonic()
-        if not self._mesh_last_attempt or now_mesh - self._mesh_last_attempt >= 900:
+        self._mesh_refresh_pending = pending_mesh_refresh(
+            self.data, indexed, self._mesh_refresh_pending, now_mesh
+        )
+        if mesh_refresh_due(self._mesh_last_attempt, now_mesh, self._mesh_refresh_pending):
             self._mesh_last_attempt = now_mesh
             try:
                 payload = await self.hass.async_add_executor_job(
@@ -615,6 +676,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     payload, parsed_mesh.get("aliases", {})
                 )
                 self.mesh_topology = parsed_mesh
+                self._mesh_refresh_pending = resolve_mesh_refresh(
+                    self._mesh_refresh_pending, parsed_mesh
+                )
                 self._mesh_wlan_observed_at = datetime.now(timezone.utc).isoformat()
             except Exception as err:
                 _LOGGER.warning("AVM Mesh refresh failed; retaining previous data: %s", err)
@@ -681,6 +745,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
         registry_data = read_registry(self.hass)
+        registry_projection_changed = False
         for mac, host in indexed.items():
             host.pop("ha_registry", None)
             if observation := registry_data.get(normalize_mac(mac)):
@@ -692,10 +757,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._update_identified_device_registry(mac, host)
             if identification:
                 host.update(identification)
+            if self._refresh_registry_software(mac, host, identification, host.get("ha_registry")):
+                registry_projection_changed = True
             host.update(classify_device(host))
             if identification and host.get("device_type_source") == "snmp_sys_object_id":
                 host["device_type_confidence"] = identification["device_type_confidence"]
             host.update(lookup_mac_vendor(host.get('mac')))
+        if registry_projection_changed:
+            await self._async_save_identifications()
         # Publish only successfully assembled detail snapshots after enrichment.
         # These are internal observations; entity creation is intentionally separate.
         self.device_details = {

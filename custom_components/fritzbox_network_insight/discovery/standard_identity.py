@@ -77,5 +77,17 @@ def extract_standard_identity(values):
     # A labelled version is evidence, not an inferred model or hardware revision.
     versions = set(re.findall(r"\bFirmware\s+Ver(?:sion)?\.?\s*[:=]?\s*(\d+(?:\.\d+)+)\b", system, re.IGNORECASE))
     if len(versions) == 1 and result.get("device_model"):
-        result["device_firmware_version"] = versions.pop()
+        result["snmp_system_firmware_version"] = versions.pop()
     return result
+
+
+def merge_snmp_identity(previous, observed):
+    """Merge verified metadata; retract a matching, unlabelled legacy version."""
+    merged = {**previous, **observed}
+    system_version = observed.get("snmp_system_firmware_version")
+    if observed.get("device_firmware_version"):
+        merged["device_firmware_source"] = "entity_mib"
+    elif (system_version and previous.get("device_firmware_version") == system_version
+          and not previous.get("device_firmware_source")):
+        merged.pop("device_firmware_version", None)
+    return merged
