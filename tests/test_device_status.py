@@ -108,6 +108,23 @@ class DeviceStatusTests(unittest.TestCase):
         self.assertFalse(self.apply()["status_active"])
 
 
+    def test_newer_avm_offline_supersedes_old_snmp_reply(self):
+        self.hosts[MAC]["active"] = True
+        self.record()
+        self.apply()
+        self.hosts[MAC].update(active=False, tr064_observed_monotonic=NOW+60)
+        host = self.apply(NOW+60)
+        self.assertIs(host["status_active"], False)
+        self.assertNotIn("snmp", host["online_observations"])
+
+    def test_snmp_reply_after_avm_offline_observation_can_override(self):
+        self.hosts[MAC]["active"] = True
+        self.apply()
+        self.hosts[MAC].update(active=False, tr064_observed_monotonic=NOW+60)
+        self.record(time=NOW+65)
+        self.assertIs(self.apply(NOW+66)["status_active"], True)
+
+
 class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_successful_per_device_snmp_responses_are_returned(self):
         import ast
