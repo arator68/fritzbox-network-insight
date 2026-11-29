@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_classifier import classify_device
@@ -64,6 +65,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         entry: ConfigEntry,
     ) -> None:
         self.client = client
+        self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
+        self.discovery_summaries = {}
+        self._discovery_summary_lock = asyncio.Lock()
         self.discovery_results: dict[str | None, dict[str, Any]] = {}
         self.switch_port_telemetry_store = SwitchPortTelemetryStore(hass, entry.entry_id)
         self.device_identifications: dict[str, dict[str, str]] = {}
@@ -108,6 +112,32 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=DEFAULT_SCAN_INTERVAL,
         )
+
+    async def async_load_discovery_summaries(self) -> None:
+        try:
+            saved = await self.discovery_summary_store.async_load()
+            if isinstance(saved, dict):
+                self.discovery_summaries = {
+                    (None if key == "global" else key): value
+                    for key, value in saved.items() if isinstance(value, dict)
+                }
+        except Exception:
+            _LOGGER.exception("Could not restore discovery results")
+
+    async def async_save_discovery_summary(self, mac, record, mode):
+        summary = {key: record[key] for key in (
+            "status", "requested", "checked", "protocols", "last_run"
+        ) if key in record}
+        summary["discovery_mode"] = mode
+        async with self._discovery_summary_lock:
+            self.discovery_summaries[mac] = summary
+            try:
+                await self.discovery_summary_store.async_save({
+                    key if key is not None else "global": value
+                    for key, value in self.discovery_summaries.items()
+                })
+            except Exception:
+                _LOGGER.exception("Could not save discovery results")
 
     async def async_load_identifications(self) -> None:
         """Restore verified identifications before the first FRITZ!Box scan."""
@@ -349,6 +379,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             **result_details,
             "last_run": datetime.now(timezone.utc).isoformat(),
         }
+        self.discovery_results[mac]["discovery_mode"] = "manual" if publish else "automatic"
+        await self.async_save_discovery_summary(
+            mac, self.discovery_results[mac], self.discovery_results[mac]["discovery_mode"]
+        )
         # Manual SNMP discovery runs independently of the periodic host scan.
         # Keep only complete, verified port telemetry for restart recovery.
         # Persisted readings are last-observed, never current link assertions.
@@ -458,6 +492,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         continue
                     details = adapter.results.get(mac, {})
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
+                        await self.async_save_discovery_summary(mac, {
+                            "status": "responded", "requested": 1, "checked": 1,
+                            "protocols": ["snmp"], "last_run": datetime.now(timezone.utc).isoformat(),
+                        }, "automatic")
                         continue
                     # An empty automatic walk must not erase previously verified
                     # observations while Home Assistant is starting.
