@@ -46,7 +46,7 @@ class SnmpDiscoveryAdapter:
         mac = str(host.get("mac") or "").upper()
         self.results.pop(mac, None)
         settings = self._devices.get(mac)
-        if not settings:
+        if not settings or not settings.get("enabled", True):
             return None
         try:
             ip = ipaddress.ip_address(str(host.get("ip_address") or ""))
