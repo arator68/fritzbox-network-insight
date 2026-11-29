@@ -49,8 +49,11 @@ class ManualDiscoveryResultSensor(
     def _result(self):
         """Prefer an explicit manual result; otherwise expose verified automatic identity."""
         record = self.coordinator.discovery_results.get(self._mac)
+        summary = self.coordinator.discovery_summaries.get(self._mac)
+        if summary is not None:
+            return {**(record or {}), **summary}
         if record is not None:
-            return {**record, "discovery_mode": "manual"}
+            return record
         if self._mac is None:
             metrics = getattr(self.coordinator.client, "router_metrics", {})
             if metrics.get("fritz_os"):
@@ -64,7 +67,7 @@ class ManualDiscoveryResultSensor(
 
     @property
     def native_value(self) -> str:
-        """Return the most recent result, or not_started after restart."""
+        """Return the most recent result, or not_started when no result exists."""
         record = self._result()
         status = record.get("status") if isinstance(record, dict) else None
         return status if status in self._attr_options else "not_started"
