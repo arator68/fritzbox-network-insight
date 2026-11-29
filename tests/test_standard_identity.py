@@ -27,3 +27,27 @@ class StandardIdentityTests(unittest.TestCase):
         result = module.extract_standard_identity(values)
         self.assertEqual(result["snmp_system_firmware_version"], "1.08")
         self.assertNotIn("device_firmware_version", result)
+
+    def test_migrate_matching_legacy_firmware(self):
+        previous = {"device_firmware_version": "1.08", "device_model": "Example"}
+        observed = {"snmp_system_firmware_version": "1.08"}
+        self.assertEqual(module.merge_snmp_identity(previous, observed),
+                         {"device_model": "Example", "snmp_system_firmware_version": "1.08"})
+        self.assertEqual(previous["device_firmware_version"], "1.08")
+
+    def test_keep_verified_entity_firmware(self):
+        previous = module.merge_snmp_identity({}, {"device_firmware_version": "1.08"})
+        merged = module.merge_snmp_identity(previous, {"snmp_system_firmware_version": "1.08"})
+        self.assertEqual(merged["device_firmware_version"], "1.08")
+        self.assertEqual(merged["device_firmware_source"], "entity_mib")
+
+    def test_explicit_entity_firmware_wins_over_system_version(self):
+        merged = module.merge_snmp_identity({"device_firmware_version": "1.08"},
+            {"snmp_system_firmware_version": "1.08", "device_firmware_version": "1.18"})
+        self.assertEqual(merged["device_firmware_version"], "1.18")
+        self.assertEqual(merged["snmp_system_firmware_version"], "1.08")
+
+    def test_unrelated_legacy_value_not_retracted_without_evidence(self):
+        merged = module.merge_snmp_identity({"device_firmware_version": "4.5"},
+            {"snmp_system_firmware_version": "1.08"})
+        self.assertEqual(merged["device_firmware_version"], "4.5")
