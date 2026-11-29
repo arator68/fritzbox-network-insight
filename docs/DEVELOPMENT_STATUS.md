@@ -1,8 +1,10 @@
 # Aktueller Entwicklungsstand – 29.11.2026
 
-**Branch:** `develop` · **Letzter Merge:** [PR #51](https://github.com/arator68/fritzbox-network-insight/pull/51), Merge-Commit `f7652f808d66b277cc51b9155e0cc1394f306b78`. Kein Merge nach main.
+**Branch:** `develop` · **Letzter Merge:** [PR #52](https://github.com/arator68/fritzbox-network-insight/pull/52), Merge-Commit `1bba3ece54426ee5271595f0d4136bae102654a1`. Kein Merge nach main.
 
 ## Abgeschlossen
+
+- PR #52: Abgeleitete LAN-Port-Beobachtungen werden bei erneuter Geräteerkennung neu aufgebaut statt dupliziert. Regressionstest für wiederholte Aktualisierung und entfernte FDB-Zuordnung ergänzt. Validate (Run 46244961980) erfolgreich. HA-Praxistest nach manueller Erkennung von Drucker, Scanner und SG3428: Drucker Port 1/0/7 mit 100 Mbit/s, Scanner Port 1/0/6 mit 1000 Mbit/s weiterhin korrekt; keine Ausfälle im sichtbaren Aktivitätsprotokoll. Topologie unverändert. Post-Merge-CI noch zu prüfen.
 
 - TP-Link Easy Smart Discovery: MAC-basierte Identifikation per Broadcast alle 15 Minuten; TL-SG1024DE in HA OS mit Modell, Hardware und Firmware bestätigt.
 - SNMPv3 pro Gerät: SHA-1/DES (SG3428), SHA256/AES-128 (ADS-4700W), MD5/DES (HL-3040CN) praktisch bestätigt. Hinzufügen, Bearbeiten, Aktivieren, Deaktivieren, Entfernen und Verbindungstest; SNMP-Änderungen ohne Reload, unveränderte Konfiguration ebenfalls ohne Reload.
@@ -14,12 +16,11 @@
 
 ## Nächste Schritte
 
-1. Fehler bei manueller Geräteerkennung: Switch-Port und Geschwindigkeit vorübergehend unbekannt. Ursache anhand aktueller Coordinator-/Detail-Datenflüsse nachweisen und Regressionstest ergänzen. Keine Topologieänderung auf Verdacht.
-2. Firmware des Netzwerkcontrollers von Gerätefirmware unterscheiden: HL-3040CN meldet sysDescr 1.08, tatsächliche Druckerfirmware laut Brother-Integration/BRAdmin 1.18.
-3. HA-Registry: feldweise sichere Identitätsauflösung, eigene und generische Tracker-Daten nicht als unabhängige Evidenz behandeln.
-4. SG3428: verfügbare Hardware-/Firmwaredaten prüfen; Router-Peer-Namen korrekt darstellen, keine erfundenen Portwerte.
-5. Temporäre TR-064-Debuglogs entfernen. Drucker-IP-Problem war veralteter FRITZ!Box-TR-064-Eintrag; durch Löschen und erneutes Anmelden behoben, keine Codekorrektur nötig.
-6. Weitere Regressionstests und offene ältere PRs gemäß vorherigem Status prüfen. Manuelle Topologieverwaltung bleibt vorerst unverändert.
+1. Firmware des Netzwerkcontrollers von Gerätefirmware unterscheiden: HL-3040CN meldet sysDescr 1.08, tatsächliche Druckerfirmware laut Brother-Integration/BRAdmin 1.18.
+2. HA-Registry: feldweise sichere Identitätsauflösung, eigene und generische Tracker-Daten nicht als unabhängige Evidenz behandeln.
+3. SG3428: verfügbare Hardware-/Firmwaredaten prüfen; Router-Peer-Namen korrekt darstellen, keine erfundenen Portwerte.
+4. Temporäre TR-064-Debuglogs entfernen. Drucker-IP-Problem war veralteter FRITZ!Box-TR-064-Eintrag; durch Löschen und erneutes Anmelden behoben, keine Codekorrektur nötig.
+5. Weitere Regressionstests und offene ältere PRs gemäß vorherigem Status prüfen. Manuelle Topologieverwaltung bleibt vorerst unverändert.
 
 Neue Codearbeiten auf separatem Branch von develop. AVM-Mesh bleibt Grundlage, MAC primär, SNMP/LLDP nur bei belastbarer Evidenz, Karte reine Darstellung.
 
@@ -72,9 +73,9 @@ Neue Codearbeiten auf separatem Branch von develop. AVM-Mesh bleibt Grundlage, M
 ## Offene Prüfungen vor Merge
 
 1. GitHub-Actions/CI des aktuellen PR-Heads prüfen; der PR umfasst 40 Commits und 11 Dateien, darunter auch Backend-Code, und ist noch Draft.
-2. In Home Assistant prüfen: LAN-Geräterolle, Repeater-Geräterolle, korrekte WLAN-Rolle, Stabilität der Karte bei Refresh und Verhalten bei Datenänderungen.
-3. PR-Diff und Regressionsrisiken prüfen; erst anschließend PR #48 nach `develop` mergen. **Kein Merge nach `main`.**
-4. Nach Merge diese Statusdatei auf `develop` mit dem tatsächlichen Merge-Commit und den bestätigten Testergebnissen aktualisieren.
+1. In Home Assistant prüfen: LAN-Geräterolle, Repeater-Geräterolle, korrekte WLAN-Rolle, Stabilität der Karte bei Refresh und Verhalten bei Datenänderungen.
+2. PR-Diff und Regressionsrisiken prüfen; erst anschließend PR #48 nach `develop` mergen. **Kein Merge nach `main`.**
+3. Nach Merge diese Statusdatei auf `develop` mit dem tatsächlichen Merge-Commit und den bestätigten Testergebnissen aktualisieren.
 
 ## Separat vorgemerkt: Standard-SNMP
 
@@ -188,10 +189,10 @@ Server-3
 **Vorgehen:**
 
 1. **Zuerst den aktuellen Branch/PR-Code lesen**, insbesondere `topology/internal_graph.py`, `topology/device_connections.py`, `topology/combined.py`, `coordinator.py` und relevante Tests. Nicht von einem fehlenden Feature ausgehen, das bereits implementiert wurde.
-2. Den **tatsächlichen kombinierten Topologie-Output** für SG3428-Port 2, TL-SG1024DE und Server-3 untersuchen: Sind Portgruppe, Switch-Kandidat, Branch und Evidenz bereits vorhanden, gehen sie bei der Zusammenführung verloren oder fehlt nur die Anzeige?
-3. **Gezielten Regressionstest** mit den bekannten MAC-Adressen und Port-2-FDB-Beobachtungen erstellen bzw. bestehende Tests prüfen. AVM-Mesh-`LAN:1` darf daraus keine falsche direkte physische Verbindung erzeugen.
-4. Nur die **konkret nachgewiesene Lücke** ändern. Keine neue Erkennung auf Verdacht, keine unbelegten Kabelverbindungen und keine ungefragten Umbauten.
-5. Gezielte Tests und vollständigen Diff prüfen, Ergebnis in Home Assistant validieren, dann erst über PR-Freigabe entscheiden.
+1. Den **tatsächlichen kombinierten Topologie-Output** für SG3428-Port 2, TL-SG1024DE und Server-3 untersuchen: Sind Portgruppe, Switch-Kandidat, Branch und Evidenz bereits vorhanden, gehen sie bei der Zusammenführung verloren oder fehlt nur die Anzeige?
+2. **Gezielten Regressionstest** mit den bekannten MAC-Adressen und Port-2-FDB-Beobachtungen erstellen bzw. bestehende Tests prüfen. AVM-Mesh-`LAN:1` darf daraus keine falsche direkte physische Verbindung erzeugen.
+3. Nur die **konkret nachgewiesene Lücke** ändern. Keine neue Erkennung auf Verdacht, keine unbelegten Kabelverbindungen und keine ungefragten Umbauten.
+4. Gezielte Tests und vollständigen Diff prüfen, Ergebnis in Home Assistant validieren, dann erst über PR-Freigabe entscheiden.
 
 **Noch zu verifizieren:** Ob die Daten schon korrekt im Backend ausgegeben werden und nur die Darstellung fehlt; ob die FDB-Messung im aktuellen Lauf frisch ist; ob der installierte Home-Assistant-Code exakt dem PR-Head entspricht.
 
@@ -255,9 +256,9 @@ Server-3
 ### Nächster Schritt
 
 1. WLAN-Attributmodell und Tests im Feature-Branch abschließend prüfen, insbesondere die Größe der HA-Statusattribute und die korrekte Quellzuordnung bei mehreren Mesh-Beobachtungen.
-2. Weitere kleine Verbesserungen nach Möglichkeit vor dem nächsten gemeinsamen HA-Praxistest bündeln.
-3. Nach einem einzigen HA-Neustart die WLAN-Statusattribute an einem konkreten Gerät (z. B. `sensor.fritzbox_network_insight_004b12694d2c_status`) prüfen.
-4. Erst danach über PR/Merge nach `develop` entscheiden.
+1. Weitere kleine Verbesserungen nach Möglichkeit vor dem nächsten gemeinsamen HA-Praxistest bündeln.
+2. Nach einem einzigen HA-Neustart die WLAN-Statusattribute an einem konkreten Gerät (z. B. `sensor.fritzbox_network_insight_004b12694d2c_status`) prüfen.
+3. Erst danach über PR/Merge nach `develop` entscheiden.
 
 **Hinweis:** Abschnitte 1–8 dokumentieren frühere Zwischenstände und sind nicht als aktuelle PR-/CI-Aussagen zu lesen. Insbesondere die damaligen Aussagen zu PR #32 sind historische Momentaufnahmen.
 
