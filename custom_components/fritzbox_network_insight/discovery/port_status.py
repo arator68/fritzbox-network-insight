@@ -62,10 +62,13 @@ class PortStatusMonitor:
         now = monotonic() if now is None else now
         timestamp = timestamp or datetime.now(timezone.utc).isoformat()
         identities = {}
+        up_ports = set()
         for port in ports:
             index, name = port.get("if_index"), port.get("interface_name")
             if type(index) is int and index > 0 and isinstance(name, str) and name:
                 identities.setdefault(index, set()).add(name)
+                if port.get("oper_status") == "up":
+                    up_ports.add(index)
         by_port = {}
         by_mac = {}
         for row in rows:
@@ -92,7 +95,7 @@ class PortStatusMonitor:
                     or identities.get(binding.if_index) != {binding.interface_name}):
                 self.bindings.pop(key, None)
         for index, occupants in by_port.items():
-            if len(occupants) != 1 or len(identities.get(index, ())) != 1:
+            if index not in up_ports or len(occupants) != 1 or len(identities.get(index, ())) != 1:
                 continue
             mac = next(iter(occupants))
             host = hosts.get(mac, {})
@@ -102,7 +105,7 @@ class PortStatusMonitor:
             self.bindings[(switch, mac)] = PortBinding(
                 switch, index, next(iter(identities[index])), timestamp, now)
 
-    def plan(self, hosts, configured, now):
+    def plan(self, hosts, configured, now, selected=()):
         candidates = {}
         addresses = {}
         for mac, host in hosts.items():
@@ -130,10 +133,11 @@ class PortStatusMonitor:
                   for _, binding in entries}
         self.attempts = {key: value for key, value in self.attempts.items() if key in active}
         switches = sorted(candidates, key=lambda switch: (
+            not any(mac in selected for mac, _ in candidates[switch]),
             min(self.attempts.get((switch, b.if_index), float("-inf")) for _, b in candidates[switch]),
             switch))[:MAX_SWITCHES]
         return {switch: sorted(candidates[switch], key=lambda item: (
-            self.attempts.get((switch, item[1].if_index), float("-inf")), item[1].if_index))[:MAX_PORTS]
+            item[0] not in selected, self.attempts.get((switch, item[1].if_index), float("-inf")), item[1].if_index))[:MAX_PORTS]
                 for switch in switches}
 
     async def async_update(self, hosts, configured, selected=()):
@@ -141,7 +145,7 @@ class PortStatusMonitor:
         for host in hosts.values():
             host.pop("switch_port_observations", None)
             host.pop("_port_loss", None)
-        plan = self.plan(hosts, configured, monotonic())
+        plan = self.plan(hosts, configured, monotonic(), selected)
         # All candidates, not just scheduled ones, count towards ambiguity.
         counts = {}
         for switch, mac in self.bindings:
