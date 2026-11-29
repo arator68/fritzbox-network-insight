@@ -354,11 +354,29 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
                     if result_details.get(field):
                         identified[field] = result_details[field]
-                identified = {**self.device_identifications.get(mac, {}), **identified}
+                previous = self.device_identifications.get(mac, {})
+                # Older releases promoted sysDescr firmware to device firmware.
+                # Retract only a matching legacy value, not explicit ENTITY-MIB data.
+                system_version = identified.get("snmp_system_firmware_version")
+                retract = (
+                    system_version and previous.get("device_firmware_version") == system_version
+                    and not identified.get("device_firmware_version")
+                )
+                identified = {**previous, **identified}
+                if retract:
+                    identified.pop("device_firmware_version", None)
+                    if publish and self.data and mac in self.data:
+                        self.data[mac].pop("device_firmware_version", None)
+                    registry = dr.async_get(self.hass)
+                    device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+                    if (device is not None and device.sw_version == system_version
+                            and set(device.config_entries) == {self.entry.entry_id}
+                            and not identified.get("device_software_version")):
+                        registry.async_update_device(device.id, sw_version=None)
                 if self.device_identifications.get(mac) != identified:
                     self.device_identifications[mac] = identified
                     changed = True
-                result_details.update({key: value for key, value in identified.items() if key.startswith("device_")})
+                result_details.update({key: value for key, value in identified.items() if key.startswith("device_") or key == "snmp_system_firmware_version"})
                 if identified.get("detected_device_type"):
                     result_details["device_type"] = identified["detected_device_type"]
                     result_details["device_type_source"] = identified["detected_device_type_source"]
