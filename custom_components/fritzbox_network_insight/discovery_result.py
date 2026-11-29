@@ -79,3 +79,28 @@ class ManualDiscoveryResultSensor(
         if record is None:
             return {"last_run": None, "requested": 0, "checked": 0}
         return dict(record)
+
+
+class DiscoveryTimestampSensor(ManualDiscoveryResultSensor):
+    """Expose completion time from the same record as the result sensor."""
+
+    _attr_translation_key = "discovery_timestamp"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_options = None
+
+    def __init__(self, coordinator, entry, mac=None):
+        super().__init__(coordinator, entry, mac)
+        self._attr_unique_id = self._attr_unique_id.replace("manual_discovery_result", "discovery_timestamp")
+        if mac is not None:
+            self.entity_id = self.entity_id.replace("discovery_result", "discovery_timestamp")
+
+    @property
+    def native_value(self):
+        from homeassistant.util.dt import parse_datetime
+        record = self._result() or {}
+        value = record.get("last_run")
+        return parse_datetime(value) if isinstance(value, str) else None
+
+    @property
+    def extra_state_attributes(self):
+        return {}
