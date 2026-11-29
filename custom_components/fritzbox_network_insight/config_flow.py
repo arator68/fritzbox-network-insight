@@ -317,45 +317,99 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             vol.Required("enabled", default=current.get("enabled", True)): bool,
         })
 
-    async def async_step_snmp(self, user_input=None):
-        """Keep the existing SNMP configuration independent of repeaters."""
+    def _snmp_hosts(self):
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        hosts = (coordinator.data or {}) if coordinator is not None else {}
-        choices = {
-            mac: f"{host.get('name') or mac} ({mac})"
-            for mac, host in sorted(hosts.items())
+        return (coordinator.data or {}) if coordinator is not None else {}
+
+    def _snmp_configs(self):
+        return dict(self.config_entry.options.get("snmp_devices", {}))
+
+    def _save_snmp(self, devices):
+        return self.async_create_entry(
+            title="", data={**self.config_entry.options, "snmp_devices": devices},
+        )
+
+    async def async_step_snmp(self, user_input=None):
+        devices = self._snmp_configs()
+        hosts = self._snmp_hosts()
+        if user_input is not None:
+            action = user_input["action"]
+            if action == "__back__":
+                return await self.async_step_init()
+            if action == "__add__":
+                self._editing_snmp_mac = None
+                return await self.async_step_snmp_edit()
+            operation, mac = action.split(":", 1)
+            if mac in devices:
+                if operation == "edit":
+                    self._editing_snmp_mac = mac
+                    return await self.async_step_snmp_edit()
+                if operation == "toggle":
+                    devices[mac] = {**devices[mac], "enabled": not devices[mac].get("enabled", True)}
+                elif operation == "remove":
+                    devices.pop(mac)
+                else:
+                    return await self.async_step_snmp()
+                return self._save_snmp(devices)
+        actions = {
+            "__add__": self._label("SNMP-Gerät hinzufügen", "Add SNMP device"),
+            "__back__": self._label("Zurück", "Back"),
         }
+        for mac, config in sorted(devices.items()):
+            name = hosts.get(mac, {}).get("name") or mac
+            enabled = config.get("enabled", True)
+            state = self._label("aktiviert", "enabled") if enabled else self._label("deaktiviert", "disabled")
+            display = f"{name} ({mac})"
+            actions[f"edit:{mac}"] = f"{self._label('Bearbeiten', 'Edit')}: {display} ({state})"
+            actions[f"toggle:{mac}"] = f"{self._label('Deaktivieren', 'Disable') if enabled else self._label('Aktivieren', 'Enable')}: {display}"
+            actions[f"remove:{mac}"] = f"{self._label('Entfernen', 'Remove')}: {display}"
+        return self.async_show_form(
+            step_id="snmp", data_schema=vol.Schema({vol.Required("action"): vol.In(actions)}),
+        )
+
+    async def async_step_snmp_edit(self, user_input=None):
+        devices = self._snmp_configs()
+        mac = getattr(self, "_editing_snmp_mac", None)
+        current = devices.get(mac, {})
+        choices = {
+            key: f"{host.get('name') or key} ({key})"
+            for key, host in sorted(self._snmp_hosts().items()) if key not in devices
+        }
+        if mac:
+            choices = {mac: f"{self._snmp_hosts().get(mac, {}).get('name') or mac} ({mac})"}
         if not choices:
             return self.async_abort(reason="no_devices")
+        errors = {}
         if user_input is not None:
-            if not all(user_input.get(k) for k in ("snmp_username", "auth_password", "priv_password")):
-                return self.async_show_form(
-                    step_id="snmp", data_schema=self._snmp_schema(choices),
-                    errors={"base": "required"},
-                )
-            devices = dict(self.config_entry.options.get("snmp_devices", {}))
-            devices[user_input["mac"]] = {
-                "username": user_input["snmp_username"],
-                "auth_protocol": user_input.get("auth_protocol", "SHA-1"),
-                "priv_protocol": user_input.get("priv_protocol", "DES"),
-                "auth_password": user_input["auth_password"],
-                "priv_password": user_input["priv_password"],
-            }
-            return self.async_create_entry(
-                title="", data={**self.config_entry.options, "snmp_devices": devices},
-            )
-        return self.async_show_form(step_id="snmp", data_schema=self._snmp_schema(choices))
-
-    @staticmethod
-    def _snmp_schema(choices):
+            target = mac or user_input["mac"]
+            username = user_input["snmp_username"].strip()
+            auth = user_input.get("auth_password") or current.get("auth_password")
+            priv = user_input.get("priv_password") or current.get("priv_password")
+            if not all((username, auth, priv)):
+                errors["base"] = "required"
+            else:
+                devices[target] = {
+                    **current, "username": username,
+                    "auth_protocol": user_input["auth_protocol"],
+                    "priv_protocol": user_input["priv_protocol"],
+                    "auth_password": auth, "priv_password": priv,
+                    "enabled": user_input["enabled"],
+                }
+                return self._save_snmp(devices)
         password = selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
         )
-        return vol.Schema({
-            vol.Required("mac"): vol.In(choices),
-            vol.Required("snmp_username"): str,
-            vol.Required("auth_protocol", default="SHA-1"): vol.In(["SHA-1", "SHA256", "MD5"]),
-            vol.Required("auth_password"): password,
-            vol.Required("priv_protocol", default="DES"): vol.In(["DES", "AES-128"]),
-            vol.Required("priv_password"): password,
+        fields = {}
+        if not mac:
+            fields[vol.Required("mac")] = vol.In(choices)
+        fields.update({
+            vol.Required("snmp_username", default=current.get("username", "")): str,
+            vol.Required("auth_protocol", default=current.get("auth_protocol", "SHA-1")): vol.In(["SHA-1", "SHA256", "MD5"]),
+            vol.Optional("auth_password"): password,
+            vol.Required("priv_protocol", default=current.get("priv_protocol", "DES")): vol.In(["DES", "AES-128"]),
+            vol.Optional("priv_password"): password,
+            vol.Required("enabled", default=current.get("enabled", True)): bool,
         })
+        return self.async_show_form(
+            step_id="snmp_edit", data_schema=vol.Schema(fields), errors=errors,
+        )
