@@ -1,3 +1,23 @@
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #54)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #54](https://github.com/arator68/fritzbox-network-insight/pull/54), Merge-Commit `b8f278c6d62d0886431f9a79ee25087364e7b087`. Main unverändert.
+
+## Abgeschlossen
+
+- Zentrale Statusermittlung über TR-064 und aktuelle authentifizierte SNMP-Antworten. MAC-basierte Konfiguration und eindeutige aktuelle IP-Zuordnung, keine direkte MAC-Bestätigung durch SNMP.
+- SNMP-Evidenz maximal 360 s gültig, nur im Arbeitsspeicher; keine Wiederherstellung nach Neustart. Bei deaktiviertem SNMP, IP-Konflikt oder IP-Wechsel wird die Evidenz verworfen. Ältere Antworten können einen späteren AVM-Offline-Wechsel nicht überdecken. Fehlende SNMP-Antwort ist kein Offline-Nachweis.
+- Statusattribute `status_source`, `status_confidence`, `online_observations` mit Zeitstempeln. Der originale AVM-Status bleibt für die Topologie erhalten.
+- Scanner-Praxistest: normale SNMP- und TR-064-Erkennung, Offline-Wechsel, Rückkehr der Mesh- und Portinformationen sowie Verwerfen alter SNMP-Evidenz bestätigt. Entscheidender Test: 17:50 Uhr MEZ, TR-064 meldet weiterhin offline, neue SNMP-Antwort meldet online; Statusquelle SNMP, Vertrauensstufe high. Portzuordnung bleibt getrennt und wartet auf belastbare Topologiedaten.
+- Validate für PR-Head `280dd7c04e643f129d85e4711bfbd69a0bfcaff6` erfolgreich (Push und PR). Post-Merge-CI noch zu prüfen.
+
+## Nächste Schritte
+
+- Gezielte ICMP-Erreichbarkeitsprüfung als zusätzliche positive Statusquelle konzeptionell prüfen: MAC/IP-Zuordnung, Zeitbegrenzung, Last, Konfiguration und keine Offline-Ableitung aus Ping-Timeouts.
+- Danach Auswertung tatsächlich beobachteter Switch-Portzustände getrennt evaluieren, insbesondere nachgelagerte Switches und mehrdeutige FDB-Zuordnung. Keine Änderung der AVM-basierten Topologieregeln.
+- Weitere offene Aufgaben siehe vorherige Entwicklungsstände.
+
+---
+
 # Aktueller Entwicklungsstand – 29.11.2026 (nach PR #53)
 
 **Branch:** `develop` · **Letzter Merge:** [PR #53](https://github.com/arator68/fritzbox-network-insight/pull/53), Merge-Commit `07b90fc3931e0b03749b244b3d1da38aa56a3ef1`. Main unverändert.
