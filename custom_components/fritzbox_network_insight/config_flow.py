@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .discovery.snmp import async_test_connection
 from .wlan_details import fetch_wlan_devices
 from .fritzbox_client import (
     FritzBoxAuthenticationError,
@@ -344,6 +345,9 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                 if operation == "edit":
                     self._editing_snmp_mac = mac
                     return await self.async_step_snmp_edit()
+                if operation == "test":
+                    self._testing_snmp_mac = mac
+                    return await self.async_step_snmp_test()
                 if operation == "toggle":
                     devices[mac] = {**devices[mac], "enabled": not devices[mac].get("enabled", True)}
                 elif operation == "remove":
@@ -362,6 +366,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             display = f"{name} ({mac})"
             actions[f"edit:{mac}"] = f"{self._label('Bearbeiten', 'Edit')}: {display} ({state})"
             actions[f"toggle:{mac}"] = f"{self._label('Deaktivieren', 'Disable') if enabled else self._label('Aktivieren', 'Enable')}: {display}"
+            actions[f"test:{mac}"] = f"{self._label('Verbindung testen', 'Test connection')}: {display}"
             actions[f"remove:{mac}"] = f"{self._label('Entfernen', 'Remove')}: {display}"
         return self.async_show_form(
             step_id="snmp", data_schema=vol.Schema({vol.Required("action"): vol.In(actions)}),
@@ -412,4 +417,21 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         })
         return self.async_show_form(
             step_id="snmp_edit", data_schema=vol.Schema(fields), errors=errors,
+        )
+
+    async def async_step_snmp_test(self, user_input=None):
+        if user_input is not None:
+            return await self.async_step_snmp()
+        mac = self._testing_snmp_mac
+        host = self._snmp_hosts().get(mac, {})
+        config = self._snmp_configs().get(mac, {})
+        result = await async_test_connection(host, config)
+        return self.async_show_form(
+            step_id="snmp_test",
+            data_schema=vol.Schema({vol.Required("back", default=True): bool}),
+            errors={} if result == "ok" else {"base": "snmp_" + result},
+            description_placeholders={
+                "device": str(host.get("name") or mac),
+                "result": self._label("Erfolgreich", "Successful") if result == "ok" else self._label("Fehlgeschlagen", "Failed"),
+            },
         )
