@@ -6,12 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import ipaddress
 import json
-import logging
 from time import monotonic
 
 from .port_telemetry import IF_NAME, IF_OPER_STATUS
 
-_LOGGER = logging.getLogger(__name__)
 BINDING_TTL = 600
 MAX_PORTS = 8
 MAX_SWITCHES = 2
@@ -271,6 +269,7 @@ class PortStatusMonitor:
                         "binding_observed_at": binding.observed_at,
                         "binding_evidence": "fdb_last_observed" if binding.fresh else "fdb_restored",
                         "presence_monitoring": mac in selected and binding.fresh and counts.get(mac) == 1,
+                        "transition_armed": key in self._states,
                         "direct_link_verified": False,
                     })
 
