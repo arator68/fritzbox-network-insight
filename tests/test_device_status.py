@@ -106,3 +106,34 @@ class DeviceStatusTests(unittest.TestCase):
     def test_future_monotonic_timestamp_rejected(self):
         self.record(time=NOW + 1)
         self.assertFalse(self.apply()["status_active"])
+
+
+class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_successful_per_device_snmp_responses_are_returned(self):
+        import ast
+        import asyncio
+        from dataclasses import dataclass, field
+        from types import SimpleNamespace
+        from typing import Any
+        from unittest.mock import AsyncMock
+        tree = ast.parse((path.parent / "discovery" / "manual.py").read_text())
+        classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+        ns = {"asyncio": asyncio, "dataclass": dataclass, "field": field,
+              "Any": Any, "SnmpResponse": module.SnmpResponse,
+              "DiscoveryAdapter": object}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=classes, type_ignores=[])),
+                     "<manual discovery>", "exec"), ns)
+        response = module.SnmpResponse(IP, STAMP, NOW)
+        # A stale adapter entry for the second device must not count as a reply.
+        async def probe(host):
+            return SimpleNamespace(protocol="snmp") if host["mac"] == MAC else None
+        adapter = SimpleNamespace(name="snmp", async_discover=AsyncMock(side_effect=probe),
+                                  responses={MAC: response, OTHER: response}, results={})
+        runner = ns["ManualDiscoveryRunner"]((adapter,))
+        hosts = {MAC: {"mac": MAC, "ip_address": IP},
+                 OTHER: {"mac": OTHER, "ip_address": "192.168.1.11"}}
+        result = await runner.async_run(hosts)
+        self.assertEqual(result.snmp_responses, {MAC: response})
+        result = await runner.async_run(hosts, OTHER)
+        self.assertEqual(result.snmp_responses, {})
+        self.assertEqual(result.status, "no_response")
