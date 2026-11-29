@@ -326,6 +326,11 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         return dict(self.config_entry.options.get("snmp_devices", {}))
 
     def _save_snmp(self, devices):
+        def normalized(configs):
+            return {mac: {"enabled": True, **config} for mac, config in configs.items()}
+
+        if normalized(devices) == normalized(self._snmp_configs()):
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
         return self.async_create_entry(
             title="", data={**self.config_entry.options, "snmp_devices": devices},
         )
