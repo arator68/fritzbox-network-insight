@@ -417,7 +417,7 @@ class FritzBoxDeviceCountSensor(
                     "mac_vendor_prefix": host.get("mac_vendor_prefix"),
                     "mac_vendor_source": host.get("mac_vendor_source"),
                     "mac_vendor_status": host.get("mac_vendor_status"),
-                    "active": host["active"],
+                    "active": host.get("status_active", host["active"]),
                     "interface_type": host["interface_type"],
                 }
                 for host in (self.coordinator.data or {}).values()
@@ -499,9 +499,9 @@ class FritzBoxHostStatusSensor(
         host = self._host
         if host is None:
             return "nicht_gefunden"
-        if host["active"] is True:
+        if host.get("status_active", host["active"]) is True:
             return "online"
-        if host["active"] is False:
+        if host.get("status_active", host["active"]) is False:
             return "offline"
         return "unbekannt"
 
@@ -525,10 +525,13 @@ class FritzBoxHostStatusSensor(
             "mac_vendor_prefix": host.get("mac_vendor_prefix"),
             "mac_vendor_source": host.get("mac_vendor_source"),
             "mac_vendor_status": host.get("mac_vendor_status"),
-            "active": host["active"],
+            "active": host.get("status_active", host["active"]),
             "interface_type": host["interface_type"],
             "seen_in_latest_scan": True,
         }
+        for key in ("status_source", "status_confidence", "online_observations"):
+            if host.get(key):
+                attributes[key] = host[key]
         for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
             if host.get(key):
                 attributes[key] = host[key]

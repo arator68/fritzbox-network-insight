@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import DiscoveryAdapter
+from ..device_status import SnmpResponse
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class ManualDiscoveryResult:
     status: str
     protocols: tuple[str, ...] = ()
     details: dict[str, str] | None = None
+    snmp_responses: dict[str, SnmpResponse] = field(default_factory=dict)
 
 
 class ManualDiscoveryRunner:
@@ -42,6 +44,7 @@ class ManualDiscoveryRunner:
 
         async with self._lock:
             semaphore = asyncio.Semaphore(3)
+            snmp_responses: dict[str, SnmpResponse] = {}
 
             async def _check(host: dict[str, Any]) -> set[str]:
                 found: set[str] = set()
@@ -56,6 +59,11 @@ class ManualDiscoveryRunner:
                             continue
                         if evidence is not None and evidence.protocol:
                             found.add(evidence.protocol)
+                            if evidence.protocol == "snmp":
+                                key = host.get("mac")
+                                response = getattr(adapter, "responses", {}).get(key)
+                                if isinstance(response, SnmpResponse):
+                                    snmp_responses[key] = response
                 return found
 
             discovered = await asyncio.gather(*(_check(host) for host in targets))
@@ -67,5 +75,5 @@ class ManualDiscoveryRunner:
                     details = dict(getattr(adapter, "results", {}).get(mac, {}))
         return ManualDiscoveryResult(
             len(targets), len(targets),
-            "responded" if protocols else "no_response", protocols, details,
+            "responded" if protocols else "no_response", protocols, details, snmp_responses,
         )

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from . import DiscoveryEvidence
+from ..device_status import SnmpResponse
 from .entity_mib import async_read_entity_identity
 from .standard_identity import async_read_standard_identity
 from .lldp import async_read_lldp
@@ -27,6 +28,7 @@ class SnmpDiscoveryAdapter:
     def __init__(self, devices: Mapping[str, Mapping[str, str]]) -> None:
         self._devices = devices
         self.results: dict[str, dict[str, str]] = {}
+        self.responses: dict[str, SnmpResponse] = {}
 
     async def async_discover(
         self, host: Mapping[str, Any]
@@ -45,6 +47,7 @@ class SnmpDiscoveryAdapter:
     ) -> DiscoveryEvidence | None:
         mac = str(host.get("mac") or "").upper()
         self.results.pop(mac, None)
+        self.responses.pop(mac, None)
         settings = self._devices.get(mac)
         if not settings or not settings.get("enabled", True):
             return None
@@ -90,6 +93,7 @@ class SnmpDiscoveryAdapter:
                 values = {str(oid): str(value) for oid, value in var_binds}
                 if not values:
                     return None
+                response = SnmpResponse.observed(str(ip))
                 lldp_diagnostics: dict[str, Any] = {}
                 neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
                     async_read_lldp(engine, user, target, lldp_diagnostics),
@@ -123,6 +127,7 @@ class SnmpDiscoveryAdapter:
                 "port_telemetry_count": str(len(ports["ports"])),
                 "port_telemetry": json.dumps(ports["ports"], ensure_ascii=False),
             }
+            self.responses[mac] = response
             return DiscoveryEvidence(source="snmp_v3", protocol="snmp")
         except Exception:
             # No secrets or exception text may enter Home Assistant logs.

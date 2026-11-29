@@ -16,6 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .device_status import DeviceStatusResolver, SnmpResponse
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -66,6 +67,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         entry: ConfigEntry,
     ) -> None:
         self.client = client
+        self._device_status = DeviceStatusResolver()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
         self.discovery_summaries = {}
         self._discovery_summary_lock = asyncio.Lock()
@@ -370,13 +372,21 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 _LOGGER.exception("Could not persist device identification")
 
+    def _apply_device_status(self, hosts) -> None:
+        configured = self.entry.options.get("snmp_devices", {})
+        self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic())
+
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
         publish: bool = True, scan_hosts: dict[str, dict[str, Any]] | None = None,
+        snmp_responses: dict[str, SnmpResponse] | None = None,
     ) -> None:
         """Publish a manual result and update verified MAC-based identification."""
         observation_hosts = scan_hosts if scan_hosts is not None else (self.data or {})
+        for response_mac, response in (snmp_responses or {}).items():
+            if mac is None or response_mac == mac:
+                self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
         # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
         # This is an observation annotation, not an inferred network edge.
@@ -489,6 +499,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.device_details, self.discovery_results, self.fdb_observations
             )
         if publish:
+            self._apply_device_status(self.data or {})
             self.async_update_listeners()
         if fdb_changed:
             async with self._topology_save_lock:
@@ -547,6 +558,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if evidence is None:
                         continue
                     details = adapter.results.get(mac, {})
+                    response = adapter.responses.get(mac)
+                    if response is not None:
+                        self._device_status.record_snmp(mac, response)
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
                         if self._record_snmp_identity(mac, dict(details)):
                             await self._async_save_identifications()
@@ -599,6 +613,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host.get("name"), host.get("active"), host.get("interface_type"),
             )
         indexed = {host["mac"]: host for host in hosts}
+        tr064_observed_at = datetime.now(timezone.utc).isoformat()
+        tr064_observed_monotonic = monotonic()
+        for host in indexed.values():
+            host["tr064_observed_at"] = tr064_observed_at
+            host["tr064_observed_monotonic"] = tr064_observed_monotonic
         # WLAN observations are optional, throttled and never fail the host scan.
         now_wlan = monotonic()
         if not self._wlan_last_attempt or now_wlan - self._wlan_last_attempt >= 300:
@@ -807,4 +826,5 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        self._apply_device_status(indexed)
         return indexed
