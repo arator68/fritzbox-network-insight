@@ -1,0 +1,108 @@
+import importlib.util
+from pathlib import Path
+import sys
+import unittest
+
+path = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight/device_status.py"
+spec = importlib.util.spec_from_file_location("device_status_test", path)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+
+MAC = "AA:BB:CC:DD:EE:FF"
+OTHER = "AA:BB:CC:DD:EE:01"
+IP = "192.168.1.10"
+NOW = 1000
+STAMP = "2026-11-29T12:00:00+00:00"
+
+
+class DeviceStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.resolver = module.DeviceStatusResolver()
+        self.hosts = {MAC: {"mac": MAC, "ip_address": IP, "active": False,
+                            "tr064_observed_at": STAMP}}
+        self.configured = {MAC: {"enabled": True}}
+
+    def apply(self, now=NOW):
+        self.resolver.apply(self.hosts, self.configured, now)
+        return self.hosts[MAC]
+
+    def record(self, ip=IP, time=NOW):
+        self.resolver.record_snmp(MAC, module.SnmpResponse(ip, STAMP, time))
+
+    def test_tr064_fallback_and_unknown(self):
+        self.assertEqual(self.apply()["status_active"], False)
+        self.assertEqual(self.apply()["status_source"], "tr064")
+        self.hosts[MAC]["active"] = True
+        self.assertIs(self.apply()["status_active"], True)
+        self.hosts[MAC]["active"] = None
+        self.assertIsNone(self.apply()["status_active"])
+        self.assertIsNone(self.apply()["status_source"])
+
+    def test_snmp_overrides_stale_avm_without_mutation(self):
+        self.record()
+        host = self.apply()
+        self.assertIs(host["status_active"], True)
+        self.assertIs(host["active"], False)
+        self.assertEqual(host["status_source"], "snmp")
+        self.assertEqual(host["status_confidence"], "high")
+        self.assertEqual(host["online_observations"]["tr064"], {"active": False, "observed_at": STAMP})
+        self.assertEqual(host["online_observations"]["snmp"],
+                         {"responded": True, "observed_at": STAMP, "ip_address": IP})
+
+    def test_expiry_returns_to_avm_not_forced_offline(self):
+        self.record()
+        self.assertTrue(self.apply(NOW + module.SNMP_RESPONSE_TTL - 1)["status_active"])
+        self.hosts[MAC]["active"] = True
+        host = self.apply(NOW + module.SNMP_RESPONSE_TTL)
+        self.assertIs(host["status_active"], True)
+        self.assertEqual(host["status_source"], "tr064")
+        self.assertNotIn("snmp", host["online_observations"])
+        self.hosts[MAC]["active"] = False
+        self.assertFalse(self.apply(NOW + module.SNMP_RESPONSE_TTL + 1)["status_active"])
+
+    def test_duplicate_ip_rejected(self):
+        self.record()
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": IP, "active": False}
+        self.assertFalse(self.apply()["status_active"])
+        self.hosts.pop(OTHER)
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_ip_change_rejects_old_evidence(self):
+        self.record()
+        self.hosts[MAC]["ip_address"] = "192.168.1.11"
+        self.assertFalse(self.apply()["status_active"])
+        self.hosts[MAC]["ip_address"] = IP
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_disabled_or_removed_configuration_rejects_evidence(self):
+        self.record()
+        self.configured[MAC]["enabled"] = False
+        self.assertFalse(self.apply()["status_active"])
+        self.configured[MAC]["enabled"] = True
+        self.assertFalse(self.apply()["status_active"])
+        self.record()
+        self.configured.clear()
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_out_of_order_response_does_not_replace_newer_one(self):
+        self.record()
+        self.record(ip="192.168.1.11", time=NOW - 10)
+        self.assertTrue(self.apply()["status_active"])
+
+    def test_restart_never_restores_old_positive_observation(self):
+        self.record()
+        self.assertTrue(self.apply()["status_active"])
+        self.resolver = module.DeviceStatusResolver()
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_missing_host_retires_evidence(self):
+        self.record()
+        host = self.hosts.pop(MAC)
+        self.resolver.apply(self.hosts, self.configured, NOW)
+        self.hosts[MAC] = host
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_future_monotonic_timestamp_rejected(self):
+        self.record(time=NOW + 1)
+        self.assertFalse(self.apply()["status_active"])
