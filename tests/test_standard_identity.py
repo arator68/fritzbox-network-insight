@@ -13,10 +13,10 @@ class StandardIdentityTests(unittest.TestCase):
                   "printer_mib_rows": '{"1":{"serial_number":"example"}}'}
         self.assertEqual(module.extract_standard_identity(values), {
             "device_manufacturer": "Brother", "device_model": "ADS-4700W",
-            "device_serial_number": "example", "device_firmware_version": "3.23"})
+            "device_serial_number": "example", "snmp_system_firmware_version": "3.23"})
     def test_no_model_no_firmware(self):
         self.assertEqual(module.extract_standard_identity({"sys_descr": "Firmware Ver.3.23"}), {})
     def test_conflicting_versions(self):
         values = {"sys_descr": "Vendor Firmware Ver.1.2, Firmware Ver.3.4",
                   "host_resources_mib_rows": '{"1":{"description":"Vendor Model"}}'}
-        self.assertNotIn("device_firmware_version", module.extract_standard_identity(values))
+        self.assertNotIn("snmp_system_firmware_version", module.extract_standard_identity(values))
