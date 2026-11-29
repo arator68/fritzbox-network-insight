@@ -1,3 +1,22 @@
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #53)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #53](https://github.com/arator68/fritzbox-network-insight/pull/53), Merge-Commit `07b90fc3931e0b03749b244b3d1da38aa56a3ef1`. Main unverändert.
+
+## Abgeschlossen
+
+- SNMP-Systemfirmware und Gerätefirmware getrennt; alte übereinstimmende, nicht gekennzeichnete Werte bei erneuter Erkennung bereinigt. ENTITY-MIB-Provenienz bleibt erhalten.
+- Zusätzliche Softwareversion aus unabhängiger HA-Registry mit übereinstimmendem Hersteller, Modell, Seriennummer und MAC; widersprüchliche oder gemeinsam verwaltete Quellen nicht als unabhängige Evidenz. Laserdrucker zeigt nach Praxistest korrekt 1.18; Scanner meldet Systemfirmware 3.23 separat, keine unabhängig bestätigte Gerätefirmware.
+- Automatische SNMP-Identitätsaktualisierung auch ohne vollständigen FDB-Walk.
+- AVM-Mesh bei zurückkehrenden Online-Geräten zusätzlich aktualisieren, Mindestabstand 60 s, Wiederholungsfenster 5 min. Regulär weiterhin 15 min. Scanner-Praxistest: nach TR-064-Onlinewechsel Port 1/0/6 und 1000 Mbit/s unmittelbar wieder vorhanden. Ursache der vorherigen Verzögerung durch Datenlage und Test gestützt; genaue Ereignisabfolge der Mesh-Abfrage nicht protokolliert.
+- Validate für PR-Head `279f89243104937a802894e6bb2401d89153d345` erfolgreich (Push und PR). Post-Merge-CI noch zu prüfen.
+
+## Nächste Schritte
+
+- Zentrale Statusermittlung: zunächst TR-064 und aktuelle SNMP-Antwort als getrennte Quellen, MAC-bezogen, zeitlich begrenzt. Timeout nicht als Offline-Beweis. Topologie unverändert; keine zusätzlichen ICMP- oder Switch-Port-Statusabfragen in dieser Phase.
+- Weitere Quellen und Offline-Erkennung später separat prüfen. Übrige offene Aufgaben siehe vorherigen Status.
+
+---
+
 # Aktueller Entwicklungsstand – 29.11.2026
 
 **Branch:** `develop` · **Letzter Merge:** [PR #52](https://github.com/arator68/fritzbox-network-insight/pull/52), Merge-Commit `1bba3ece54426ee5271595f0d4136bae102654a1`. Kein Merge nach main.
