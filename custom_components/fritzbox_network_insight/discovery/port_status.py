@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import ipaddress
 import json
+import logging
 from time import monotonic
 
 from .port_telemetry import IF_NAME, IF_OPER_STATUS
 
+_LOGGER = logging.getLogger(__name__)
 BINDING_TTL = 600
 MAX_PORTS = 8
 MAX_SWITCHES = 2
@@ -24,6 +26,7 @@ class PortBinding:
     interface_name: str
     observed_at: str
     monotonic_at: float
+    fresh: bool = True
 
 
 def _rows(details, key):
@@ -50,6 +53,8 @@ class PortStatusMonitor:
         self.bindings = {}
         self.attempts = {}
         self._states = {}
+        self._snapshots = {}
+        self._seen_live = set()
 
     def record_snapshot(self, switch, details, hosts, *, now=None, timestamp=None):
         if (details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false"
@@ -61,6 +66,40 @@ class PortStatusMonitor:
             return
         now = monotonic() if now is None else now
         timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+        self._seen_live.add(switch)
+        self._snapshots[switch] = (rows, ports, now, timestamp)
+        self._bind(switch, rows, ports, hosts, now, timestamp)
+
+    def reconcile(self, hosts, discovery_results, fdb_observations):
+        """Reuse current scan data after host enrichment; stored data is diagnostic only."""
+        now = monotonic()
+        for switch, (rows, ports, observed, stamp) in list(self._snapshots.items()):
+            if not 0 <= now - observed < BINDING_TTL:
+                self._snapshots.pop(switch, None)
+                continue
+            self._bind(switch, rows, ports, hosts, observed, stamp)
+        for switch, entries in fdb_observations.items():
+            if switch in self._seen_live:
+                continue
+            details = discovery_results.get(switch, {})
+            if details.get("port_telemetry_status") != "ok":
+                continue
+            ports = _rows(details, "port_telemetry")
+            if ports is None or not entries:
+                continue
+            try:
+                times = [datetime.fromisoformat(entry["observed_at"]) for entry in entries]
+                times.append(datetime.fromisoformat(details["last_run"]))
+                stamp = min(times)
+                age = (datetime.now(timezone.utc) - stamp).total_seconds()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not 0 <= age < BINDING_TTL:
+                continue
+            rows = [{**entry, "mac": entry.get("target_mac")} for entry in entries]
+            self._bind(switch, rows, ports, hosts, now-age, stamp.isoformat(), fresh=False)
+
+    def _bind(self, switch, rows, ports, hosts, now, timestamp, *, fresh=True):
         identities = {}
         up_ports = set()
         for port in ports:
@@ -71,19 +110,42 @@ class PortStatusMonitor:
                     up_ports.add(index)
         by_port = {}
         by_mac = {}
+        bridge_ports = {}
+        unresolved_bridges = set()
+        unresolved_macs = set()
+        unresolved_indices = set()
+        unknown_scope = False
         for row in rows:
             mac = str(row.get("mac") or "").upper()
+            if not mac or mac == switch or row.get("connection") != "reachable_via_port":
+                continue
+            bridge = str(row.get("bridge_port") or "")
             try:
                 index = int(row.get("if_index") or "")
             except (ValueError, TypeError):
-                # Unresolved entries mean this snapshot cannot establish exclusivity.
-                return
-            if (not mac or mac == switch or row.get("connection") != "reachable_via_port"):
+                index = None
+            if index is None or identities.get(index) != {row.get("interface_name")}:
+                unresolved_macs.add(mac)
+                if index is not None:
+                    unresolved_indices.add(index)
+                if bridge:
+                    unresolved_bridges.add(bridge)
+                elif index is None:
+                    unknown_scope = True
                 continue
-            if identities.get(index) != {row.get("interface_name")}:
-                return
+            if bridge:
+                bridge_ports.setdefault(index, set()).add(bridge)
             by_port.setdefault(index, set()).add(mac)
             by_mac.setdefault(mac, set()).add(index)
+        blocked = unresolved_indices | {
+            index for index, bridges in bridge_ports.items()
+            if bridges & unresolved_bridges
+        }
+        if unknown_scope:
+            blocked.update(by_port)
+        # An unrelated unresolved row must not suppress all valid ports.
+        # For an unscoped row, fail closed for presence inference.
+
         # A changed/shared port invalidates previous attribution. An absent MAC
         # may retain its last path briefly, labelled as historical, not direct.
         for key, binding in list(self.bindings.items()):
@@ -92,18 +154,21 @@ class PortStatusMonitor:
             mac = key[1]
             occupants = by_port.get(binding.if_index, set())
             if (occupants - {mac} or by_mac.get(mac, set()) - {binding.if_index}
-                    or identities.get(binding.if_index) != {binding.interface_name}):
+                    or identities.get(binding.if_index) != {binding.interface_name}
+                    or mac in unresolved_macs or binding.if_index in blocked
+                    or unknown_scope):
                 self.bindings.pop(key, None)
         for index, occupants in by_port.items():
-            if index not in up_ports or len(occupants) != 1 or len(identities.get(index, ())) != 1:
+            if (index in blocked or index not in up_ports or len(occupants) != 1
+                    or len(identities.get(index, ())) != 1):
                 continue
             mac = next(iter(occupants))
             host = hosts.get(mac, {})
             if (host.get("mac") != mac or not _wired(host) or _infrastructure(host)
-                    or by_mac[mac] != {index}):
+                    or mac in unresolved_macs or by_mac[mac] != {index}):
                 continue
             self.bindings[(switch, mac)] = PortBinding(
-                switch, index, next(iter(identities[index])), timestamp, now)
+                switch, index, next(iter(identities[index])), timestamp, now, fresh)
 
     def plan(self, hosts, configured, now, selected=()):
         candidates = {}
@@ -154,6 +219,7 @@ class PortStatusMonitor:
                         if (key[0], key[1]) in self.bindings
                         and self.bindings[(key[0], key[1])].if_index == key[2]
                         and self.bindings[(key[0], key[1])].interface_name == key[3]
+                        and self.bindings[(key[0], key[1])].fresh
                         and key[1] in selected and counts.get(key[1]) == 1}
 
 
@@ -168,7 +234,7 @@ class PortStatusMonitor:
             for mac, binding in entries:
                 status = readings.get(binding.if_index)
                 key = (switch, mac, binding.if_index, binding.interface_name)
-                if mac in selected and counts.get(mac) == 1:
+                if mac in selected and binding.fresh and counts.get(mac) == 1:
                     previous, loss, last, recovery = self._states.get(key, (None, None, 0, None))
                     # Require an observed up -> down transition on the same recent path.
                     # Repeated down readings refresh the measurement, not the event time.
@@ -203,7 +269,8 @@ class PortStatusMonitor:
                         "oper_status": status,
                         "observed_at": stamp,
                         "binding_observed_at": binding.observed_at,
-                        "binding_evidence": "fdb_last_observed",
+                        "binding_evidence": "fdb_last_observed" if binding.fresh else "fdb_restored",
+                        "presence_monitoring": mac in selected and binding.fresh and counts.get(mac) == 1,
                         "direct_link_verified": False,
                     })
 
