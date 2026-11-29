@@ -43,6 +43,14 @@ def add_lan_port_details(
     fdb_observations: Mapping[str, list[Mapping[str, Any]]],
 ) -> None:
     """Attach port measurements only when the switch and interface match."""
+    # Rebuild this derived source on every invocation, retaining other sources.
+    for details in devices.values():
+        remaining = [item for item in details.values("lan_switch_port")
+                     if item.source != "snmp_v3_if_mib+fdb"]
+        if remaining:
+            details.observations["lan_switch_port"] = remaining
+        else:
+            details.observations.pop("lan_switch_port", None)
     for switch_mac, discovery in discovery_results.items():
         source = normalize_mac(switch_mac)
         if source is None or discovery.get("port_telemetry_status") != "ok":
