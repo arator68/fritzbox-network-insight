@@ -33,7 +33,7 @@ from .device_details import (
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
 from .discovery.standard_identity import extract_standard_identity, merge_snmp_identity
-from .discovery.ha_registry import read_registry, normalize_mac
+from .discovery.ha_registry import read_registry, normalize_mac, resolve_registry_software
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -289,6 +289,32 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if changes:
             registry.async_update_device(device.id, **changes)
 
+    def _refresh_registry_software(self, mac, host, identification, observation) -> bool:
+        """Refresh supplemental metadata without treating our own record as evidence."""
+        for key in ("registry_software_version", "registry_software_integrations"):
+            host.pop(key, None)
+        supplemental = resolve_registry_software(observation, identification or {})
+        host.update(supplemental)
+        if identification is None:
+            return False
+        marker = "registry_projected_software_version"
+        previous = identification.get(marker)
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+        if device is None or set(device.config_entries) != {self.entry.entry_id}:
+            return False
+        authoritative = identification.get("device_software_version") or identification.get("device_firmware_version")
+        version = supplemental.get("registry_software_version") if not authoritative else None
+        if version:
+            if device.sw_version != version:
+                registry.async_update_device(device.id, sw_version=version)
+            identification[marker] = version
+        else:
+            if not authoritative and previous and device.sw_version == previous:
+                registry.async_update_device(device.id, sw_version=None)
+            identification.pop(marker, None)
+        return previous != identification.get(marker)
+
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
@@ -378,6 +404,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if publish and self.data and mac in self.data:
                     host = self.data[mac]
                     host.update(identified)
+                    observation = read_registry(self.hass).get(normalize_mac(mac))
+                    if self._refresh_registry_software(mac, host, identified, observation):
+                        changed = True
                     host.update(classify_device(host))
                     if identified.get("device_type_confidence"):
                         host["device_type_confidence"] = identified["device_type_confidence"]
@@ -692,6 +721,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
         registry_data = read_registry(self.hass)
+        registry_projection_changed = False
         for mac, host in indexed.items():
             host.pop("ha_registry", None)
             if observation := registry_data.get(normalize_mac(mac)):
@@ -703,10 +733,18 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._update_identified_device_registry(mac, host)
             if identification:
                 host.update(identification)
+            if self._refresh_registry_software(mac, host, identification, host.get("ha_registry")):
+                registry_projection_changed = True
             host.update(classify_device(host))
             if identification and host.get("device_type_source") == "snmp_sys_object_id":
                 host["device_type_confidence"] = identification["device_type_confidence"]
             host.update(lookup_mac_vendor(host.get('mac')))
+        if registry_projection_changed:
+            async with self._identification_save_lock:
+                try:
+                    await self.identification_store.async_save(self.device_identifications)
+                except Exception:
+                    _LOGGER.exception("Could not persist registry software projection")
         # Publish only successfully assembled detail snapshots after enrichment.
         # These are internal observations; entity creation is intentionally separate.
         self.device_details = {
