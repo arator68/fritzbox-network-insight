@@ -14,6 +14,7 @@ from typing import Any, Mapping
 # Existing automatic SNMP cycle is 300 s; allow one host scan (60 s) of slack.
 SNMP_RESPONSE_TTL = 360
 ICMP_RESPONSE_TTL = 120
+PORT_LOSS_TTL = 120
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ class DeviceStatusResolver:
 
     def apply(
         self, hosts: Mapping[str, dict[str, Any]], configured: Mapping[str, Any],
-        now: float, *, icmp_selected=(),
+        now: float, *, icmp_selected=(), port_selected=(),
     ) -> None:
         """Publish one resolved status per host without changing raw AVM Active."""
         addresses: dict[str, set[str]] = {}
@@ -105,6 +106,36 @@ class DeviceStatusResolver:
                     observations["tr064"]["observed_at"] = host["tr064_observed_at"]
             response = self._snmp.get(mac)
             icmp = self._icmp.get(mac)
+            loss = host.get("_port_loss")
+            valid_loss = False
+            if mac in port_selected and isinstance(loss, Mapping):
+                measured, event = loss.get("observed_monotonic"), loss.get("loss_monotonic")
+                switch = loss.get("switch_mac")
+                settings = configured.get(switch)
+                if (isinstance(measured, (int, float)) and isinstance(event, (int, float))
+                        and 0 <= now - measured < PORT_LOSS_TTL and 0 <= event <= measured
+                        and isinstance(settings, Mapping) and settings.get("enabled", True)
+                        and switch in hosts
+                        and str(host.get("interface_type") or "").lower()
+                            in {"ethernet", "lan", ""}
+                        and host.get("mac") == mac):
+                    # Retire older direct replies; a newer direct reply wins
+                    # over this same loss event even if the port still reads down.
+                    if response and response.observed_monotonic <= event:
+                        self._snmp.pop(mac, None)
+                        response = None
+                    if icmp and icmp.observed_monotonic <= event:
+                        self._icmp.pop(mac, None)
+                        icmp = None
+                    valid_loss = True
+                    observations["switch_port"] = {
+                        "oper_status": "down",
+                        "switch_mac": switch,
+                        "if_index": loss["if_index"],
+                        "interface_name": loss["interface_name"],
+                        "observed_at": loss["observed_at"],
+                        "evidence": "opt_in_wired_port_transition",
+                    }
             if icmp:
                 observations["icmp"] = {
                     "responded": True, "observed_at": icmp.observed_at,
@@ -118,6 +149,8 @@ class DeviceStatusResolver:
                 active, source, confidence = True, "snmp", "high"
             elif icmp:
                 active, source, confidence = True, "icmp", "observed"
+            elif valid_loss:
+                active, source, confidence = False, "switch_port", "observed"
             elif tr064 is not None:
                 active, source, confidence = tr064, "tr064", "reported"
             else:
