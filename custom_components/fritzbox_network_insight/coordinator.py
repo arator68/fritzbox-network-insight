@@ -17,6 +17,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_status import DeviceStatusResolver, SnmpResponse
+from .discovery.icmp import IcmpDiscovery
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -68,6 +69,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     ) -> None:
         self.client = client
         self._device_status = DeviceStatusResolver()
+        self._icmp_discovery = IcmpDiscovery()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
         self.discovery_summaries = {}
         self._discovery_summary_lock = asyncio.Lock()
@@ -372,9 +374,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 _LOGGER.exception("Could not persist device identification")
 
+    def _icmp_selected(self):
+        values = self.entry.options.get("icmp_devices", [])
+        return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
+
     def _apply_device_status(self, hosts) -> None:
         configured = self.entry.options.get("snmp_devices", {})
-        self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic())
+        self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic(),
+                                  icmp_selected=self._icmp_selected())
 
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
@@ -826,5 +833,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        self._apply_device_status(indexed)
+        selected = self._icmp_selected()
+        if selected:
+            try:
+                responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
+                for mac, response in responses.items():
+                    self._device_status.record_icmp(mac, response)
+            except Exception:
+                _LOGGER.debug("Optional ICMP discovery unavailable", exc_info=True)
         self._apply_device_status(indexed)
         return indexed
