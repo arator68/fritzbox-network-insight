@@ -1,3 +1,4 @@
+import ast
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,12 +29,12 @@ class RegistryTests(unittest.TestCase):
 
 class RegistrySoftwareTests(unittest.TestCase):
     identity = {"device_manufacturer": "Brother", "device_model": "HL-3040CN series",
-                "device_serial_number": "M0J500327"}
+                "device_serial_number": "TEST-SERIAL-001"}
 
     def candidate(self, domain="brother", version="1.18", **metadata):
         return {"integrations": [domain], "own_registry": False, "metadata": {
             "manufacturer": "Brother", "model": "HL-3040CN",
-            "serial_number": "M0J500327", "sw_version": version, **metadata}}
+            "serial_number": "TEST-SERIAL-001", "sw_version": version, **metadata}}
 
     def resolve(self, *candidates):
         return module.resolve_registry_software(
@@ -74,3 +75,67 @@ class RegistrySoftwareTests(unittest.TestCase):
                          ["registry_software_version"], "1.18")
         observation["status"] = "shared_registry"
         self.assertEqual(module.resolve_registry_software(observation, self.identity), {})
+
+
+class RegistryProjectionTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import Mock
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "custom_components"
+                          / "fritzbox_network_insight" / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_refresh_registry_software")
+        self.device = SimpleNamespace(id="own", config_entries={"own-entry"}, sw_version=None)
+        self.registry = SimpleNamespace(
+            async_get_device=Mock(return_value=self.device),
+            async_update_device=Mock(side_effect=self.update_device))
+        ns = {"dr": SimpleNamespace(async_get=lambda hass: self.registry),
+              "DOMAIN": module.DOMAIN,
+              "resolve_registry_software": module.resolve_registry_software}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<registry projection>", "exec"), ns)
+        self.refresh = ns["_refresh_registry_software"]
+        self.coordinator = SimpleNamespace(hass=None, entry=SimpleNamespace(entry_id="own-entry"))
+        self.identity = dict(RegistrySoftwareTests.identity)
+        self.host = {}
+        self.observation = {"status": "external_registry",
+                            **RegistrySoftwareTests().candidate()}
+
+    def update_device(self, device_id, **changes):
+        for key, value in changes.items():
+            setattr(self.device, key, value)
+
+    def run_projection(self, observation):
+        return self.refresh(self.coordinator, "AA:BB:CC:DD:EE:FF",
+                            self.host, self.identity, observation)
+
+    def test_projection_withdrawal_and_repeat(self):
+        self.assertTrue(self.run_projection(self.observation))
+        self.assertEqual(self.device.sw_version, "1.18")
+        self.assertEqual(self.identity["registry_projected_software_version"], "1.18")
+        self.assertFalse(self.run_projection(self.observation))
+        self.assertEqual(self.registry.async_update_device.call_count, 1)
+        self.assertTrue(self.run_projection(None))
+        self.assertIsNone(self.device.sw_version)
+        self.assertNotIn("registry_projected_software_version", self.identity)
+        self.assertNotIn("registry_software_version", self.host)
+
+    def test_shared_record_not_modified(self):
+        self.device.config_entries.add("external-entry")
+        self.assertFalse(self.run_projection(self.observation))
+        self.registry.async_update_device.assert_not_called()
+
+    def test_authoritative_protocol_version_not_overwritten(self):
+        self.identity["device_software_version"] = "2.00"
+        self.device.sw_version = "2.00"
+        self.assertFalse(self.run_projection(self.observation))
+        self.assertEqual(self.device.sw_version, "2.00")
+        self.registry.async_update_device.assert_not_called()
+
+    def test_withdrawal_does_not_clear_a_different_version(self):
+        self.run_projection(self.observation)
+        self.device.sw_version = "3.00"
+        self.assertTrue(self.run_projection(None))
+        self.assertEqual(self.device.sw_version, "3.00")
+        self.assertNotIn("registry_projected_software_version", self.identity)
