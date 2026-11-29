@@ -614,8 +614,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             )
         indexed = {host["mac"]: host for host in hosts}
         tr064_observed_at = datetime.now(timezone.utc).isoformat()
+        tr064_observed_monotonic = monotonic()
         for host in indexed.values():
             host["tr064_observed_at"] = tr064_observed_at
+            host["tr064_observed_monotonic"] = tr064_observed_monotonic
         # WLAN observations are optional, throttled and never fail the host scan.
         now_wlan = monotonic()
         if not self._wlan_last_attempt or now_wlan - self._wlan_last_attempt >= 300:
