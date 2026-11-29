@@ -380,10 +380,15 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         values = self.entry.options.get("icmp_devices", [])
         return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
 
+    def _port_selected(self):
+        values = self.entry.options.get("port_status_devices", [])
+        return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
+
     def _apply_device_status(self, hosts) -> None:
         configured = self.entry.options.get("snmp_devices", {})
         self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic(),
-                                  icmp_selected=self._icmp_selected())
+                                  icmp_selected=self._icmp_selected() | self._port_selected(),
+                                  port_selected=self._port_selected())
 
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
@@ -848,11 +853,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         configured = self.entry.options.get("snmp_devices", {})
         try:
             await self._port_status_monitor.async_update(
-                indexed, configured if isinstance(configured, dict) else {})
+                indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
         except Exception:
             _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
-        selected = self._icmp_selected()
+        selected = self._icmp_selected() | self._port_selected()
         if selected:
             try:
                 responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
