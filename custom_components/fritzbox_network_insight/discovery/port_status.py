@@ -72,10 +72,12 @@ class PortStatusMonitor:
             try:
                 index = int(row.get("if_index") or "")
             except (ValueError, TypeError):
-                # An unresolved forwarding entry cannot safely establish exclusivity.
+                # Unresolved entries mean this snapshot cannot establish exclusivity.
+                return
+            if (not mac or mac == switch or row.get("connection") != "reachable_via_port"):
                 continue
-            if not mac or mac == switch:
-                continue
+            if identities.get(index) != {row.get("interface_name")}:
+                return
             by_port.setdefault(index, set()).add(mac)
             by_mac.setdefault(mac, set()).add(index)
         # A changed/shared port invalidates previous attribution. An absent MAC
