@@ -169,24 +169,32 @@ class PortStatusMonitor:
                 status = readings.get(binding.if_index)
                 key = (switch, mac, binding.if_index, binding.interface_name)
                 if mac in selected and counts.get(mac) == 1:
-                    previous, loss, last = self._states.get(key, (None, None, 0))
+                    previous, loss, last, recovery = self._states.get(key, (None, None, 0, None))
                     # Require an observed up -> down transition on the same recent path.
                     # Repeated down readings refresh the measurement, not the event time.
                     if status == "up":
-                        self._states[key] = ("up", None, measured)
+                        if previous == "down" and loss is not None:
+                            recovery = measured
+                        if recovery is not None and measured - recovery < 120:
+                            self._states[key] = ("up", loss, measured, recovery)
+                        else:
+                            self._states[key] = ("up", None, measured, None)
+                            loss = None
                     elif status == "down" and previous in ("up", "down") and measured - last < 180:
                         if previous == "up":
                             loss = measured
-                        self._states[key] = ("down", loss, measured)
-                        if loss is not None:
-                            hosts[mac]["_port_loss"] = {
-                                "switch_mac": switch, "if_index": binding.if_index,
-                                "interface_name": binding.interface_name,
-                                "observed_at": stamp, "observed_monotonic": measured,
-                                "loss_monotonic": loss,
-                            }
+                        recovery = None
+                        self._states[key] = ("down", loss, measured, None)
                     else:
                         self._states.pop(key, None)
+                        loss = None
+                    if loss is not None and status in {"up", "down"}:
+                        hosts[mac]["_port_loss"] = {
+                            "switch_mac": switch, "if_index": binding.if_index,
+                            "interface_name": binding.interface_name,
+                            "observed_at": stamp, "observed_monotonic": measured,
+                            "loss_monotonic": loss, "oper_status": status,
+                        }
                 if status:
                     hosts[mac].setdefault("switch_port_observations", []).append({
                         "switch_mac": switch,
