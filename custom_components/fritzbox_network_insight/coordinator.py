@@ -405,7 +405,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     host = self.data[mac]
                     host.update(identified)
                     observation = read_registry(self.hass).get(normalize_mac(mac))
+                    if observation:
+                        host["ha_registry"] = observation
+                    else:
+                        host.pop("ha_registry", None)
                     if self._refresh_registry_software(mac, host, identified, observation):
+                        self.device_identifications[mac] = identified
                         changed = True
                     host.update(classify_device(host))
                     if identified.get("device_type_confidence"):
