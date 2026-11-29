@@ -1,0 +1,77 @@
+"""Resolve device presence independently of network topology.
+
+TR-064 remains the baseline. An authenticated, recent SNMP response is
+positive reachability evidence, not proof of a physical link. Never persist
+positive evidence across restarts or infer offline from a failed probe.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from time import monotonic
+from typing import Any, Mapping
+
+# Existing automatic SNMP cycle is 300 s; allow one host scan (60 s) of slack.
+SNMP_RESPONSE_TTL = 360
+
+
+@dataclass(frozen=True)
+class SnmpResponse:
+    ip: str
+    observed_at: str
+    observed_monotonic: float
+
+    @classmethod
+    def observed(cls, ip: str) -> SnmpResponse:
+        return cls(ip, datetime.now(timezone.utc).isoformat(), monotonic())
+
+
+class DeviceStatusResolver:
+    def __init__(self) -> None:
+        self._snmp: dict[str, SnmpResponse] = {}
+
+    def record_snmp(self, mac: str, response: SnmpResponse) -> None:
+        previous = self._snmp.get(mac)
+        if previous is None or response.observed_monotonic > previous.observed_monotonic:
+            self._snmp[mac] = response
+
+    def apply(
+        self, hosts: Mapping[str, dict[str, Any]], configured: Mapping[str, Any],
+        now: float,
+    ) -> None:
+        """Publish one resolved status per host without changing raw AVM Active."""
+        addresses: dict[str, set[str]] = {}
+        for mac, host in hosts.items():
+            ip = host.get("ip_address")
+            if isinstance(ip, str) and ip:
+                addresses.setdefault(ip, set()).add(mac)
+        for mac, response in list(self._snmp.items()):
+            settings = configured.get(mac)
+            age = now - response.observed_monotonic
+            if (not isinstance(settings, Mapping) or not settings.get("enabled", True)
+                    or not 0 <= age < SNMP_RESPONSE_TTL
+                    or addresses.get(response.ip) != {mac}
+                    or hosts.get(mac, {}).get("mac") != mac):
+                self._snmp.pop(mac, None)
+
+        for mac, host in hosts.items():
+            raw = host.get("active")
+            tr064 = raw if isinstance(raw, bool) else None
+            observations = {}
+            if tr064 is not None:
+                observations["tr064"] = {"active": tr064}
+                if host.get("tr064_observed_at"):
+                    observations["tr064"]["observed_at"] = host["tr064_observed_at"]
+            response = self._snmp.get(mac)
+            if response:
+                observations["snmp"] = {
+                    "responded": True, "observed_at": response.observed_at,
+                    "ip_address": response.ip,
+                }
+                active, source, confidence = True, "snmp", "high"
+            elif tr064 is not None:
+                active, source, confidence = tr064, "tr064", "reported"
+            else:
+                active, source, confidence = None, None, None
+            host.update(status_active=active, status_source=source,
+                        status_confidence=confidence, online_observations=observations)
