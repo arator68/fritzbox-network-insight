@@ -154,3 +154,45 @@ class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
         result = await runner.async_run(hosts, OTHER)
         self.assertEqual(result.snmp_responses, {})
         self.assertEqual(result.status, "no_response")
+
+
+class IcmpStatusTests(unittest.TestCase):
+    setUp = DeviceStatusTests.setUp
+    record = DeviceStatusTests.record
+    def apply_icmp(self, now=NOW, selected=(MAC,)):
+        self.resolver.apply(self.hosts, self.configured, now, icmp_selected=selected)
+        return self.hosts[MAC]
+
+    def test_icmp_positive_and_expiry(self):
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        host = self.apply_icmp()
+        self.assertTrue(host["status_active"])
+        self.assertEqual(host["status_source"], "icmp")
+        self.assertTrue(host["online_observations"]["icmp"]["neighbour_mac_verified"])
+        self.assertFalse(self.apply_icmp(NOW + module.ICMP_RESPONSE_TTL)["status_active"])
+
+    def test_snmp_priority_and_raw_avm_preserved(self):
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        self.record()
+        host = self.apply_icmp()
+        self.assertEqual(host["status_source"], "snmp")
+        self.assertFalse(host["active"])
+        self.assertIn("icmp", host["online_observations"])
+
+    def test_deselection_or_address_change_invalidates(self):
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        self.assertFalse(self.apply_icmp(selected=())["status_active"])
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        self.hosts[MAC]["ip_address"] = "192.168.1.11"
+        self.assertFalse(self.apply_icmp()["status_active"])
+
+    def test_newer_offline_transition_retires_icmp(self):
+        self.hosts[MAC]["active"] = True
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        self.apply_icmp()
+        self.hosts[MAC].update(active=False, tr064_observed_monotonic=NOW+30)
+        self.assertFalse(self.apply_icmp(NOW+30)["status_active"])
+
+    def test_no_response_does_not_override_avm_online(self):
+        self.hosts[MAC]["active"] = True
+        self.assertTrue(self.apply_icmp()["status_active"])

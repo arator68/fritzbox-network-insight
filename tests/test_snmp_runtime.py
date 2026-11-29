@@ -27,6 +27,9 @@ class RuntimeTests(unittest.TestCase):
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
         self.assertEqual(coordinator._snmp_last_attempt, 0)
+        entry.options = {**entry.options, "icmp_devices":["AA:BB:CC:DD:EE:FF"]}
+        asyncio.run(callback(hass, entry))
+        reload.assert_not_awaited()
         entry.options = {**entry.options, "repeaters":{"host":{}}}
         asyncio.run(callback(hass, entry))
         reload.assert_awaited_once_with("entry")
