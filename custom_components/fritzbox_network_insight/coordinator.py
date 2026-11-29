@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
+from .discovery.port_status import PortStatusMonitor
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -70,6 +71,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.client = client
         self._device_status = DeviceStatusResolver()
         self._icmp_discovery = IcmpDiscovery()
+        self._port_status_monitor = PortStatusMonitor()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
         self.discovery_summaries = {}
         self._discovery_summary_lock = asyncio.Lock()
@@ -565,6 +567,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if evidence is None:
                         continue
                     details = adapter.results.get(mac, {})
+                    # Fresh, complete observations only; do not seed from storage.
+                    self._port_status_monitor.record_snapshot(mac, details, hosts)
                     response = adapter.responses.get(mac)
                     if response is not None:
                         self._device_status.record_snmp(mac, response)
@@ -833,6 +837,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        configured = self.entry.options.get("snmp_devices", {})
+        try:
+            await self._port_status_monitor.async_update(
+                indexed, configured if isinstance(configured, dict) else {})
+        except Exception:
+            _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
         selected = self._icmp_selected()
         if selected:
