@@ -79,3 +79,15 @@ def extract_standard_identity(values):
     if len(versions) == 1 and result.get("device_model"):
         result["snmp_system_firmware_version"] = versions.pop()
     return result
+
+
+def merge_snmp_identity(previous, observed):
+    """Merge verified metadata; retract a matching, unlabelled legacy version."""
+    merged = {**previous, **observed}
+    system_version = observed.get("snmp_system_firmware_version")
+    if observed.get("device_firmware_version"):
+        merged["device_firmware_source"] = "entity_mib"
+    elif (system_version and previous.get("device_firmware_version") == system_version
+          and not previous.get("device_firmware_source")):
+        merged.pop("device_firmware_version", None)
+    return merged
