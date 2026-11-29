@@ -16,7 +16,7 @@
   "requirements": [
     "fritzconnection>=1.15.1",
     "pysnmp>=7.1.0,<8",
-    "icmplib==3.0.4"
+    "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
   "version": "0.2.0-dev.2"
