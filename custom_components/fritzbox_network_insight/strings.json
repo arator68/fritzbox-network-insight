@@ -224,6 +224,13 @@
         "data": {
           "devices": "Devices"
         }
+      },
+      "port_status": {
+        "title": "LAN port presence checks",
+        "description": "Select only directly wired endpoints without an alternate network connection. Ports are discovered automatically, not assigned manually. An observed link loss may mark the device offline; additional ping checks verify reachability.",
+        "data": {
+          "devices": "Directly wired endpoints"
+        }
       }
     },
     "error": {
