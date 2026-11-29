@@ -140,6 +140,9 @@
       },
       "router_fritz_os": {
         "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Letzte Geräteerkennung"
       }
     }
   },
