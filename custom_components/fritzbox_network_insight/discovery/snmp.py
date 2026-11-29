@@ -127,3 +127,56 @@ class SnmpDiscoveryAdapter:
         except Exception:
             # No secrets or exception text may enter Home Assistant logs.
             return None
+
+
+async def async_test_connection(host, settings):
+    """Read only sysDescr, without publishing discovery or topology data."""
+    return await asyncio.to_thread(
+        lambda: asyncio.run(_test_connection(host, settings))
+    )
+
+
+async def _test_connection(host, settings):
+    engine = None
+    try:
+        ip = ipaddress.ip_address(str(host.get("ip_address") or ""))
+        if not isinstance(ip, ipaddress.IPv4Address) or not ip.is_private:
+            return "invalid_address"
+        from pysnmp.hlapi.v3arch.asyncio import (
+            ContextData, ObjectIdentity, ObjectType, SnmpEngine,
+            UdpTransportTarget, UsmUserData, get_cmd,
+            usmDESPrivProtocol, usmHMACSHAAuthProtocol, usmHMACMD5AuthProtocol,
+            usmHMAC192SHA256AuthProtocol, usmAesCfb128Protocol,
+        )
+        user = UsmUserData(
+            settings["username"], settings["auth_password"], settings["priv_password"],
+            authProtocol={"MD5": usmHMACMD5AuthProtocol, "SHA-1": usmHMACSHAAuthProtocol, "SHA256": usmHMAC192SHA256AuthProtocol}[settings.get("auth_protocol", "SHA-1")],
+            privProtocol={"DES": usmDESPrivProtocol, "AES-128": usmAesCfb128Protocol}[settings.get("priv_protocol", "DES")],
+        )
+        engine = SnmpEngine()
+        target = await UdpTransportTarget.create((str(ip), 161), timeout=3, retries=1)
+        indication, status, _, values = await asyncio.wait_for(
+            get_cmd(engine, user, target, ContextData(), ObjectType(ObjectIdentity(SYS_DESCR))),
+            timeout=10,
+        )
+        if indication:
+            message = str(indication).lower()
+            if "digest" in message or "authentication" in message:
+                return "authentication"
+            if "cipher" in message or "decrypt" in message:
+                return "encryption"
+            if "unknown" in message and "user" in message:
+                return "unknown_user"
+            if "timeout" in message or "no snmp response" in message:
+                return "timeout"
+            return "protocol_error"
+        if status or not values:
+            return "protocol_error"
+        return "ok"
+    except TimeoutError:
+        return "timeout"
+    except Exception:
+        return "protocol_error"
+    finally:
+        if engine is not None:
+            engine.close_dispatcher()
