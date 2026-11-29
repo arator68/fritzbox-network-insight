@@ -207,12 +207,25 @@
           "enabled": "Aktiviert"
         },
         "description": "Beim Bearbeiten Passwörter leer lassen, um sie beizubehalten."
+      },
+      "snmp_test": {
+        "title": "SNMP-Verbindung testen",
+        "description": "{device}: {result}",
+        "data": {
+          "back": "Zurück"
+        }
       }
     },
     "error": {
       "required": "Bitte alle erforderlichen Felder ausfüllen.",
       "cannot_connect": "Verbindung fehlgeschlagen. Repeater-Adresse und Zugangsdaten prüfen.",
-      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen."
+      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen.",
+      "snmp_invalid_address": "Keine gültige lokale IPv4-Adresse.",
+      "snmp_authentication": "Authentifizierung fehlgeschlagen.",
+      "snmp_encryption": "Verschlüsselung fehlgeschlagen.",
+      "snmp_unknown_user": "SNMP-Benutzer unbekannt.",
+      "snmp_timeout": "Keine SNMP-Antwort.",
+      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
