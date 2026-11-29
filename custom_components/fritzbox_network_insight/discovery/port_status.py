@@ -49,6 +49,7 @@ class PortStatusMonitor:
     def __init__(self):
         self.bindings = {}
         self.attempts = {}
+        self._states = {}
 
     def record_snapshot(self, switch, details, hosts, *, now=None, timestamp=None):
         if (details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false"
@@ -135,11 +136,22 @@ class PortStatusMonitor:
             self.attempts.get((switch, item[1].if_index), float("-inf")), item[1].if_index))[:MAX_PORTS]
                 for switch in switches}
 
-    async def async_update(self, hosts, configured):
+    async def async_update(self, hosts, configured, selected=()):
         """Publish only current authenticated readings; a failed poll yields no reading."""
         for host in hosts.values():
             host.pop("switch_port_observations", None)
+            host.pop("_port_loss", None)
         plan = self.plan(hosts, configured, monotonic())
+        # All candidates, not just scheduled ones, count towards ambiguity.
+        counts = {}
+        for switch, mac in self.bindings:
+            counts[mac] = counts.get(mac, 0) + 1
+        self._states = {key: value for key, value in self._states.items()
+                        if (key[0], key[1]) in self.bindings
+                        and self.bindings[(key[0], key[1])].if_index == key[2]
+                        and self.bindings[(key[0], key[1])].interface_name == key[3]
+                        and key[1] in selected and counts.get(key[1]) == 1}
+
 
         async def poll(switch, entries):
             expected = {binding.if_index: binding.interface_name for _, binding in entries}
@@ -148,8 +160,29 @@ class PortStatusMonitor:
             readings = await asyncio.to_thread(
                 lambda: asyncio.run(_read_ports(hosts[switch], configured[switch], expected)))
             stamp = datetime.now(timezone.utc).isoformat()
+            measured = monotonic()
             for mac, binding in entries:
                 status = readings.get(binding.if_index)
+                key = (switch, mac, binding.if_index, binding.interface_name)
+                if mac in selected and counts.get(mac) == 1:
+                    previous, loss, last = self._states.get(key, (None, None, 0))
+                    # Require an observed up -> down transition on the same recent path.
+                    # Repeated down readings refresh the measurement, not the event time.
+                    if status == "up":
+                        self._states[key] = ("up", None, measured)
+                    elif status == "down" and previous in ("up", "down") and measured - last < 180:
+                        if previous == "up":
+                            loss = measured
+                        self._states[key] = ("down", loss, measured)
+                        if loss is not None:
+                            hosts[mac]["_port_loss"] = {
+                                "switch_mac": switch, "if_index": binding.if_index,
+                                "interface_name": binding.interface_name,
+                                "observed_at": stamp, "observed_monotonic": measured,
+                                "loss_monotonic": loss,
+                            }
+                    else:
+                        self._states.pop(key, None)
                 if status:
                     hosts[mac].setdefault("switch_port_observations", []).append({
                         "switch_mac": switch,
