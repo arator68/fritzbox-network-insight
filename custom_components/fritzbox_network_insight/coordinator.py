@@ -32,7 +32,7 @@ from .device_details import (
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
-from .discovery.standard_identity import extract_standard_identity
+from .discovery.standard_identity import extract_standard_identity, merge_snmp_identity
 from .discovery.ha_registry import read_registry, normalize_mac
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
@@ -355,16 +355,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if result_details.get(field):
                         identified[field] = result_details[field]
                 previous = self.device_identifications.get(mac, {})
-                # Older releases promoted sysDescr firmware to device firmware.
-                # Retract only a matching legacy value, not explicit ENTITY-MIB data.
                 system_version = identified.get("snmp_system_firmware_version")
-                retract = (
-                    system_version and previous.get("device_firmware_version") == system_version
-                    and not identified.get("device_firmware_version")
-                )
-                identified = {**previous, **identified}
-                if retract:
-                    identified.pop("device_firmware_version", None)
+                identified = merge_snmp_identity(previous, identified)
+                if previous.get("device_firmware_version") and not identified.get("device_firmware_version"):
                     if publish and self.data and mac in self.data:
                         self.data[mac].pop("device_firmware_version", None)
                     registry = dr.async_get(self.hass)
