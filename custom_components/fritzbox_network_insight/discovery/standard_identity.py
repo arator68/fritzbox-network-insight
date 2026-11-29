@@ -77,5 +77,5 @@ def extract_standard_identity(values):
     # A labelled version is evidence, not an inferred model or hardware revision.
     versions = set(re.findall(r"\bFirmware\s+Ver(?:sion)?\.?\s*[:=]?\s*(\d+(?:\.\d+)+)\b", system, re.IGNORECASE))
     if len(versions) == 1 and result.get("device_model"):
-        result["device_firmware_version"] = versions.pop()
+        result["snmp_system_firmware_version"] = versions.pop()
     return result
