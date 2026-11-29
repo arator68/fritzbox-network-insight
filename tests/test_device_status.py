@@ -196,3 +196,72 @@ class IcmpStatusTests(unittest.TestCase):
     def test_no_response_does_not_override_avm_online(self):
         self.hosts[MAC]["active"] = True
         self.assertTrue(self.apply_icmp()["status_active"])
+
+
+class PortLossTests(unittest.TestCase):
+    setUp = DeviceStatusTests.setUp
+    record = DeviceStatusTests.record
+
+    def prepare(self):
+        self.hosts[MAC].update(active=True, interface_type="Ethernet")
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": "192.168.1.2", "device_type": "switch"}
+        self.configured[OTHER] = {"enabled": True}
+        self.hosts[MAC]["_port_loss"] = {
+            "switch_mac": OTHER, "if_index": 6, "interface_name": "port6",
+            "observed_at": STAMP, "observed_monotonic": NOW+10,
+            "loss_monotonic": NOW+10, "oper_status": "down",
+        }
+
+    def apply_port(self, now=NOW+10, selected=(MAC,)):
+        self.resolver.apply(self.hosts, self.configured, now,
+                            port_selected=selected, icmp_selected=selected)
+        return self.hosts[MAC]
+
+    def test_down_overrides_stale_avm_and_retires_old_replies(self):
+        self.prepare()
+        self.record()
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW))
+        result = self.apply_port()
+        self.assertTrue(result["active"])
+        self.assertFalse(result["status_active"])
+        self.assertEqual(result["status_source"], "switch_port")
+        self.assertNotIn("snmp", result["online_observations"])
+        self.assertNotIn("icmp", result["online_observations"])
+
+    def test_new_reply_supersedes_same_down_event_even_after_expiry(self):
+        self.prepare()
+        self.apply_port()
+        self.resolver.record_icmp(MAC, module.IcmpResponse(IP, STAMP, NOW+11))
+        self.assertEqual(self.apply_port(NOW+11)["status_source"], "icmp")
+        self.hosts[MAC]["_port_loss"]["observed_monotonic"] = NOW+140
+        self.assertTrue(self.apply_port(NOW+140)["status_active"])
+        self.assertTrue(self.hosts[MAC]["online_observations"]["switch_port"]["superseded"])
+
+    def test_unselected_disabled_expired_or_wifi_loss_is_ignored(self):
+        self.prepare()
+        self.assertTrue(self.apply_port(selected=())["status_active"])
+        self.configured[OTHER]["enabled"] = False
+        self.assertTrue(self.apply_port()["status_active"])
+        self.configured[OTHER]["enabled"] = True
+        self.assertTrue(self.apply_port(NOW+130)["status_active"])
+        self.hosts[MAC]["interface_type"] = "802.11"
+        self.assertTrue(self.apply_port()["status_active"])
+
+    def test_up_alone_not_positive_but_new_snmp_restores_online(self):
+        self.prepare()
+        self.apply_port()
+        self.hosts[MAC]["_port_loss"].update(oper_status="up", observed_monotonic=NOW+20)
+        host = self.apply_port(NOW+20)
+        self.assertFalse(host["status_active"])
+        self.assertTrue(host["online_observations"]["switch_port"]["recovery_pending"])
+        self.record(time=NOW+21)
+        self.assertEqual(self.apply_port(NOW+21)["status_source"], "snmp")
+
+    def test_avm_fresh_return_with_up_releases_recovery(self):
+        self.prepare()
+        self.apply_port()
+        self.hosts[MAC]["active"] = False
+        self.apply_port(NOW+12)
+        self.hosts[MAC].update(active=True, tr064_observed_monotonic=NOW+20)
+        self.hosts[MAC]["_port_loss"].update(oper_status="up", observed_monotonic=NOW+21)
+        self.assertEqual(self.apply_port(NOW+21)["status_source"], "tr064")
