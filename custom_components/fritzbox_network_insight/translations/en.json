@@ -220,7 +220,7 @@
       },
       "icmp": {
         "title": "ICMP presence checks",
-        "description": "Select devices for additional ping checks. Only devices without current online evidence are probed. A missing reply is not proof of being offline.",
+        "description": "Select devices for additional ping checks. Only devices without current FRITZ!Box or SNMP online evidence are probed. A missing reply is not proof of being offline.",
         "data": {
           "devices": "Devices"
         }
