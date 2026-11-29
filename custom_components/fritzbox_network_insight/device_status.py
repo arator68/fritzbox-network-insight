@@ -77,6 +77,7 @@ class DeviceStatusResolver:
                         and isinstance(observed, (int, float)) and response is not None
                         and response.observed_monotonic <= observed):
                     records.pop(mac, None)
+        previous_tr064 = self._last_tr064
         self._last_tr064 = {
             mac: host.get("active") if isinstance(host.get("active"), bool) else None
             for mac, host in hosts.items()
@@ -116,11 +117,12 @@ class DeviceStatusResolver:
             if mac in port_selected and isinstance(loss, Mapping):
                 measured, event = loss.get("observed_monotonic"), loss.get("loss_monotonic")
                 switch = loss.get("switch_mac")
+                port_state = loss.get("oper_status")
                 settings = configured.get(switch)
                 if (isinstance(measured, (int, float)) and isinstance(event, (int, float))
                         and 0 <= now - measured < PORT_LOSS_TTL and 0 <= event <= measured
                         and isinstance(settings, Mapping) and settings.get("enabled", True)
-                        and switch in hosts
+                        and switch in hosts and port_state in {"up", "down"}
                         and str(host.get("interface_type") or "").lower()
                             in {"ethernet", "lan", ""}
                         and host.get("mac") == mac):
@@ -133,17 +135,20 @@ class DeviceStatusResolver:
                         self._icmp.pop(mac, None)
                         icmp = None
                     identity = (switch, loss["if_index"], event)
-                    if response is not None or icmp is not None:
+                    if (response is not None or icmp is not None
+                            or (port_state == "up" and previous_tr064.get(mac) is False
+                                and tr064 is True)):
                         self._contradicted_port_loss[mac] = identity
                     valid_loss = self._contradicted_port_loss.get(mac) != identity
                     observations["switch_port"] = {
-                        "oper_status": "down",
+                        "oper_status": port_state,
                         "switch_mac": switch,
                         "if_index": loss["if_index"],
                         "interface_name": loss["interface_name"],
                         "observed_at": loss["observed_at"],
                         "evidence": "opt_in_wired_port_transition",
-                        "contradicted_by_device_reply": not valid_loss,
+                        "superseded": not valid_loss,
+                        "recovery_pending": port_state == "up" and valid_loss,
                     }
             if icmp:
                 observations["icmp"] = {
