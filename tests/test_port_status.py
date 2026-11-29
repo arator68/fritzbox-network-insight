@@ -84,9 +84,45 @@ class PortStatusTests(unittest.TestCase):
         self.monitor.record_snapshot(SW, details, self.hosts, now=100)
         self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
 
-    def test_unresolved_interface_not_seeded(self):
+    def test_unrelated_unresolved_interface_does_not_block_valid_port(self):
         self.seed([row(), row(OTHER, index=8, name="unresolved")])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101)[SW][0][0], MAC)
+
+    def test_unresolved_same_bridge_port_rejects_binding(self):
+        self.seed([{**row(), "bridge_port": "6"},
+                   {**row(OTHER, index=8, name="unresolved"), "bridge_port": "6"}])
         self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+
+    def test_unscoped_unresolved_row_rejects_binding(self):
+        self.seed([row(), {**row(OTHER), "if_index": ""}])
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+
+    def test_first_scan_before_endpoint_interface_is_known_is_reconciled(self):
+        self.hosts[MAC]["interface_type"] = None
+        self.seed()
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 101), {})
+        self.hosts[MAC]["interface_type"] = "Ethernet"
+        with patch.object(module, "monotonic", return_value=101):
+            self.monitor.reconcile(self.hosts, {}, {})
+        binding = self.monitor.plan(self.hosts, self.config, 101)[SW][0][1]
+        self.assertEqual(binding.monotonic_at, 100)
+        self.assertTrue(binding.fresh)
+        with patch.object(module, "monotonic", return_value=700):
+            self.monitor.reconcile(self.hosts, {}, {})
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 700), {})
+
+    def test_restored_port_is_diagnostic_only_and_does_not_refresh_age(self):
+        from datetime import datetime, timezone, timedelta
+        stamp = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+        details = {SW: {**snapshot([]), "last_run": stamp}}
+        fdb = {SW: [{**row(), "target_mac": MAC, "observed_at": stamp}]}
+        with patch.object(module, "monotonic", return_value=100):
+            self.monitor.reconcile(self.hosts, details, fdb)
+        binding = self.monitor.plan(self.hosts, self.config, 100)[SW][0][1]
+        self.assertFalse(binding.fresh)
+        self.assertAlmostEqual(binding.monotonic_at, 40, delta=2)
+        self.seed()
+        self.assertTrue(self.monitor.plan(self.hosts, self.config, 101)[SW][0][1].fresh)
 
     def test_exact_ifindex_and_name_required(self):
         values = {f"{module.IF_NAME}.6": NAME, f"{module.IF_OPER_STATUS}.6": "2"}
@@ -139,3 +175,19 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
                 if "_port_loss" in devices[MAC]:
                     self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], status)
         self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], "up")
+
+
+    async def test_restored_port_cannot_arm_offline_transition(self):
+        from datetime import datetime, timezone
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        stamp = datetime.now(timezone.utc).isoformat()
+        monitor.reconcile(devices, {SW: {**snapshot([]), "last_run": stamp}},
+                          {SW: [{**row(), "target_mac": MAC, "observed_at": stamp}]})
+        for status in ("up", "down"):
+            with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: status})):
+                await monitor.async_update(devices, {SW: {}}, {MAC})
+            self.assertEqual(devices[MAC]["switch_port_observations"][0]["binding_evidence"],
+                             "fdb_restored")
+            self.assertFalse(devices[MAC]["switch_port_observations"][0]["presence_monitoring"])
+            self.assertNotIn("_port_loss", devices[MAC])
