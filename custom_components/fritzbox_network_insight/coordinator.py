@@ -447,6 +447,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             self._snmp_last_attempt = monotonic()
             adapter = SnmpDiscoveryAdapter(configured)
             for mac in sorted(configured):
+                if not configured[mac].get("enabled", True):
+                    continue
                 host = hosts.get(mac)
                 if not host:
                     continue
