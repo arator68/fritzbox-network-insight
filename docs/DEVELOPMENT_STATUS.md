@@ -1,3 +1,22 @@
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #55)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #55](https://github.com/arator68/fritzbox-network-insight/pull/55), Merge-Commit `4a471094a8dea0b86bfbcf675fccb25d70010ad5`. Main unverändert.
+
+## Abgeschlossen: ICMP-Statusermittlung
+
+- Optional pro Gerät (MAC) aktivierbar, standardmäßig deaktiviert; DE/EN-Optionsdialog ohne Integration-Reload.
+- Gezielte lokale IPv4-Abfragen nur bei fehlender positiver AVM-/SNMP-Evidenz, maximal acht Ziele pro Hostscan, vier gleichzeitig, mindestens 60 s Abstand pro Gerät, ein Echo-Request.
+- Positive ICMP-Antwort nur mit eindeutiger aktueller IP/MAC-Zuordnung und passendem vollständigem ARP-Eintrag der lokalen Schnittstelle. ARP ist keine authentifizierte Geräteidentität.
+- Evidenz maximal 120 s gültig, nur im Arbeitsspeicher; keine Offline-Ableitung aus fehlender Antwort, keine Topologieänderung. Priorität SNMP, ICMP, TR-064.
+- Praxistest HA OS: Brother-Scanner 18:19:25 MEZ online bei TR-064 active=false, status_source=icmp, status_confidence=observed, neighbour_mac_verified=true. Automatische Geräteerkennung 18:22:06, vollständige LAN/FDB-Portdaten 18:23:29 (SG3428 1/0/6, 1000 Mbit/s). Kein zwischenzeitlicher Offline-Wechsel im sichtbaren Aktivitätsverlauf. Aktuelle Statusquelle im abschließenden Screenshot nicht sichtbar.
+- Validate Push und PR für `1a65e080d01fd1ba8576af8a99ce7e8e721d023c` erfolgreich. Post-Merge-CI noch zu prüfen.
+
+## Nächster Schritt
+
+Gezielte Untersuchung von IF-MIB-Portzuständen für schnellere Offline-Erkennung. Nur eindeutig zugeordnete direkte LAN-Endgeräte berücksichtigen; kein Rückschluss auf Endgeräte hinter gemeinsam genutzten Ports, nachgelagerten Switches oder WLAN. Alte FDB-Einträge und fehlende Antworten sind kein Beweis eines physischen Links. Die AVM-basierte Topologie bleibt unverändert. Weiterhin kein automatischer Offline-Status allein aufgrund eines Ping-/SNMP-Timeouts.
+
+---
+
 # Aktueller Entwicklungsstand – 29.11.2026 (nach PR #54)
 
 **Branch:** `develop` · **Letzter Merge:** [PR #54](https://github.com/arator68/fritzbox-network-insight/pull/54), Merge-Commit `b8f278c6d62d0886431f9a79ee25087364e7b087`. Main unverändert.
