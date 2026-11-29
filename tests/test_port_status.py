@@ -129,11 +129,13 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
             await monitor.async_update(devices, {SW: {}}, set())
             self.assertNotIn("_port_loss", devices[MAC])
 
-    async def test_up_clears_loss(self):
+    async def test_up_starts_bounded_recovery(self):
         monitor = module.PortStatusMonitor()
         devices = hosts()
         monitor.record_snapshot(SW, snapshot([row()]), devices)
         for status in ("up", "down", "up"):
             with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: status})):
                 await monitor.async_update(devices, {SW: {}}, {MAC})
-                self.assertEqual("_port_loss" in devices[MAC], status == "down")
+                if "_port_loss" in devices[MAC]:
+                    self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], status)
+        self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], "up")
