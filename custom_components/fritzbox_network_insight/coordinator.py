@@ -852,6 +852,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             )
         configured = self.entry.options.get("snmp_devices", {})
         try:
+            self._port_status_monitor.reconcile(
+                indexed, self.discovery_results, self.fdb_observations)
             await self._port_status_monitor.async_update(
                 indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
         except Exception:
