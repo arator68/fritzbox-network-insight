@@ -42,7 +42,8 @@ class SnmpManagementTests(unittest.TestCase):
 
     def test_edit_preserves_passwords_and_other_options(self):
         result = asyncio.run(self.flow.async_step_snmp_edit({"snmp_username":"admin", "auth_protocol":"MD5", "priv_protocol":"DES", "enabled":True}))
-        self.assertEqual(result["snmp_devices"][self.mac], {**self.old,"enabled":True})
+        self.assertEqual(result["snmp_devices"][self.mac], self.old)
+        self.assertEqual(result, self.flow.config_entry.options)
         self.assertEqual(result["repeaters"], {"keep":{}})
 
     def test_legacy_toggle_disables_without_losing_credentials(self):
@@ -53,3 +54,7 @@ class SnmpManagementTests(unittest.TestCase):
         result = asyncio.run(self.flow.async_step_snmp({"action":"remove:"+self.mac}))
         self.assertEqual(result["snmp_devices"], {})
         self.assertEqual(result["repeaters"], {"keep":{}})
+
+    def test_changed_username_preserves_passwords(self):
+        result = asyncio.run(self.flow.async_step_snmp_edit({"snmp_username":"new-user", "auth_protocol":"MD5", "priv_protocol":"DES", "enabled":True}))
+        self.assertEqual(result["snmp_devices"][self.mac], {**self.old,"username":"new-user","enabled":True})
