@@ -20,7 +20,7 @@ from .entity_id_migration import (
     migrate_legacy_status_entity_id,
     migrate_legacy_device_entity_id,
 )
-from .discovery_result import ManualDiscoveryResultSensor
+from .discovery_result import ManualDiscoveryResultSensor, DiscoveryTimestampSensor
 from .wlan_device_attributes import wlan_details_attribute
 from .connection_details import connection_details
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
@@ -202,6 +202,7 @@ async def async_setup_entry(
         FritzBoxFdbTopologySensor(coordinator, entry),
         FritzBoxCombinedTopologySensor(coordinator, entry),
         ManualDiscoveryResultSensor(coordinator, entry),
+        DiscoveryTimestampSensor(coordinator, entry),
     ]
     entities.extend(_router_metric_entities())
     for mac in sorted((coordinator.data or {}).keys()):
@@ -209,6 +210,7 @@ async def async_setup_entry(
         entities.extend(_connection_entities(mac))
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
+            entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
         if _is_wlan((coordinator.data or {}).get(mac)):
             entities.extend(_wlan_entities(mac))
             entities.extend(_wlan_metadata_entities(mac))
@@ -250,6 +252,7 @@ async def async_setup_entry(
                 new_entities.extend(_connection_entities(mac))
                 if mac != router_mac(coordinator, entry):
                     new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
+                    new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
             if mac not in wlan_macs and _is_wlan((coordinator.data or {}).get(mac)):
                 wlan_macs.add(mac)
                 new_entities.extend(_wlan_entities(mac))
