@@ -217,6 +217,13 @@
         "data": {
           "back": "Zurück"
         }
+      },
+      "icmp": {
+        "title": "ICMP-Statusprüfung",
+        "description": "Wähle Geräte für zusätzliche Ping-Abfragen. Nur Geräte ohne aktuellen Online-Nachweis werden geprüft. Eine fehlende Antwort gilt nicht als Offline-Nachweis.",
+        "data": {
+          "devices": "Geräte"
+        }
       }
     },
     "error": {
