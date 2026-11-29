@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator = FritzBoxDataUpdateCoordinator(hass, client, entry)
 
+    await coordinator.async_load_discovery_summaries()
     await coordinator.async_load_identifications()
     await coordinator.async_load_topology()
     await coordinator.async_load_fdb_topology()
@@ -330,6 +331,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.fdb.{entry.entry_id}",
         f"{DOMAIN}.manual_links.{entry.entry_id}",
         f"{DOMAIN}.port_history.{entry.entry_id}",
+        f"{DOMAIN}.discovery_results.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()
