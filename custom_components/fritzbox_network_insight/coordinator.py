@@ -39,7 +39,10 @@ from .device_details import (
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
 from .discovery.standard_identity import extract_standard_identity, merge_snmp_identity
-from .discovery.ha_registry import read_registry, normalize_mac, resolve_registry_software
+from .discovery.ha_registry import (
+    read_registry, normalize_mac, resolve_registry_software, resolve_registry_identity,
+    registry_projection_changes,
+)
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
 from .topology.model import build_lldp_links, topology_snapshot
@@ -326,6 +329,31 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 registry.async_update_device(device.id, sw_version=None)
             identification.pop(marker, None)
         return previous != identification.get(marker)
+
+    def _refresh_registry_identity(self, mac, host, observation) -> bool:
+        """Read-only enrichment, with explicit projection into our own record."""
+        values, sources = resolve_registry_identity(observation, host)
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+        changed = False
+        if device is not None and set(device.config_entries) == {self.entry.entry_id}:
+            previous = self.device_identifications.get(mac, {})
+            changes, markers = registry_projection_changes(
+                device, previous, values, host,
+                host.get("mac_vendor") if host.get("mac_vendor_status") == "matched" else None,
+            )
+            if changes:
+                registry.async_update_device(device.id, **changes)
+            if markers != previous:
+                if markers:
+                    self.device_identifications[mac] = markers
+                else:
+                    self.device_identifications.pop(mac, None)
+                changed = True
+        host.update(values)
+        if sources:
+            host["registry_identity_sources"] = sources
+        return changed
 
     def _record_snmp_identity(self, mac, result_details, publish=False) -> bool:
         """Update protocol identity independently of FDB/LLDP availability."""
@@ -929,6 +957,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if identification and host.get("device_type_source") == "snmp_sys_object_id":
                 host["device_type_confidence"] = identification["device_type_confidence"]
             host.update(lookup_mac_vendor(host.get('mac')))
+            if self._refresh_registry_identity(mac, host, host.get("ha_registry")):
+                registry_projection_changed = True
         if registry_projection_changed:
             await self._async_save_identifications()
         _LOGGER.info("FRITZ!Box host scan completed: %d device(s) found", len(indexed))
