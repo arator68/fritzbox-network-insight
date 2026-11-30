@@ -1,3 +1,30 @@
+# Aktueller Entwicklungsstand – 30.11.2026 (PR #58)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #58](https://github.com/arator68/fritzbox-network-insight/pull/58), Merge-Commit `b3df539a817108050d18b30963f17eeaa819b348`. Technischer PR-Head `580cf18e9e3a2df99e3d40fe3245f9773ee3059e`. Main unverändert.
+
+## Abgeschlossen: Geräteidentität aus HA-Registry und automatische Namensaktualisierung
+
+- Ergänzende Identität aus unabhängigen, explizit vertrauenswürdigen HA-Integrationen: zunächst Shelly; exakte MAC-Zuordnung, keine Namens-/IP-Heuristik. Eigene, gemeinsam verwaltete und generische Tracker-Einträge sind keine unabhängige Evidenz. Widersprüchliche Kernidentität verwerfen; vorhandene Protokollinformationen haben Vorrang. Feldweise Herkunft in `registry_identity_sources`.
+- Hersteller, Modell, Modell-ID, Hardware- und Softwareversion in vorhandene, ausschließlich von dieser Network-Insight-Konfiguration verwaltete Geräteeinträge übernehmen; persistente Marker für Rücknahme zuvor projizierter Werte. Keine Änderungen an externen Registry-Einträgen.
+- Automatische Namenssynchronisierung im Coordinator nach dem regulären Scan: bestehende Geräte per MAC identifizieren, nur eigene exklusive Registry-Einträge aktualisieren, manuelle Gerätenamen, konfigurierte Router-Modellnamen und fehlende bzw. MAC-/IP-Fallback-Namen schützen. Keine Neuanlage oder Änderung der Entity-/Unique-IDs durch die Namenssynchronisierung. Home Assistant aktualisiert den Anzeigenamen über die Device Registry. DNS-Cache (15 Minuten), Status- und Topologielogik sowie Frontend unverändert.
+- Sechs zusätzliche Regressionstests zur Namenssynchronisierung: MAC-Zuordnung/idempotente Aktualisierung, Benutzername, fremde/gemeinsame Registry, fehlender Eintrag, fehlender/Fallback-Name, Routername.
+- Validate PR [#1409](https://github.com/arator68/fritzbox-network-insight/actions/runs/46404888665) erfolgreich. Post-Merge-CI noch separat zu prüfen.
+
+## HA-OS-Praxistest 30.11.2026
+
+- Shelly Plus Plug S (SNPL-00112EU), Hardware gen2, Firmware 20261026-143006/1.7.6-g01e9e18: Herkunft der fünf Identitätsfelder aus Shelly bestätigt, obwohl die Registry-Diagnose mehrere Kandidaten meldet und generische Tracker ältere Firmware 1.7.5 liefern. Eigener Geräteeintrag zeigt die aktuelle Firmware und das Modell.
+- Nach Änderung des DHCP-/DNS-Namens in Technitium und Neustart der Steckdose bestätigte Windows die korrekte Rückwärtsauflösung. Sensorattribute `name` und `dns_name` waren bereits korrekt, aber `friendly_name` noch veraltet. Nach Installation der Korrektur und HA-Neustart auch `friendly_name` korrekt.
+- Zweite Namensänderung im laufenden Betrieb: Geräteüberschrift mit neuem Testnamen bestätigt; MAC und IP unverändert, verknüpfte Geräte anderer Integrationen behalten ihre Namen. WLAN-Peer Repeater-Flur und Gerätemetadaten weiterhin sichtbar. Keine separate Prüfung von manuell gesetzten Namen oder kompletter Historie in HA; Schutz durch Regressionstests bzw. unveränderte Identifikatoren im Code.
+- Wiederherstellung des ursprünglichen Namens in Technitium nicht separat bestätigt.
+
+## Offene Punkte / nächster Einstieg
+
+- Weitere vertrauenswürdige Registry-Integrationen nur nach Prüfung eindeutiger Identitätsdaten ergänzen; keine pauschale Übernahme beliebiger Registry-Metadaten.
+- Offene Aufgaben aus PR #57 und ältere PRs weiter prüfen; insbesondere sporadische FDB-Fehler, SG3428-Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs. Neue Arbeiten auf separatem Branch von develop.
+- Keine Änderung an main.
+
+---
+
 # Aktueller Entwicklungsstand – 30.11.2026 (PR #57)
 
 **Branch:** `develop` · **Letzter Merge:** [PR #57](https://github.com/arator68/fritzbox-network-insight/pull/57), Merge-Commit `ba857a5fc3149dd17e34ce20cd8a3cfcc9bbd9e1`. Technischer Head `8eaa6b4bfab9819a86c0105f0d0aa24c823a83e2`. Main unverändert.
