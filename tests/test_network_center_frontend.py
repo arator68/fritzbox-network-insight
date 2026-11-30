@@ -52,8 +52,65 @@ card._data.network_center.unassigned_ids=['d'];
 card._data.network_center.unassigned_count=1;
 card.querySelector=()=>null;
 card.querySelectorAll=()=>[];
+card._overviewRoot={innerHTML:'',querySelectorAll:()=>[]};
 card.render();
-assert(card.innerHTML.includes('fnc-unassigned-container'));
-assert(card.innerHTML.includes('data-device="d"'));
+assert(card._overviewRoot.innerHTML.includes('fnc-unassigned-container'));
+assert(card._overviewRoot.innerHTML.includes('data-device="d"'));
+assert(!card._overviewRoot.innerHTML.includes('fnc-map-canvas" style='));
+assert(card._overviewRoot.innerHTML.includes('aria-haspopup="dialog"'));
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_map_popup_preserves_overview_and_handles_close_paths(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+card._data={network_center:{schema_version:1,nodes:[],component_ids:[],groups:[],
+ offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:0,components:0,online:0,offline:0},
+ layout_rows:[],component_edges:[]}};
+const listeners={};
+const closeButton={addEventListener:(name,fn)=>listeners['button:'+name]=fn};
+const content={innerHTML:'',scrollLeft:0,scrollTop:0,querySelector:()=>null,querySelectorAll:()=>[]};
+const dialog={open:false,innerHTML:'',setAttribute(){},addEventListener:(name,fn)=>listeners[name]=fn,
+ querySelector:q=>q==='.fnc-map-close'?closeButton:content,
+ showModal(){this.open=true;},close(){this.open=false;}};
+let focusCount=0,appends=0;
+card.ownerDocument={createElement:tag=>{assert.equal(tag,'dialog');return dialog;}};
+card.append=el=>{assert.equal(el,dialog);appends++;};
+card.querySelector=q=>q==='.fnc-map-toggle'?{focus:()=>focusCount++}:null;
+card.querySelectorAll=()=>[];
+card._overviewRoot={innerHTML:'unchanged overview'};
+card._search='Schlafzimmer';card._expanded.add('switch');
+card._openMap();
+assert(dialog.open);
+assert.equal(dialog.className,'fnc-map-dialog');
+assert(dialog.innerHTML.includes('fnc-map-close'));
+assert(content.innerHTML.includes('fnc-map-canvas'));
+assert.equal(card._overviewRoot.innerHTML,'unchanged overview');
+assert.equal(card._search,'Schlafzimmer');
+assert(card._expanded.has('switch'));
+card._syncMapDialog(card._view());
+assert(dialog.open);
+listeners['button:click']();
+assert(!dialog.open);
+assert.equal(focusCount,1);
+card._openMap();
+let prevented=false;
+listeners.cancel({preventDefault:()=>{prevented=true;}});
+assert(prevented&&!dialog.open);
+card._openMap();
+listeners.pointerdown({target:content});
+listeners.click({target:dialog});
+assert(dialog.open);
+listeners.pointerdown({target:dialog});
+listeners.click({target:dialog});
+assert(!dialog.open);
+assert.equal(appends,1);
+assert.equal(card._overviewRoot.innerHTML,'unchanged overview');
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
