@@ -12,6 +12,8 @@ from .connection_details import connection_details
 from .device import normalize_mac
 from .wlan_connection_metadata import connection_metadata
 from .wlan_device_attributes import wlan_details_attribute
+from .wlan_metric_sensors import WLAN_METRICS, metric_observation
+from .lan_port_metadata import lan_port_reading
 
 
 def _signal(rows):
@@ -66,6 +68,33 @@ def _layout_rows(component_ids, edges, routers):
                     visited.add(peer)
                     queue.append((peer, level + 1))
     return [rows[level] for level in sorted(rows)]
+
+
+def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details):
+    """Reuse the sensor readers; preserve values, units and measurement evidence."""
+    result = {}
+    if online is not True:
+        return result
+    kind = connection["connection_type"]
+    selected = connection.get("selected_connection")
+    if kind == "wlan":
+        if wlan.get("band"):
+            result["band"] = dict(wlan["band"])
+        for key in ("channel", "channel_width", "signal_strength", "rx_rate", "tx_rate"):
+            observation = metric_observation(rows, key)
+            if observation is None or not isfinite(observation["value"]):
+                continue
+            unit = WLAN_METRICS[key][2]
+            if key == "signal_strength" and observation.get("source_field") == "mesh_rx_rcpi_raw":
+                unit = "dBm"
+            result[key] = {**observation, "unit": unit}
+    elif kind == "lan" or (kind == "unknown" and selected and selected.get("evidence") == "lldp_last_observed"):
+        for key in ("switch_port", "port_speed"):
+            value, attrs = lan_port_reading(mac, key, selected, snapshot, details)
+            if value is not None:
+                result[key] = {"value": value, **attrs,
+                               "unit": "Mbit/s" if key == "port_speed" else None}
+    return result
 
 
 def _component_detail_views(nodes, groups):
@@ -154,10 +183,11 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             "online": online, "peer": peer,
             "connection_type": connection["connection_type"],
             "signal": _signal(rows) if online is True and connection["connection_type"] == "wlan" else None,
+            "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details),
         }
         for field in ("ip_address", "dns_name", "device_manufacturer", "device_model",
                       "device_model_id", "device_software_version", "device_hardware_version",
-                      "status_source"):
+                      "mac_vendor", "status_source"):
             value = host.get(field)
             if value is not None and value != "":
                 node[field] = value

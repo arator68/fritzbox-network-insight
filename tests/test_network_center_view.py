@@ -194,3 +194,31 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertEqual(sum(graph["layout_rows"][1:], []), devices)
         self.assertTrue(all(len(row) <= 4 for row in graph["layout_rows"]))
         self.assertEqual(len(graph["edges"]), len(devices))
+
+    def test_device_metrics_reuse_sensor_values_and_exclude_wrong_medium(self):
+        for field, value in (("wifi_rate_rx_mbps", 0), ("wifi_rate_tx_mbps", 72),
+                             ("mesh_rx_rcpi_raw", -43), ("mesh_wifi_channel", 7),
+                             ("mesh_connected_ap_band_mhz", 2400)):
+            self.details[W].add(field, value, source="avm_mesh")
+        self.details[W].add("lan_switch_port", {"switch_mac": S, "interface_name": "4",
+                            "endpoint_access": "ethernet", "switch_port_reported_speed_mbps": 1000},
+                            source="snmp")
+        self.details[E] = DeviceDetails(E)
+        self.details[E].add("lan_switch_port", {"switch_mac": S, "interface_name": "2",
+                            "endpoint_access": "ethernet", "switch_port_reported_speed_mbps": 1000},
+                            source="snmp")
+        nodes = {n["id"]: n for n in self.view()["nodes"]}
+        wlan = nodes[W]["connection_metrics"]
+        self.assertEqual(wlan["rx_rate"]["value"], 0)
+        self.assertEqual(wlan["tx_rate"]["value"], 72)
+        self.assertEqual(wlan["signal_strength"]["unit"], "dBm")
+        self.assertEqual(wlan["channel"]["value"], 7)
+        self.assertEqual(wlan["band"]["value"], "2,4 GHz")
+        self.assertNotIn("port_speed", wlan)
+        lan = nodes[E]["connection_metrics"]
+        self.assertEqual(lan["switch_port"]["value"], "2")
+        self.assertEqual(lan["port_speed"]["value"], 1000)
+        self.assertEqual(lan["port_speed"]["direct_connection"], "unconfirmed")
+        self.assertNotIn("rx_rate", lan)
+        self.assertEqual(nodes[O]["connection_metrics"], {})
+        self.assertEqual(nodes[U]["connection_metrics"], {})

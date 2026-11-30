@@ -352,3 +352,45 @@ assert.equal(fit['aria-pressed'],'false');
 assert.equal(JSON.stringify(graph),before);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_map_device_details_keep_popup_and_restore_graph_state(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const n={id:'d',name:'<Test>',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
+ connection_metrics:{rx_rate:{value:0,unit:'Mbit/s'},signal_strength:{value:-43,unit:'dBm'}},device_model:null};
+card._view=()=>({nodes:[n]});
+card._selectedComponent='switch';card._mapZoom=.75;card._mapAutoFit=false;
+const viewport={scrollLeft:17,scrollTop:230};
+let handler,renderCount=0;
+const b={dataset:{device:'d'},addEventListener:(name,fn)=>{handler=fn;}};
+const root={querySelector:s=>s==='.fnc-map-scroll'&&!card._selectedDevice?viewport:null,querySelectorAll:()=>[b]};
+card._mapDialog={open:true,contains:()=>true,querySelector:()=>root};
+card._renderDeviceMap=()=>{renderCount++;};
+card._bindDeviceClicks(root);
+handler();
+assert(card._mapDialog.open);
+assert.equal(card._selectedDevice,'d');
+const html=card._mapHtml(card._view());
+assert(html.includes('data-device-back'));
+assert(html.includes('&lt;Test&gt;'));
+assert(html.includes('0 Mbit/s'));
+assert(html.includes('-43 dBm'));
+assert(!html.includes('Modell</dt>'));
+assert(!html.includes('Switch-Port'));
+viewport.scrollLeft=0;viewport.scrollTop=0;
+card._backMapDevice();
+assert(card._mapDialog.open);
+assert.equal(card._selectedDevice,null);
+assert.equal(card._selectedComponent,'switch');
+assert.equal(card._mapZoom,.75);
+assert.equal(viewport.scrollLeft,17);
+assert.equal(viewport.scrollTop,230);
+assert.equal(renderCount,2);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
