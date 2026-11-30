@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.entity import EntityCategory
@@ -15,6 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .router_device import router_device_info, router_mac, router_display_name, prune_router_host_discovery, router_identity
 from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
+from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .entity_id_migration import (
     migrate_legacy_status_entity_id,
@@ -45,6 +47,15 @@ async def async_setup_entry(
     known_macs: set[str] = set()
     registered_connection_sensors: set[tuple[str, str]] = set()
     registered_router_metrics: set[str] = set()
+    registered_refresh_sources: set[str] = set()
+
+    def _refresh_entities() -> list[SensorEntity]:
+        result = []
+        for source in SOURCES:
+            if source not in registered_refresh_sources and coordinator.refresh_diagnostics.snapshot(source):
+                registered_refresh_sources.add(source)
+                result.append(FritzBoxRefreshTimestampSensor(coordinator, entry, source))
+        return result
 
     def _router_metric_entities() -> list[SensorEntity]:
         mac = router_mac(coordinator, entry)
@@ -205,6 +216,7 @@ async def async_setup_entry(
         DiscoveryTimestampSensor(coordinator, entry),
     ]
     entities.extend(_router_metric_entities())
+    entities.extend(_refresh_entities())
     for mac in sorted((coordinator.data or {}).keys()):
         entities.append(FritzBoxHostStatusSensor(coordinator, entry, mac))
         entities.extend(_connection_entities(mac))
@@ -222,7 +234,7 @@ async def async_setup_entry(
     def _add_new_hosts() -> None:
         """Add entities for devices first seen during a later scan."""
         _prune_wlan_lan_sensors()
-        new_entities: list[SensorEntity] = _router_metric_entities()
+        new_entities: list[SensorEntity] = _router_metric_entities() + _refresh_entities()
         for mac in sorted((coordinator.data or {}).keys()):
             if mac not in known_macs:
                 compact_mac = mac.replace(":", "").lower()
@@ -707,3 +719,28 @@ class FritzBoxCombinedTopologySensor(
                 or len(snapshot["direct_links"]) > 16
             ),
         }
+
+
+class FritzBoxRefreshTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):
+    """Last successful observation; actual attempts remain visible in attributes."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, coordinator, entry, source):
+        super().__init__(coordinator)
+        self._source = source
+        self._attr_unique_id = f"{entry.entry_id}_refresh_{source}"
+        self._attr_translation_key = f"refresh_{source}"
+        self._attr_device_info = router_device_info(coordinator, entry)
+
+    @property
+    def native_value(self):
+        value = self.coordinator.refresh_diagnostics.snapshot(self._source).get("last_success")
+        return datetime.fromisoformat(value) if value else None
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.refresh_diagnostics.snapshot(self._source)
