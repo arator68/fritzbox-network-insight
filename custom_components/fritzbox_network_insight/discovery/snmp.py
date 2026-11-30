@@ -36,6 +36,12 @@ class SnmpDiscoveryAdapter:
         """Keep all PySNMP MIB loading away from Home Assistant's event loop."""
         return await asyncio.to_thread(self._discover_in_worker, dict(host))
 
+    async def async_discover_topology(self, host: Mapping[str, Any]) -> DiscoveryEvidence | None:
+        """Read only system authentication, FDB and IF-MIB for an affected switch."""
+        return await asyncio.to_thread(
+            lambda: asyncio.run(self._async_discover_worker(dict(host), topology_only=True))
+        )
+
     def _discover_in_worker(
         self, host: Mapping[str, Any]
     ) -> DiscoveryEvidence | None:
@@ -43,7 +49,7 @@ class SnmpDiscoveryAdapter:
         return asyncio.run(self._async_discover_worker(host))
 
     async def _async_discover_worker(
-        self, host: Mapping[str, Any]
+        self, host: Mapping[str, Any], *, topology_only: bool = False
     ) -> DiscoveryEvidence | None:
         mac = str(host.get("mac") or "").upper()
         self.results.pop(mac, None)
@@ -95,13 +101,20 @@ class SnmpDiscoveryAdapter:
                     return None
                 response = SnmpResponse.observed(str(ip))
                 lldp_diagnostics: dict[str, Any] = {}
-                neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
-                    async_read_lldp(engine, user, target, lldp_diagnostics),
-                    async_read_fdb(engine, user, target),
-                    async_read_port_telemetry(engine, user, target),
-                    async_read_entity_identity(engine, user, target),
-                    async_read_standard_identity(engine, user, target),
-                )
+                if topology_only:
+                    fdb, ports = await asyncio.gather(
+                        async_read_fdb(engine, user, target),
+                        async_read_port_telemetry(engine, user, target),
+                    )
+                    neighbors, identity, standard_identity = [], {}, {}
+                else:
+                    neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
+                        async_read_lldp(engine, user, target, lldp_diagnostics),
+                        async_read_fdb(engine, user, target),
+                        async_read_port_telemetry(engine, user, target),
+                        async_read_entity_identity(engine, user, target),
+                        async_read_standard_identity(engine, user, target),
+                    )
             finally:
                 engine.close_dispatcher()
             self.results[mac] = {
@@ -127,6 +140,9 @@ class SnmpDiscoveryAdapter:
                 "port_telemetry_count": str(len(ports["ports"])),
                 "port_telemetry": json.dumps(ports["ports"], ensure_ascii=False),
             }
+            if topology_only:
+                self.results[mac] = {key: value for key, value in self.results[mac].items()
+                                     if key.startswith(("fdb_", "port_telemetry"))}
             self.responses[mac] = response
             return DiscoveryEvidence(source="snmp_v3", protocol="snmp")
         except Exception:
