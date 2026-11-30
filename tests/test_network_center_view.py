@@ -119,3 +119,18 @@ class NetworkCenterTests(unittest.TestCase):
         rows = model._layout_rows([R, S, A, E], edges, [R])
         self.assertEqual(set(sum(rows, [])), {R, S, A, E})
         self.assertEqual(edges, before)
+
+    def test_multiple_confirmed_component_links_survive_without_parent_selection(self):
+        self.snapshot["mesh_links"] = []
+        self.snapshot["direct_links"] = [
+            {"source_mac": S, "target_mac": R, "connection": "direct_confirmed",
+             "source_port_id": "1", "target_port_id": "LAN 1"},
+            {"source_mac": S, "target_mac": A, "connection": "direct_confirmed",
+             "source_port_id": "2", "target_port_id": "LAN 1"},
+        ]
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        self.assertIsNone(nodes[S]["peer"])
+        self.assertEqual({frozenset((e["source"], e["target"])) for e in view["component_edges"]},
+                         {frozenset((R, S)), frozenset((S, A))})
+        self.assertTrue(all(e["physical_link_confirmed"] for e in view["component_edges"]))

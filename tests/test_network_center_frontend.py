@@ -44,5 +44,14 @@ const html=card._mapHtml(view);
 assert.equal((html.match(/<path /g)||[]).length,3);
 assert(html.includes('42'));
 assert.equal(card._signalIcon({}), '');
+card.setConfig({});
+card._data.network_center.groups[0].device_ids=[];
+card._data.network_center.unassigned_ids=['d'];
+card._data.network_center.unassigned_count=1;
+card.querySelector=()=>null;
+card.querySelectorAll=()=>[];
+card.render();
+assert(card.innerHTML.includes('fnc-unassigned-container'));
+assert(card.innerHTML.includes('data-device="d"'));
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)

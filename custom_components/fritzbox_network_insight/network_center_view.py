@@ -79,6 +79,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     entity_ids = entity_ids or {}
     router_names = router_names or {}
     nodes = {}
+    confirmed_connections = {}
     for mac, host in sorted(hosts.items()):
         observed_node = snapshot_nodes.get(mac, {})
         device_type = observed_node.get("device_type") or host.get("device_type")
@@ -88,6 +89,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         active = host.get("status_active", host.get("active"))
         online = active if isinstance(active, bool) else None
         connection = connection_details(mac, host, snapshot)
+        confirmed_connections[mac] = connection["connections"]
         observations = details.get(mac)
         wlan = connection_metadata(mac, host, observations, hosts, mesh)
         selected = connection.get("selected_connection")
@@ -136,7 +138,21 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     component_set = set(components)
     groups = {mac: {"component_id": mac, "device_ids": []} for mac in components}
     offline, unassigned = [], []
-    edges, seen_edges = [], set()
+    # Retain all LLDP-confirmed component relations already exposed by the
+    # central resolver, even when it cannot select a single upstream peer.
+    # This is not a fallback for assigning end devices to components.
+    edges_by_pair = {}
+    def add_edge(source, target, evidence, medium, confirmed):
+        if source not in component_set or target not in component_set or source == target:
+            return
+        key = (*sorted((source, target)), medium)
+        existing = edges_by_pair.get(key)
+        if existing and (existing["physical_link_confirmed"] or not confirmed):
+            return
+        edges_by_pair[key] = {"source": source, "target": target,
+                              "evidence": evidence, "medium": medium,
+                              "physical_link_confirmed": confirmed}
+
     connection_count = 0
     for mac, node in nodes.items():
         peer = node["peer"]
@@ -148,18 +164,19 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             connection_count += 1
         if mac in component_set:
             if parent in component_set:
-                pair = (*sorted((parent, mac)), peer["evidence"], peer["medium"])
-                if pair not in seen_edges:
-                    seen_edges.add(pair)
-                    edges.append({"source": parent, "target": mac,
-                                  "evidence": peer["evidence"], "medium": peer["medium"],
-                                  "physical_link_confirmed": peer["physical_link_confirmed"]})
+                add_edge(parent, mac, peer["evidence"], peer["medium"],
+                         peer["physical_link_confirmed"])
+            for relation in confirmed_connections[mac]:
+                if relation.get("evidence") == "lldp_last_observed":
+                    add_edge(mac, normalize_mac(relation.get("connected_to_mac")),
+                             relation["evidence"], "lan", True)
         elif node["online"] is False:
             offline.append(mac)
         elif parent in groups:
             groups[parent]["device_ids"].append(mac)
         else:
             unassigned.append(mac)
+    edges = [edges_by_pair[key] for key in sorted(edges_by_pair, key=str)]
     for mac, group in groups.items():
         group["device_count"] = len(group["device_ids"])
         group["component_neighbor_count"] = len({edge["target"] if edge["source"] == mac else edge["source"]
