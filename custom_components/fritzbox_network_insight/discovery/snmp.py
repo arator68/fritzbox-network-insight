@@ -29,6 +29,7 @@ class SnmpDiscoveryAdapter:
         self._devices = devices
         self.results: dict[str, dict[str, str]] = {}
         self.responses: dict[str, SnmpResponse] = {}
+        self.progress: dict[str, dict[str, str]] = {}
 
     async def async_discover(
         self, host: Mapping[str, Any]
@@ -52,18 +53,24 @@ class SnmpDiscoveryAdapter:
         self, host: Mapping[str, Any], *, topology_only: bool = False
     ) -> DiscoveryEvidence | None:
         mac = str(host.get("mac") or "").upper()
+        progress = {"phase": "validation"}
+        self.progress[mac] = progress
         self.results.pop(mac, None)
         self.responses.pop(mac, None)
         settings = self._devices.get(mac)
         if not settings or not settings.get("enabled", True):
+            progress["reason"] = "disabled"
             return None
         try:
             ip = ipaddress.ip_address(str(host.get("ip_address") or ""))
         except ValueError:
+            progress["reason"] = "invalid_address"
             return None
         if not isinstance(ip, ipaddress.IPv4Address) or not ip.is_private:
+            progress["reason"] = "invalid_address"
             return None
         try:
+            progress["phase"] = "snmp_setup"
             # Import only when used: existing integrations still work without SNMP.
             from pysnmp.hlapi.v3arch.asyncio import (
                 ContextData, ObjectIdentity, ObjectType, SnmpEngine,
@@ -85,6 +92,7 @@ class SnmpDiscoveryAdapter:
             # Lazy MIB loading in get_cmd/walk_cmd is also on this worker.
             engine = SnmpEngine()
             try:
+                progress["phase"] = "system_oids"
                 error_indication, error_status, _, var_binds = await asyncio.wait_for(
                     get_cmd(
                         engine, user, target, ContextData(),
@@ -95,12 +103,17 @@ class SnmpDiscoveryAdapter:
                     timeout=4,
                 )
                 if error_indication or error_status:
+                    progress["reason"] = "snmp_indication" if error_indication else "snmp_status"
+                    if error_indication:
+                        progress["error_type"] = type(error_indication).__name__
                     return None
                 values = {str(oid): str(value) for oid, value in var_binds}
                 if not values:
+                    progress["reason"] = "empty_system_oids"
                     return None
                 response = SnmpResponse.observed(str(ip))
                 lldp_diagnostics: dict[str, Any] = {}
+                progress["phase"] = "topology_walks" if topology_only else "discovery_walks"
                 if topology_only:
                     fdb, ports = await asyncio.gather(
                         async_read_fdb(engine, user, target),
@@ -117,6 +130,7 @@ class SnmpDiscoveryAdapter:
                     )
             finally:
                 engine.close_dispatcher()
+            progress["phase"] = "encode_results"
             self.results[mac] = {
                 **identity,
                 **standard_identity,
@@ -144,9 +158,12 @@ class SnmpDiscoveryAdapter:
                 self.results[mac] = {key: value for key, value in self.results[mac].items()
                                      if key.startswith(("fdb_", "port_telemetry"))}
             self.responses[mac] = response
+            progress["phase"] = "complete"
             return DiscoveryEvidence(source="snmp_v3", protocol="snmp")
-        except Exception:
+        except Exception as err:
             # No secrets or exception text may enter Home Assistant logs.
+            progress["error_type"] = type(err).__name__
+            progress["reason"] = "worker_exception"
             return None
 
 
