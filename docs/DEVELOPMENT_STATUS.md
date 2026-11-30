@@ -1,3 +1,32 @@
+# Aktueller Entwicklungsstand – 30.11.2026 (PR #57)
+
+**Zielbranch:** `develop` · [PR #57](https://github.com/arator68/fritzbox-network-insight/pull/57) · Technischer Head `8eaa6b4bfab9819a86c0105f0d0aa24c823a83e2`. Merge nach erfolgreicher abschließender Validierung; main unverändert.
+
+## Abgeschlossen: koordinierte Status- und Topologieaktualisierung
+
+- Erkannte Online-/Offline-Wechsel aus der zentralen Statusermittlung veranlassen zusätzliche AVM-Mesh- und gezielte FDB/IF-MIB-Abfragen betroffener konfigurierter Switches, soweit Mindestabstände und begrenztes Wiederholungsfenster dies zulassen. Reguläre Abfrageintervalle bleiben erhalten (TR-064/Live-Port 60 s, SNMP/FDB/WLAN 300 s, Mesh/TP-Link 900 s).
+- AVM-Mesh bleibt Grundlage; MAC primär; keine hartcodierten Links, keine direkte Verkabelungsbehauptung allein aus FDB. Keine Änderungen an der Karte und keine Topologieberechnung im Frontend.
+- Neuere, eindeutig zugeordnete IF-MIB-Live-Messungen überlagern ältere Porttelemetrie. Bei down keine aktuelle Portgeschwindigkeit. WLAN-Geräte erhalten keine LAN-Portgeschwindigkeit. Unvollständige bzw. nicht akzeptierte FDB-Walks ersetzen keine verifizierte Beobachtung.
+- Zentrale Diagnose-Zeitstempelsensoren für TR-064, Mesh, SNMP, FDB, Live-Port, ICMP, WLAN und TP-Link, DE/EN. Letzter erfolgreicher Lauf getrennt von Versuch/Abschluss/Ergebnis und Ziel; Laufzeit sowie Fehlerphase/-typ bei SNMP/FDB. Nur Laufzeitdaten, keine dauerhafte Speicherung oder Zugangsdaten. Ohne erfolgreiche Antwort bleibt der Zeitstempel unbekannt. SNMP-Erfolg wird nicht wegen späterer FDB-Verarbeitungsfehler entwertet.
+
+## HA-OS-Praxistest 30.11.2026 (MEZ)
+
+- Scanner ADS-4700W: Ausgangszustand online via SNMP; frische FDB-Zuordnung 07:54:41, Live-Port up 07:55:54, SG3428 Port 1/0/6, 1000 Mbit/s; presence_monitoring und transition_armed true.
+- Beim Übergang in den Energiesparzustand blieb der Link up bei 10 Mbit/s (07:59:56). Keine unbegründete Offline-Ableitung allein aus der Geschwindigkeit.
+- Nach vollständigem Ausschalten: 08:01:07 Live-Port down, active=false, status_source=switch_port bei weiterhin TR-064 active=true. Alte SNMP-Evidenz entwertet; FDB-Portzuordnung und Geschwindigkeit entfernt. Mesh meldete noch CONNECTED; unveränderte AVM-Rohbeobachtung. Diagnose zeigte Mesh und FDB kurz nach Live-Port-Abfrage, konsistent mit ereignisgesteuerter Aktualisierung. FDB-Anzahl 71 auf 63 (netzweit, nicht nur Scanner).
+- Nach Wiedereinschalten ohne manuelle Erkennung: TR-064 active=true 08:04:10, FDB-Zuordnung 08:04:15, Live-Port up und 1000 Mbit/s 08:04:22, ICMP mit bestätigtem Nachbar-MAC ebenfalls 08:04:22. Status online via ICMP; vorherige Portverlust-Evidenz superseded=true, recovery_pending=false, Überwachung wieder aktiv und bereit. FDB-Auslöser beim Online-Wechsel nicht aus Zeitstempeln allein beweisbar; vollständiger Zustand bei erster gezeigter Online-Beobachtung bestätigt.
+- Zeitweilig fehlgeschlagener automatischer FDB-Lauf vor dem erfolgreichen Test; Ursache noch nicht belegt. Erweiterte Diagnose bleibt zur Eingrenzung erhalten. Kein Anlass zur pauschalen Änderung von Timeouts oder Intervallen.
+- Validate Push und PR für technischen Head erfolgreich: Runs [46368312861](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368312861) und [46368321040](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368321040).
+
+## Offene Punkte / nächster Einstieg
+
+- Neue Arbeiten von develop auf separatem Branch. Bei erneutem sporadischem FDB-Fehler Diagnoseattribute auswerten.
+- Sehr kurze Wiederverbindung innerhalb der noch gültigen Portverlust-Evidenz nicht separat bewiesen; die getestete Wiederkehr erfolgte ca. drei Minuten nach Verlust. Rückfall bei abgelaufener oder fehlender Evidenz bleibt bewusst begrenzt und kann noch aktiven AVM-Status zeigen.
+- SG3428 Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs und ältere offene PRs weiter prüfen. Manuelle Topologieverwaltung weiterhin zurückgestellt.
+- Keine Änderung an main.
+
+---
+
 # Aktueller Entwicklungsstand – 30.11.2026 (nach PR #56)
 
 **Branch:** `develop` · **Letzter Merge:** [PR #56](https://github.com/arator68/fritzbox-network-insight/pull/56), Merge-Commit `467e6fcb8285a1a93425b72c60f2a05d6509c8d3`. Main unverändert.
