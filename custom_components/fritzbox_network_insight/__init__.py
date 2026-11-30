@@ -11,15 +11,17 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .router_device import migrate_router_device
+from .router_device import migrate_router_device, router_mac, router_display_name
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .device_diagnostics import device_details_snapshot
 from .fritzbox_client import FritzBoxClient
 from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
+from .network_center_view import build_network_center
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -210,7 +212,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 selected = None
             if selected is None:
                 return {"error": "Specify a valid entry_id (required with multiple entries)"}
-            return build_topology_view(selected.get_internal_topology_graph())
+            view = build_topology_view(selected.get_internal_topology_graph())
+            registry = er.async_get(hass)
+            hosts = selected.data or {}
+            entity_ids = {
+                mac: registry.async_get_entity_id(
+                    "sensor", DOMAIN, f"host_{mac.replace(':', '').lower()}_status"
+                )
+                for mac in hosts
+            }
+            router = router_mac(selected, selected.entry)
+            names = {router: router_display_name(selected, selected.entry, router)} if router else {}
+            view["network_center"] = build_network_center(
+                hosts, selected.get_combined_topology_snapshot(),
+                selected.device_details, selected.mesh_topology,
+                entity_ids=entity_ids, router_names=names,
+            )
+            return view
 
         hass.services.async_register(
             DOMAIN, "topology_view", async_topology_view,

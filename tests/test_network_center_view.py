@@ -1,0 +1,121 @@
+"""Network Center projection uses the central resolver, not names or UI sensors."""
+from pathlib import Path
+import importlib
+import sys
+import types
+import unittest
+
+BASE = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+PKG = "_network_center_test"
+package = types.ModuleType(PKG)
+package.__path__ = [str(BASE)]
+sys.modules[PKG] = package
+model = importlib.import_module(PKG + ".network_center_view")
+DeviceDetails = importlib.import_module(PKG + ".device_details").DeviceDetails
+
+R = "00:00:00:00:00:01"
+S = "00:00:00:00:00:02"
+A = "00:00:00:00:00:03"
+W = "00:00:00:00:00:04"
+E = "00:00:00:00:00:05"
+O = "00:00:00:00:00:06"
+U = "00:00:00:00:00:07"
+ALIAS = "00:00:00:00:00:08"
+
+
+class NetworkCenterTests(unittest.TestCase):
+    def setUp(self):
+        self.hosts = {
+            R: {"name": "Router", "device_type": "router", "active": True},
+            S: {"name": "Switch", "device_type": "switch", "active": True, "interface_type": "Ethernet"},
+            A: {"name": "AP", "device_type": "access_point", "active": True, "interface_type": "Ethernet"},
+            W: {"name": "WLAN", "active": True, "interface_type": "802.11", "device_model": "Shelly"},
+            E: {"name": "LAN", "active": True, "interface_type": "Ethernet"},
+            O: {"name": "Offline", "active": True, "status_active": False, "interface_type": "Ethernet"},
+            U: {"name": "Switch", "active": None, "interface_type": "Ethernet"},
+        }
+        self.snapshot = {
+            "nodes": [dict(host, mac=mac, mesh_role="master" if mac == R else None)
+                      for mac, host in self.hosts.items()],
+            "mesh_links": [
+                {"source_mac": R, "target_mac": S, "source_interface": "LAN 1", "target_interface": "1",
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+                {"source_mac": R, "target_mac": E, "source_interface": "LAN 1", "target_interface": None,
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+                {"source_mac": R, "target_mac": O, "source_interface": "LAN 1",
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+            ],
+            "reachable_via_port": [
+                {"source_mac": S, "target_mac": E, "interface_name": "2", "connection": "reachable_via_port"},
+                {"source_mac": S, "target_mac": U, "interface_name": "3", "connection": "reachable_via_port"},
+                {"source_mac": S, "target_mac": W, "interface_name": "4", "connection": "reachable_via_port"},
+            ],
+        }
+        self.details = {W: DeviceDetails(W)}
+        self.details[W].add("mesh_reported_link", {"peer_mac": ALIAS, "link_type": "WLAN",
+                            "link_state": "CONNECTED"}, source="avm_mesh")
+        self.details[W].add("repeater_tr064_wifi_signal_strength", 93, source="tr064_repeater")
+        self.mesh = {"aliases": {ALIAS: A}, "nodes": [{"mac": A, "name": "AP"}]}
+
+    def view(self):
+        return model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                                          entity_ids={W: "sensor.renamed_status"},
+                                          router_names={R: "FRITZ!Box 7590 AX"})
+
+    def test_selected_connections_and_status(self):
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        groups = {g["component_id"]: g["device_ids"] for g in view["groups"]}
+        self.assertEqual(groups[S], [E])
+        self.assertEqual(groups[A], [W])
+        self.assertEqual(view["offline_ids"], [O])
+        self.assertEqual(view["unassigned_ids"], [U])
+        self.assertIsNone(nodes[U]["online"])
+        self.assertEqual(nodes[W]["peer"]["mac"], A)
+        self.assertEqual(nodes[W]["peer"]["evidence"], "avm_mesh")
+        self.assertFalse(nodes[E]["peer"]["physical_link_confirmed"])
+        self.assertEqual(nodes[E]["peer"]["evidence"], "fdb_reachable_via_port")
+        self.assertEqual(nodes[R]["name"], "FRITZ!Box 7590 AX")
+        self.assertEqual(nodes[W]["status_entity_id"], "sensor.renamed_status")
+        self.assertEqual(nodes[W]["device_model"], "Shelly")
+        self.assertEqual(view["stats"]["online"], 5)
+        self.assertEqual(view["stats"]["offline"], 1)
+        self.assertEqual(view["stats"]["access_point"], 1)
+        self.assertEqual(nodes[W]["signal"]["bars"], 4)
+        self.assertFalse(nodes[W]["signal"]["derived_grade"])
+        self.assertIsNone(nodes[E]["signal"])
+
+    def test_component_edges_only_from_selected_connections(self):
+        view = self.view()
+        self.assertEqual(len(view["component_edges"]), 1)
+        edge = view["component_edges"][0]
+        self.assertEqual((edge["source"], edge["target"]), (R, S))
+        self.assertFalse(edge["physical_link_confirmed"])
+        self.assertEqual(edge["evidence"], "avm_mesh")
+        self.assertEqual(set(sum(view["layout_rows"], [])), {R, S, A})
+
+    def test_no_wlan_name_fallback_or_fdb_promotion(self):
+        self.mesh["aliases"] = {}
+        self.mesh["nodes"] = [{"mac": ALIAS, "name": "AP"}]
+        view = self.view()
+        self.assertIn(W, view["unassigned_ids"])
+        self.assertNotIn(W, [mac for g in view["groups"] for mac in g["device_ids"]])
+
+    def test_signal_missing_invalid_offline(self):
+        self.details[W] = DeviceDetails(W)
+        self.details[W].add("mesh_rx_rcpi_raw", 255, source="mesh")
+        self.assertIsNone(next(n for n in self.view()["nodes"] if n["id"] == W)["signal"])
+        self.details[W].add("mesh_rx_rcpi_raw", -65, source="mesh")
+        signal = next(n for n in self.view()["nodes"] if n["id"] == W)["signal"]
+        self.assertTrue(signal["derived_grade"])
+        self.assertEqual(signal["observation"]["value"], -65)
+        self.hosts[W]["status_active"] = False
+        self.assertIsNone(next(n for n in self.view()["nodes"] if n["id"] == W)["signal"])
+
+    def test_layout_does_not_remove_cross_links(self):
+        edges = [{"source": R, "target": S}, {"source": S, "target": A},
+                 {"source": R, "target": A}]
+        before = list(edges)
+        rows = model._layout_rows([R, S, A, E], edges, [R])
+        self.assertEqual(set(sum(rows, [])), {R, S, A, E})
+        self.assertEqual(edges, before)

@@ -1,0 +1,182 @@
+"""Map-ready presentation of existing Network Insight observations.
+
+No new topology evidence is created here. Existing central connection
+resolvers select associations; layout rows only position those associations.
+"""
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from math import ceil, isfinite
+
+from .connection_details import connection_details
+from .device import normalize_mac
+from .wlan_connection_metadata import connection_metadata
+from .wlan_device_attributes import wlan_details_attribute
+
+
+def _signal(rows):
+    """Provide an icon grade, not a fabricated measured signal percentage."""
+    for field in ("wifi_signal_strength", "repeater_tr064_wifi_signal_strength",
+                  "wifi_mesh_signal_rx_raw", "mesh_rx_rcpi_raw"):
+        for row in rows:
+            if row.get("field") != field:
+                continue
+            value = row.get("value")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if not isfinite(value):
+                continue
+            derived = field in ("wifi_mesh_signal_rx_raw", "mesh_rx_rcpi_raw")
+            if derived:
+                if not -120 <= value < 0:
+                    continue
+                # Preserve the old icon scale as a display grade only.
+                grade = max(0, min(100, 2 * (100 + value)))
+            else:
+                if not 0 <= value <= 100:
+                    continue
+                grade = value
+            return {
+                "bars": ceil(grade / 25),
+                "quality": "good" if grade >= 70 else "fair" if grade >= 40 else "poor",
+                "observation": dict(row), "derived_grade": derived,
+            }
+    return None
+
+
+def _layout_rows(component_ids, edges, routers):
+    """Layout only: all supplied edges survive, including cycles/cross-links."""
+    neighbors = defaultdict(set)
+    for edge in edges:
+        a, b = edge["source"], edge["target"]
+        neighbors[a].add(b)
+        neighbors[b].add(a)
+    rows = defaultdict(list)
+    visited = set()
+    for root in [*routers, *component_ids]:
+        if root in visited:
+            continue
+        visited.add(root)
+        queue = deque([(root, 0)])
+        while queue:
+            node, level = queue.popleft()
+            rows[level].append(node)
+            for peer in sorted(neighbors[node]):
+                if peer not in visited:
+                    visited.add(peer)
+                    queue.append((peer, level + 1))
+    return [rows[level] for level in sorted(rows)]
+
+
+def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
+                         router_names=None):
+    """Project a single coordinator snapshot, independent of HA sensor states."""
+    hosts = {mac: host for raw, host in hosts.items()
+             if (mac := normalize_mac(raw))}
+    snapshot_nodes = {normalize_mac(node.get("mac")): node
+                      for node in snapshot.get("nodes", [])}
+    aliases = mesh.get("aliases") or {}
+    entity_ids = entity_ids or {}
+    router_names = router_names or {}
+    nodes = {}
+    for mac, host in sorted(hosts.items()):
+        observed_node = snapshot_nodes.get(mac, {})
+        device_type = observed_node.get("device_type") or host.get("device_type")
+        kind = str(device_type or "").strip().lower().replace(" ", "_")
+        if kind not in {"router", "switch", "repeater", "access_point"}:
+            kind = "device"
+        active = host.get("status_active", host.get("active"))
+        online = active if isinstance(active, bool) else None
+        connection = connection_details(mac, host, snapshot)
+        observations = details.get(mac)
+        wlan = connection_metadata(mac, host, observations, hosts, mesh)
+        selected = connection.get("selected_connection")
+        peer = None
+        if connection["connection_type"] == "wlan":
+            reported = wlan.get("peer")
+            if reported:
+                peer = {"mac": reported.get("peer_mac"), "name": reported.get("value"),
+                        "evidence": reported.get("source"), "medium": "wlan",
+                        "physical_link_confirmed": False}
+        elif selected:
+            peer = {"mac": selected.get("connected_to_mac"),
+                    "name": selected.get("connected_to"), "port": selected.get("peer_port"),
+                    "evidence": selected.get("evidence"),
+                    "medium": "lan" if (connection["connection_type"] == "lan" or
+                                        selected.get("evidence") == "lldp_last_observed") else None,
+                    "physical_link_confirmed": selected.get("evidence") == "lldp_last_observed"}
+        if peer:
+            raw_peer = normalize_mac(peer["mac"])
+            canonical = normalize_mac(aliases.get(raw_peer, raw_peer))
+            # Only an explicit MAC/AVM alias is accepted. Never match names.
+            peer_mac = canonical if canonical in hosts else raw_peer
+            if not peer_mac or peer_mac == mac:
+                peer = None
+            else:
+                peer["mac"] = peer_mac
+        rows = wlan_details_attribute(observations, host.get("interface_type"))
+        node = {
+            "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
+            "name": router_names.get(mac) or host.get("dns_name") or host.get("name") or mac,
+            "online": online, "peer": peer,
+            "connection_type": connection["connection_type"],
+            "signal": _signal(rows) if online is True and connection["connection_type"] == "wlan" else None,
+        }
+        for field in ("ip_address", "dns_name", "device_manufacturer", "device_model",
+                      "device_model_id", "device_software_version", "device_hardware_version",
+                      "status_source"):
+            value = host.get(field)
+            if value is not None and value != "":
+                node[field] = value
+        if entity_ids.get(mac):
+            node["status_entity_id"] = entity_ids[mac]
+        nodes[mac] = node
+
+    components = [mac for mac, node in nodes.items() if node["kind"] != "device"]
+    component_set = set(components)
+    groups = {mac: {"component_id": mac, "device_ids": []} for mac in components}
+    offline, unassigned = [], []
+    edges, seen_edges = [], set()
+    connection_count = 0
+    for mac, node in nodes.items():
+        peer = node["peer"]
+        parent = peer["mac"] if peer else None
+        if parent in nodes:
+            # Use the same display name as the selected peer node.
+            peer["name"] = nodes[parent]["name"]
+        if parent in nodes and node["online"] is not False:
+            connection_count += 1
+        if mac in component_set:
+            if parent in component_set:
+                pair = (*sorted((parent, mac)), peer["evidence"], peer["medium"])
+                if pair not in seen_edges:
+                    seen_edges.add(pair)
+                    edges.append({"source": parent, "target": mac,
+                                  "evidence": peer["evidence"], "medium": peer["medium"],
+                                  "physical_link_confirmed": peer["physical_link_confirmed"]})
+        elif node["online"] is False:
+            offline.append(mac)
+        elif parent in groups:
+            groups[parent]["device_ids"].append(mac)
+        else:
+            unassigned.append(mac)
+    for mac, group in groups.items():
+        group["device_count"] = len(group["device_ids"])
+        group["component_neighbor_count"] = len({edge["target"] if edge["source"] == mac else edge["source"]
+                                                  for edge in edges
+                                                  if mac in (edge["source"], edge["target"])})
+    routers = [mac for mac in components if nodes[mac]["kind"] == "router"]
+    counts = {kind: sum(n["kind"] == kind for n in nodes.values())
+              for kind in ("router", "switch", "repeater", "access_point")}
+    return {
+        "schema_version": 1,
+        "nodes": list(nodes.values()), "component_ids": components,
+        "groups": list(groups.values()), "offline_ids": offline,
+        "unassigned_ids": unassigned, "unassigned_count": len(unassigned),
+        "component_edges": edges, "layout_rows": _layout_rows(components, edges, routers),
+        "stats": {"total": len(nodes), "connections": connection_count,
+                  "components": len(components),
+                  "online": sum(n["online"] is True for n in nodes.values()),
+                  "offline": sum(n["online"] is False for n in nodes.values()),
+                  **counts},
+    }
