@@ -41,14 +41,22 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   }
   _view(){
     const v=this._data?.network_center;
-    if(!v)return {nodes:[],components:[],groups:new Map(),groupInfo:new Map(),other:[],offline:[],stats:{},edges:[],rows:[],unassignedCount:0};
+    if(!v)return {nodes:[],components:[],groups:new Map(),groupInfo:new Map(),other:[],offline:[],stats:{},edges:[],rows:[],detailViews:{},unassignedCount:0};
     const byId=new Map(v.nodes.map(n=>[n.id,n]));
     const lookup=ids=>ids.map(id=>byId.get(id)).filter(Boolean);
     return {nodes:v.nodes,components:lookup(v.component_ids),
       groups:new Map(v.groups.map(g=>[g.component_id,lookup(g.device_ids)])),
       groupInfo:new Map(v.groups.map(g=>[g.component_id,g])),
       other:lookup(v.unassigned_ids),offline:lookup(v.offline_ids),stats:v.stats,
-      edges:v.component_edges,rows:v.layout_rows,unassignedCount:v.unassigned_count};
+      edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},unassignedCount:v.unassigned_count};
+  }
+  _mapGraph(view){
+    if(!this._selectedComponent)return {nodes:view.components,edges:view.edges,rows:view.rows};
+    const detail=view.detailViews?.[this._selectedComponent];
+    if(!detail)return null;
+    const byId=new Map(view.nodes.map(node=>[node.id,node]));
+    return {nodes:detail.node_ids.map(id=>byId.get(id)).filter(Boolean),
+      edges:detail.edges,rows:detail.layout_rows};
   }
   _mapGeometry(rows, availableWidth, availableHeight, zoom=1){
     // Pure visual layout: preserve every row and node supplied by Python.
@@ -69,12 +77,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const left=(width-usedWidth)/2;
       row.forEach((id,index)=>positions.set(id,{
         x:(left+cardWidth/2+index*(cardWidth+gap))*zoom,
-        y:(top+level*(cardHeight+levelGap))*zoom
+        y:(top+level*(cardHeight+levelGap))*zoom,level
       }));
     });
     return {width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
       cardHeight:cardHeight*zoom,fontSize:Math.min(16,Math.max(12,cardWidth/19))*zoom,
-      positions};
+      positions,rail:6*zoom,levelGap:levelGap*zoom};
   }
   _mapPath(edge,geometry){
     const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
@@ -86,26 +94,33 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     }
     const upper=p.y<=q.y?p:q,lower=upper===p?q:p;
     const start=upper.y+h,end=lower.y,bend=(end-start)/2;
+    // Long edges use the outer gutter and the free space between rows.
+    // This is a drawing route, not a network hop or a new connection.
+    if(lower.level-upper.level>1){
+      const offset=geometry.levelGap/2,rail=geometry.rail;
+      return 'M '+upper.x+' '+start+' V '+(start+offset)+' H '+rail+' V '+(end-offset)+' H '+lower.x+' V '+end;
+    }
     return 'M '+upper.x+' '+start+' C '+upper.x+' '+(start+bend)+', '+lower.x+' '+(end-bend)+', '+lower.x+' '+end;
   }
   _fitMap(root){
     const viewport=root?.querySelector?.(".fnc-map-scroll");
     const canvas=viewport?.querySelector?.(".fnc-map-canvas");
     if(!canvas||!viewport.clientWidth||!viewport.clientHeight)return;
-    const view=this._view();
-    const geometry=this._mapGeometry(view.rows,viewport.clientWidth,viewport.clientHeight,this._mapZoom||1);
+    const graph=this._mapGraph(this._view());
+    if(!graph)return;
+    const geometry=this._mapGeometry(graph.rows,viewport.clientWidth,viewport.clientHeight,this._mapZoom||1);
     canvas.style.width=geometry.width+"px";
     canvas.style.height=geometry.height+"px";
     const svg=canvas.querySelector("svg");
     svg?.setAttribute("viewBox","0 0 "+geometry.width+" "+geometry.height);
-    for(const node of canvas.querySelectorAll("[data-component]")){
-      const p=geometry.positions.get(node.dataset.component);
+    for(const node of canvas.querySelectorAll("[data-map-node]")){
+      const p=geometry.positions.get(node.dataset.mapNode);
       if(!p)continue;
       Object.assign(node.style,{left:(p.x-geometry.cardWidth/2)+"px",top:p.y+"px",
         width:geometry.cardWidth+"px",height:geometry.cardHeight+"px",fontSize:geometry.fontSize+"px"});
     }
     for(const path of canvas.querySelectorAll("[data-edge-index]")){
-      const edge=view.edges[Number(path.dataset.edgeIndex)];
+      const edge=graph.edges[Number(path.dataset.edgeIndex)];
       if(edge)path.setAttribute("d",this._mapPath(edge,geometry));
     }
     const label=root.querySelector("[data-zoom-label]");
@@ -142,15 +157,23 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     }
   }
   _mapHtml(view){
-    const esc=v=>this._esc(v),{components,groups,groupInfo,stats,edges,rows}=view;
-    const byId=new Map(components.map(n=>[n.id,n]));
-    const selected=byId.get(this._selectedComponent);
-    const geometry=this._mapGeometry(rows,900,450,this._mapZoom||1);
+    const esc=v=>this._esc(v),{groupInfo,stats}=view;
+    const selected=view.components.find(n=>n.id===this._selectedComponent);
+    const graph=this._mapGraph(view);
+    const counters='<div class="fnc-stats">'+[['Geräte gesamt',stats.total],['Netzwerkkomponenten',stats.components],['Online',stats.online],['Offline',stats.offline]].map(([k,v])=>'<div class="fnc-stat"><strong>'+esc(v)+'</strong><small>'+k+'</small></div>').join("")+'</div>';
+    const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+' · Netzwerkpartner und zugeordnete Geräte</h3>':'<h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3>';
+    if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-head">Netzwerkdetails · Network Insight</div>'+counters+'<div class="fnc-map-tools">'+heading+'</div><p>Keine zentralen Detaildaten verfügbar. Integration aktualisieren.</p></div>';
+    const geometry=this._mapGeometry(graph.rows,900,450,this._mapZoom||1);
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
     const node=n=>{
       const id=n.id,p=positions.get(id),g=groupInfo.get(id);
-      if(!p||!g)return "";
-      return '<button class="fnc-map-node '+esc(n.kind)+'" data-component="'+esc(id)+'" title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●")+'</span><span><strong>'+esc(n.name)+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small><small>'+g.device_count+' Geräte · '+g.component_neighbor_count+' Komponenten</small></span><b>›</b></button>';
+      if(!p)return "";
+      const component=Boolean(g);
+      const isSelected=selected?.id===id;
+      const action=component?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
+      const status=n.online===true?'Online':n.online===false?'Offline':'';
+      const detail=component?'<small>'+esc(g.device_count)+' Geräte · '+esc(g.component_neighbor_count)+' Komponenten</small>':(status?'<small>'+status+'</small>':'');
+      return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●")+'</span><span><strong>'+esc(n.name)+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span>'+(!component?this._signalIcon(n):'')+'<b>›</b></button>';
     };
     const animateConnections=this.config?.animate_connections!==false;
     const line=(e,index)=>{
@@ -158,13 +181,10 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(!path)return "";
       const kind=e.physical_link_confirmed?"confirmed":"reported";
       const base='<path class="'+kind+'" data-edge-index="'+index+'" d="'+path+'"><title>'+esc(e.evidence)+'</title></path>';
-      // Decorative pulse only: never represents measured traffic or an additional edge.
       return base+(animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
     };
-    const counters='<div class="fnc-stats">'+[['Geräte gesamt',stats.total],['Netzwerkkomponenten',stats.components],['Online',stats.online],['Offline',stats.offline]].map(([k,v])=>'<div class="fnc-stat"><strong>'+esc(v)+'</strong><small>'+k+'</small></div>').join("")+'</div>';
-    const content=selected?'<button data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+'</h3><div class="fnc-other">'+(groups.get(selected.id)||[]).map(n=>'<button class="fnc-device" data-device="'+esc(n.id)+'">'+esc(n.name)+'</button>').join("")+'</div>':
-      '<div class="fnc-map-tools"><h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3><div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="Verkleinern">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="Vergrößern">+</button><button type="button" data-map-zoom="fit">Einpassen</button></div></div><div class="fnc-map-scroll" tabindex="0" aria-label="Netzwerktopologie"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px"><svg viewBox="0 0 '+w+' '+h+'">'+edges.map(line).join("")+'</svg>'+components.map(node).join("")+'</div></div><h3>Weitere / nicht zugeordnete Geräte: '+esc(view.unassignedCount)+'</h3>';
-    return '<div class="fnc-map-page'+(selected?' fnc-map-detail':'')+'"><div class="fnc-map-head">Netzwerk-Gesamtübersicht · Datenquelle: Network Insight</div>'+counters+content+'</div>';
+    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="Verkleinern">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="Vergrößern">+</button><button type="button" data-map-zoom="fit">Einpassen</button></div></div><div class="fnc-map-scroll" tabindex="0" aria-label="Netzwerktopologie"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px"><svg viewBox="0 0 '+w+' '+h+'">'+graph.edges.map(line).join("")+'</svg>'+graph.nodes.map(node).join("")+'</div></div>'+(selected?'':'<h3>Weitere / nicht zugeordnete Geräte: '+esc(view.unassignedCount)+'</h3>');
+    return '<div class="fnc-map-page"><div class="fnc-map-head">'+(selected?'Netzwerkdetails':'Netzwerk-Gesamtübersicht')+' · Datenquelle: Network Insight</div>'+counters+content+'</div>';
   }
   _openMap(){
     if(!this._data||this._standaloneMap)return;
@@ -225,6 +245,9 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   }
   _selectMapComponent(id){
     this._selectedComponent=id;
+    this._mapZoom=1;
+    const viewport=(this._mapDialog?.open?this._mapDialog:this._overviewRoot)?.querySelector(".fnc-map-scroll");
+    if(viewport){viewport.scrollLeft=0;viewport.scrollTop=0;}
     if(this._mapDialog?.open){this._syncMapDialog(this._view());this._applyPalette();}
     else if(this._standaloneMap)this.render();
   }
@@ -245,7 +268,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     force(".fnc-card,.fnc-wrap,.fnc-map-dialog",{"background-color":palette.background,color:palette.text});
     force(".fnc-stat",{"background-color":palette.background,color:palette.text,"border-color":palette.border});
     force(".fnc-stat strong,.fnc-group-head b",{"color":palette.accent});
-    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node,.fnc-map-close,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
+    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node,.fnc-map-close,.fnc-map-back,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
     force(".fnc-group-head strong,.fnc-device strong",{color:palette.text});
     force(".fnc-group-head small,.fnc-device small",{color:palette.text==="\x231f2937"?"#526277":"#a6bce1"});
     force(".fnc-wrap h2,.fnc-wrap h3",{"color":heading});
@@ -328,7 +351,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       '</div></ha-card><style>'+
       ':host{display:block;width:100%;min-width:0}.fnc-card{background:#161a20;color:#e7eaf0;border-radius:30px;overflow:hidden}.fnc-wrap{padding:14px;box-sizing:border-box;font-family:inherit}.fnc-wrap h2{font-size:22px;font-weight:500;margin:0 0 32px}.fnc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fnc-stat{border:1px solid #344052;border-radius:10px;padding:12px;min-height:75px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}.fnc-stat strong{font-size:26px;color:#03a9f4;line-height:1.1}.fnc-stat small{font-size:12px;color:#b8c8e0}.fnc-meta{display:flex;gap:12px;margin-top:12px;font-size:12px;color:#a8bde0}.fnc-actions{display:flex;justify-content:flex-end;margin:12px 0 10px}.fnc-map-toggle{background:#03a9f4;color:#071522;border:0;border-radius:9px;padding:12px 18px;cursor:pointer;font-weight:600}.fnc-controls{display:flex;gap:8px;margin:8px 0 16px}.fnc-search,.fnc-filter{background:#222c3a;border:1px solid #354357;border-radius:9px;color:#e7eaf0;padding:12px;font:inherit;box-sizing:border-box}.fnc-search{flex:1;min-width:0}.fnc-filter{width:135px}.fnc-wrap h3{font-size:12px;margin:16px 0 10px;font-weight:700}.fnc-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fnc-group-min-width,100%)),1fr));gap:8px}.fnc-group{min-width:0;align-self:start}.fnc-group-items{min-width:0;grid-template-columns:minmax(0,1fr)}.fnc-group-head{width:100%;min-height:72px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:4px;border:1px solid #344052;background:#222c3a;color:#e7eaf0;border-radius:10px;padding:12px;cursor:pointer}.fnc-group-head strong,.fnc-device strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fnc-group-head small,.fnc-device small{display:block;font-size:11px;color:#a6bce1;margin-top:5px}.fnc-group-head>span{min-width:0}.fnc-group-head b{color:#03a9f4;flex:none}.fnc-group-items{display:grid;gap:5px;padding-top:6px}.fnc-other,.fnc-unassigned{display:flex;flex-wrap:wrap;gap:8px}.fnc-device{display:flex;align-items:center;gap:8px;min-width:190px;max-width:100%;border:1px solid #344052;border-radius:9px;background:#222c3a;color:#e7eaf0;text-align:left;padding:10px;cursor:pointer}.fnc-group-items .fnc-device{width:100%;min-width:0}.fnc-device-text{min-width:0}.fnc-signal{flex:none;margin-left:auto;display:block}.fnc-dot{width:8px;height:8px;flex:none;background:#697383;border-radius:50%}.fnc-dot.on{background:#31cb8b}.fnc-wrap footer{font-size:11px;color:#a6bce1;margin-top:14px}.fnc-error{color:#ff9999}.fnc-info{padding:24px;border:1px solid #344052;border-radius:10px}@media(max-width:850px){.fnc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.fnc-controls{flex-wrap:wrap}.fnc-filter{width:100%}}'+
       '.fnc-exact-result{display:flex;flex-direction:column;gap:10px;min-width:300px;max-width:400px;width:100%;background:#222c3a;color:#f1f5f9;border:1px solid #394454;border-radius:10px;padding:12px;text-align:left;cursor:pointer;font:inherit}.fnc-exact-main{display:flex;align-items:center;gap:12px;min-width:0}.fnc-exact-text{min-width:0}.fnc-exact-text strong{display:block;font-size:14px;overflow-wrap:anywhere}.fnc-exact-text small{display:block;font-size:12px;color:#a6bce1;margin-top:4px}.fnc-exact-owner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #394454;padding-top:10px;font-size:12px;color:#a6bce1}.fnc-exact-owner strong{color:#f1f5f9;font-weight:600}'+
-      '.fnc-map-page{display:flex;flex-direction:column;gap:8px;min-width:0;box-sizing:border-box}.fnc-map-page>.fnc-stats{flex:none}.fnc-map-page>.fnc-map-head{font-size:12px}.fnc-map-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none}.fnc-map-page .fnc-map-tools h3{margin:0;flex:1;min-width:160px}.fnc-map-page>h3{margin:0;flex:none}.fnc-map-zoom{display:flex;align-items:center;gap:6px;flex:none;font-size:12px}.fnc-map-zoom button{min-width:44px;min-height:44px;border:1px solid #394454;border-radius:8px;background:#222a35;color:inherit;padding:5px 10px;font:inherit;cursor:pointer}.fnc-map-zoom button:disabled{opacity:.45;cursor:default}.fnc-map-zoom span{min-width:45px;text-align:center}.fnc-map-scroll{overflow:auto;width:100%;height:clamp(300px,65vh,760px);min-height:0;flex:none;box-sizing:border-box}.fnc-map-dialog-content>.fnc-map-page:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-map-page>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat{min-height:54px;padding:8px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat strong{font-size:22px}@media(max-height:650px){.fnc-map-dialog-content .fnc-map-page{gap:5px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat{min-height:44px;padding:5px 8px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat strong{font-size:19px}.fnc-map-dialog-content .fnc-map-dialog-content h3{margin:0}}.fnc-map-canvas{position:relative;margin:0 auto}.fnc-map-canvas>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.fnc-map-canvas path{fill:none;stroke:#7692ad;stroke-width:2}.fnc-map-canvas path.reported{stroke-dasharray:6 5}.fnc-map-canvas path.fnc-map-pulse{fill:none;stroke:#39e8ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:9 25;stroke-dashoffset:0;opacity:.98;animation:fnc-connection-flow 3.2s linear infinite}.fnc-map-canvas path.fnc-map-pulse.reported{stroke-dasharray:3 31;stroke-width:2.5}@keyframes fnc-connection-flow{to{stroke-dashoffset:-34}}@media(prefers-reduced-motion:reduce){.fnc-map-canvas path.fnc-map-pulse{display:none;animation:none}}.fnc-map-node{position:absolute;display:flex;align-items:center;gap:8px;text-align:left;background:#222c3a;color:#e7eaf0;border:1px solid #344052;border-radius:10px;padding:10px;box-sizing:border-box;cursor:pointer}.fnc-map-node>span:nth-child(2){min-width:0;flex:1}.fnc-map-node strong,.fnc-map-node small{display:block;overflow-wrap:anywhere;white-space:normal;line-height:1.18}.fnc-map-node strong{font-size:1em;font-weight:650}.fnc-map-node small{font-size:.82em;margin-top:4px}.fnc-map-icon{font-size:1.5em;flex:none}.fnc-map-node b{color:#03a9f4}'+
+      '.fnc-map-page{display:flex;flex-direction:column;gap:8px;min-width:0;box-sizing:border-box}.fnc-map-page>.fnc-stats{flex:none}.fnc-map-page>.fnc-map-head{font-size:12px}.fnc-map-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none}.fnc-map-page .fnc-map-tools h3{margin:0;flex:1;min-width:160px}.fnc-map-page>h3{margin:0;flex:none}.fnc-map-zoom{display:flex;align-items:center;gap:6px;flex:none;font-size:12px}.fnc-map-back,.fnc-map-zoom button{min-width:44px;min-height:44px;border:1px solid #394454;border-radius:8px;background:#222a35;color:inherit;padding:5px 10px;font:inherit;cursor:pointer}.fnc-map-zoom button:disabled{opacity:.45;cursor:default}.fnc-map-zoom span{min-width:45px;text-align:center}.fnc-map-scroll{overflow:auto;width:100%;height:clamp(300px,65vh,760px);min-height:0;flex:none;box-sizing:border-box}.fnc-map-dialog-content>.fnc-map-page:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-map-page>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat{min-height:54px;padding:8px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat strong{font-size:22px}@media(max-height:650px){.fnc-map-dialog-content .fnc-map-page{gap:5px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat{min-height:44px;padding:5px 8px}.fnc-map-dialog-content .fnc-map-page>.fnc-stats .fnc-stat strong{font-size:19px}.fnc-map-dialog-content .fnc-map-dialog-content h3{margin:0}}.fnc-map-canvas{position:relative;margin:0 auto}.fnc-map-canvas>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.fnc-map-canvas path{fill:none;stroke:#7692ad;stroke-width:2}.fnc-map-canvas path.reported{stroke-dasharray:6 5}.fnc-map-canvas path.fnc-map-pulse{fill:none;stroke:#39e8ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:9 25;stroke-dashoffset:0;opacity:.98;animation:fnc-connection-flow 3.2s linear infinite}.fnc-map-canvas path.fnc-map-pulse.reported{stroke-dasharray:3 31;stroke-width:2.5}@keyframes fnc-connection-flow{to{stroke-dashoffset:-34}}@media(prefers-reduced-motion:reduce){.fnc-map-canvas path.fnc-map-pulse{display:none;animation:none}}.fnc-map-node{position:absolute;display:flex;align-items:center;gap:8px;text-align:left;background:#222c3a;color:#e7eaf0;border:1px solid #344052;border-radius:10px;padding:10px;box-sizing:border-box;cursor:pointer}.fnc-map-node>span:nth-child(2){min-width:0;flex:1}.fnc-map-node strong,.fnc-map-node small{display:block;overflow-wrap:anywhere;white-space:normal;line-height:1.18}.fnc-map-node strong{font-size:1em;font-weight:650}.fnc-map-node small{font-size:.82em;margin-top:4px}.fnc-map-icon{font-size:1.5em;flex:none}.fnc-map-node b{color:#03a9f4}.fnc-map-node.fnc-map-selected{outline:2px solid #03a9f4;outline-offset:-2px}.fnc-map-node.device .fnc-map-icon{color:#a6bce1}.fnc-map-node .fnc-signal{width:24px;flex-shrink:0}.fnc-map-back{flex:none}'+
       '.fnc-map-dialog{position:fixed;inset:0;margin:auto;padding:0;width:94vw;height:90vh;height:90dvh;max-width:none;max-height:none;box-sizing:border-box;border:1px solid #394454;border-radius:14px;background:#171b22;color:#f1f5f9;overflow:hidden}.fnc-map-dialog::backdrop{background:rgba(0,0,0,.68)}.fnc-map-dialog-shell{display:flex;flex-direction:column;height:100%;min-height:0}.fnc-map-dialog-header{display:flex;flex:none;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid #394454;font-size:18px}.fnc-map-close{width:44px;height:44px;border:1px solid #394454;border-radius:9px;font-size:28px;line-height:1;background:#222a35;color:inherit;cursor:pointer}.fnc-map-dialog-content{flex:1;min-height:0;overflow:auto;padding:14px;box-sizing:border-box}.fnc-map-dialog-content h3{font-size:12px;margin:16px 0 10px}.fnc-map-toggle:disabled{opacity:.5;cursor:default}'+
       '</style>';
 

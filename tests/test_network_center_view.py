@@ -160,3 +160,34 @@ class NetworkCenterTests(unittest.TestCase):
         groups = {g["component_id"]: g["device_ids"] for g in view["groups"]}
         self.assertEqual(groups[A], [W])
         self.assertIn(A, view["layout_rows"][1])
+
+    def test_component_detail_graph_preserves_resolved_neighbors_and_endpoints(self):
+        view = self.view()
+        graph = view["detail_views"][S]
+        self.assertEqual(graph["node_ids"], [R, S, E])
+        self.assertEqual(graph["layout_rows"], [[R], [S], [E]])
+        self.assertIn(view["component_edges"][0], graph["edges"])
+        self.assertEqual(graph["edges"][-1], {
+            "source": S, "target": E, "evidence": "fdb_reachable_via_port",
+            "medium": "lan", "physical_link_confirmed": False,
+        })
+        self.assertNotIn(O, graph["node_ids"])
+        self.assertNotIn(U, graph["node_ids"])
+        self.assertNotIn(W, graph["node_ids"])
+        wlan = view["detail_views"][A]
+        self.assertEqual(wlan["node_ids"], [A, W])
+        self.assertEqual(wlan["edges"][0]["medium"], "wlan")
+        self.assertEqual(wlan["edges"][0]["evidence"], "avm_mesh")
+        self.assertFalse(wlan["edges"][0]["physical_link_confirmed"])
+
+    def test_detail_graph_rows_keep_every_endpoint_in_large_group(self):
+        devices = [f"00:00:00:00:01:{index:02X}" for index in range(23)]
+        nodes = {mac: {"peer": {"mac": R, "medium": "wlan",
+                                "evidence": "avm_mesh", "physical_link_confirmed": False}}
+                 for mac in devices}
+        groups = {R: {"device_ids": devices}}
+        graph = model._component_detail_views(nodes, groups, [])[R]
+        self.assertEqual(graph["layout_rows"][0], [R])
+        self.assertEqual(sum(graph["layout_rows"][1:], []), devices)
+        self.assertTrue(all(len(row) <= 4 for row in graph["layout_rows"]))
+        self.assertEqual(len(graph["edges"]), len(devices))
