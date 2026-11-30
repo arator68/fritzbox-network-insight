@@ -69,6 +69,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            refresh_diagnostics=Mock(), data={},
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
             _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
@@ -115,6 +116,7 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
                      "<event refresh>","exec"),ns)
         c = SimpleNamespace(
             _snmp_scan_lock=asyncio.Lock(),_topology_save_lock=asyncio.Lock(),
+            refresh_diagnostics=Mock(),
             _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[mac]),
                                              note_attempt=Mock(),resolve_switch=Mock()),
             _device_status=SimpleNamespace(record_snmp=Mock()),
