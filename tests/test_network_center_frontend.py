@@ -258,6 +258,17 @@ for(const width of [400,850,1280,1800]){
   assert.equal(g.positions.size,24);
   check(g,many);
 }
+const eight=Array.from({length:8},(_,i)=>'k'+i);
+const kitchen=[['switch'],eight.slice(0,4),eight.slice(4)];
+for(const width of [1280,1800,2200]){
+  const g=card._detailMapGeometry(kitchen,width,600);
+  assert(!g.detailSingle);
+  assert.equal(new Set(eight.map(id=>g.positions.get(id).y)).size,2);
+  assert.equal(eight.filter(id=>g.positions.get(id).level===1).length,4);
+  assert.equal(eight.filter(id=>g.positions.get(id).level===2).length,4);
+  assert(g.cardWidth>=240);
+  check(g,eight);
+}
 const zoomed=card._detailMapGeometry(rows,850,360,1.5);
 assert.equal(zoomed.cardWidth,compact.cardWidth*1.5);
 assert.equal(zoomed.detailCenter,compact.detailCenter*1.5);
