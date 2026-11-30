@@ -224,6 +224,13 @@
         "data": {
           "devices": "Geräte"
         }
+      },
+      "port_status": {
+        "title": "LAN-Port-Statusprüfung",
+        "description": "Nur direkt kabelgebundene Endgeräte ohne weiteren Netzwerkzugang auswählen. Der Port wird automatisch ermittelt, nicht fest zugeordnet. Ein beobachteter Portverlust kann Offline auslösen; zusätzliche Ping-Abfragen prüfen die Erreichbarkeit.",
+        "data": {
+          "devices": "Direkt kabelgebundene Endgeräte"
+        }
       }
     },
     "error": {

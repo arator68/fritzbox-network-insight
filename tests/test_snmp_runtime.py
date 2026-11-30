@@ -71,12 +71,14 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
+            _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
             _async_save_identifications=AsyncMock(),
             async_save_discovery_summary=AsyncMock(),
             async_record_manual_discovery=AsyncMock(),
             fdb_observations={mac: [{"existing": "observation"}]})
         await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
         c._device_status.record_snmp.assert_called_once_with(mac, response)
+        c._port_status_monitor.record_snapshot.assert_called_once_with(mac, details, {mac: {"mac": mac}})
         c._record_snmp_identity.assert_called_once_with(mac, details)
         c._async_save_identifications.assert_awaited_once()
         c.async_save_discovery_summary.assert_awaited_once()

@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
+from .discovery.port_status import PortStatusMonitor
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -70,6 +71,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.client = client
         self._device_status = DeviceStatusResolver()
         self._icmp_discovery = IcmpDiscovery()
+        self._port_status_monitor = PortStatusMonitor()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
         self.discovery_summaries = {}
         self._discovery_summary_lock = asyncio.Lock()
@@ -378,10 +380,15 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         values = self.entry.options.get("icmp_devices", [])
         return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
 
+    def _port_selected(self):
+        values = self.entry.options.get("port_status_devices", [])
+        return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
+
     def _apply_device_status(self, hosts) -> None:
         configured = self.entry.options.get("snmp_devices", {})
         self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic(),
-                                  icmp_selected=self._icmp_selected())
+                                  icmp_selected=self._icmp_selected() | self._port_selected(),
+                                  port_selected=self._port_selected())
 
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
@@ -395,6 +402,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if mac is None or response_mac == mac:
                 self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
+        if publish and mac is not None and "snmp" in protocols:
+            try:
+                self._port_status_monitor.record_snapshot(mac, result_details, observation_hosts)
+            except Exception:
+                _LOGGER.debug("Optional manual port status snapshot rejected", exc_info=True)
         # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
         # This is an observation annotation, not an inferred network edge.
         if mac is not None and "lldp_neighbors" in result_details:
@@ -568,6 +580,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     response = adapter.responses.get(mac)
                     if response is not None:
                         self._device_status.record_snmp(mac, response)
+                    # Fresh, complete observations only; do not seed from storage.
+                    try:
+                        self._port_status_monitor.record_snapshot(mac, details, hosts)
+                    except Exception:
+                        _LOGGER.debug("Optional port status snapshot rejected", exc_info=True)
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
                         if self._record_snmp_identity(mac, dict(details)):
                             await self._async_save_identifications()
@@ -833,8 +850,16 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        configured = self.entry.options.get("snmp_devices", {})
+        try:
+            self._port_status_monitor.reconcile(
+                indexed, self.discovery_results, self.fdb_observations)
+            await self._port_status_monitor.async_update(
+                indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
+        except Exception:
+            _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
-        selected = self._icmp_selected()
+        selected = self._icmp_selected() | self._port_selected()
         if selected:
             try:
                 responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)

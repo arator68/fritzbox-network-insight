@@ -288,8 +288,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         current = dict(updated_entry.options)
         previous = previous_options
         previous_options = current
-        if {k: v for k, v in previous.items() if k not in {"snmp_devices", "icmp_devices"}} != {
-            k: v for k, v in current.items() if k not in {"snmp_devices", "icmp_devices"}
+        if {k: v for k, v in previous.items() if k not in {"snmp_devices", "icmp_devices", "port_status_devices"}} != {
+            k: v for k, v in current.items() if k not in {"snmp_devices", "icmp_devices", "port_status_devices"}
         }:
             await hass.config_entries.async_reload(updated_entry.entry_id)
         elif previous.get("snmp_devices") != current.get("snmp_devices"):

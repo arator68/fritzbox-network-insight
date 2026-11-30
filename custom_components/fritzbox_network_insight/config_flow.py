@@ -119,6 +119,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                     "repeaters": self._label("Repeater verwalten", "Manage repeaters"),
                     "snmp": self._label("SNMP-Geräte verwalten", "Manage SNMP devices"),
                     "icmp": self._label("ICMP-Statusprüfung", "ICMP presence checks"),
+                    "port_status": self._label("LAN-Port-Statusprüfung", "LAN port presence checks"),
                     "fritzbox": self._label("FRITZ!Box-Verbindung", "FRITZ!Box connection"),
                 }),
             }),
@@ -138,6 +139,32 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                 title="", data={**self.config_entry.options, "icmp_devices": devices})
         return self.async_show_form(
             step_id="icmp",
+            data_schema=vol.Schema({
+                vol.Required("devices", default=current): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{"value": mac, "label": f"{hosts.get(mac, {}).get('name') or mac} ({mac})"}
+                                 for mac in choices],
+                        multiple=True, mode=selector.SelectSelectorMode.DROPDOWN)),
+            }),
+        )
+
+    async def async_step_port_status(self, user_input=None):
+        """Opt in only single-homed wired endpoints for port-loss status."""
+        hosts = self._snmp_hosts()
+        current = self.config_entry.options.get("port_status_devices", [])
+        current = current if isinstance(current, list) else []
+        choices = sorted({mac for mac, host in hosts.items()
+                          if str(host.get("interface_type") or "").lower() in {"ethernet", "lan"}
+                          and host.get("device_type") not in {"switch", "router", "repeater", "access_point"}
+                          and host.get("mesh_role") not in {"master", "slave"}} | set(current))
+        if user_input is not None:
+            devices = sorted(set(user_input.get("devices", [])) & set(choices))
+            if devices == sorted(set(current)):
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, "port_status_devices": devices})
+        return self.async_show_form(
+            step_id="port_status",
             data_schema=vol.Schema({
                 vol.Required("devices", default=current): selector.SelectSelector(
                     selector.SelectSelectorConfig(

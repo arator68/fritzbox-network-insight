@@ -43,8 +43,8 @@ def select_targets(hosts, selected, networks, attempts, now):
     candidates = []
     for mac in set(selected):
         host = hosts.get(mac, {})
-        if (host.get("mac") != mac or host.get("active") is True
-                or host.get("status_source") == "snmp"):
+        if (host.get("mac") != mac or host.get("status_source") == "snmp"
+                or (host.get("active") is True and host.get("status_source") != "switch_port")):
             continue
         try:
             ip = ipaddress.IPv4Address(host.get("ip_address"))

@@ -47,6 +47,11 @@ class IcmpDiscoveryTests(unittest.TestCase):
         self.assertEqual(self.targets({MAC: self.host(status_source="icmp", status_active=True)}),
                          [(MAC, IP, "eth0")])
 
+    def test_port_loss_overrides_raw_avm_for_probe_eligibility(self):
+        host = self.host(status_source="switch_port")
+        host["active"] = True
+        self.assertEqual(self.targets({MAC: host}), [(MAC, IP, "eth0")])
+
     def test_reject_nonlocal_invalid_and_self(self):
         for ip in ("192.168.2.10", "192.168.1.2", "192.168.1.255",
                    "192.168.1.0", "127.0.0.1", "not-an-ip", None):
