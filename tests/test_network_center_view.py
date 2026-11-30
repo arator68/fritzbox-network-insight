@@ -134,3 +134,29 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertEqual({frozenset((e["source"], e["target"])) for e in view["component_edges"]},
                          {frozenset((R, S)), frozenset((S, A))})
         self.assertTrue(all(e["physical_link_confirmed"] for e in view["component_edges"]))
+
+    def test_repeater_uplink_reaches_map_without_frontend_inference(self):
+        self.hosts[A].update({"device_type": "repeater", "interface_type": "802.11"})
+        self.details[A] = DeviceDetails(A)
+        self.mesh["links"] = [
+            {"source_mac": A, "target_mac": R, "source_interface": "UPLINK:2G:0",
+             "target_interface": "AP:2G:0", "link_type": "WLAN", "link_state": "CONNECTED"},
+            {"source_mac": R, "target_mac": A, "source_interface": "AP:5G:0",
+             "target_interface": "UPLINK:5G:0", "link_type": "WLAN", "link_state": "CONNECTED"},
+            {"source_mac": A, "target_mac": W, "source_interface": "AP:2G:0",
+             "link_type": "WLAN", "link_state": "CONNECTED"},
+        ]
+        for peer in (R, W):
+            self.details[A].add("mesh_reported_link", {
+                "peer_mac": peer, "link_type": "WLAN", "link_state": "CONNECTED",
+            }, source="avm_mesh")
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        self.assertEqual(nodes[A]["peer"]["mac"], R)
+        self.assertEqual(nodes[A]["peer"]["name"], "FRITZ!Box 7590 AX")
+        self.assertEqual([edge for edge in view["component_edges"] if edge["medium"] == "wlan"],
+                         [{"source": R, "target": A, "evidence": "avm_mesh",
+                           "medium": "wlan", "physical_link_confirmed": False}])
+        groups = {g["component_id"]: g["device_ids"] for g in view["groups"]}
+        self.assertEqual(groups[A], [W])
+        self.assertIn(A, view["layout_rows"][1])
