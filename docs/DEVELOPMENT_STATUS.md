@@ -1,6 +1,6 @@
 # Aktueller Entwicklungsstand – 30.11.2026 (PR #57)
 
-**Zielbranch:** `develop` · [PR #57](https://github.com/arator68/fritzbox-network-insight/pull/57) · Technischer Head `8eaa6b4bfab9819a86c0105f0d0aa24c823a83e2`. Merge nach erfolgreicher abschließender Validierung; main unverändert.
+**Branch:** `develop` · **Letzter Merge:** [PR #57](https://github.com/arator68/fritzbox-network-insight/pull/57), Merge-Commit `ba857a5fc3149dd17e34ce20cd8a3cfcc9bbd9e1`. Technischer Head `8eaa6b4bfab9819a86c0105f0d0aa24c823a83e2`. Main unverändert.
 
 ## Abgeschlossen: koordinierte Status- und Topologieaktualisierung
 
@@ -17,6 +17,8 @@
 - Nach Wiedereinschalten ohne manuelle Erkennung: TR-064 active=true 08:04:10, FDB-Zuordnung 08:04:15, Live-Port up und 1000 Mbit/s 08:04:22, ICMP mit bestätigtem Nachbar-MAC ebenfalls 08:04:22. Status online via ICMP; vorherige Portverlust-Evidenz superseded=true, recovery_pending=false, Überwachung wieder aktiv und bereit. FDB-Auslöser beim Online-Wechsel nicht aus Zeitstempeln allein beweisbar; vollständiger Zustand bei erster gezeigter Online-Beobachtung bestätigt.
 - Zeitweilig fehlgeschlagener automatischer FDB-Lauf vor dem erfolgreichen Test; Ursache noch nicht belegt. Erweiterte Diagnose bleibt zur Eingrenzung erhalten. Kein Anlass zur pauschalen Änderung von Timeouts oder Intervallen.
 - Validate Push und PR für technischen Head erfolgreich: Runs [46368312861](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368312861) und [46368321040](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368321040).
+
+- Abschließender Dokumentations-Head `7681be34aa60ae1f01151bf195ed8cbb5aafccdd`: Validate Push und PR erfolgreich (46371257484, 46371264659); Merge bestätigt. Post-Merge-CI separat prüfen.
 
 ## Offene Punkte / nächster Einstieg
 
