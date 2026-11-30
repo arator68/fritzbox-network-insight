@@ -209,7 +209,14 @@ assert.equal(card._mapZoom,1.25);
 card._changeMapZoom('fit',root);
 assert.equal(card._mapZoom,1);
 card._changeMapZoom('out',root);
-assert.equal(card._mapZoom,1);
+assert.equal(card._mapZoom,.75);
+assert.equal(card._mapAutoFit,false);
+card._changeMapZoom('out',root);
+assert.equal(card._mapZoom,.5);
+card._changeMapZoom('out',root);
+assert.equal(card._mapZoom,.5);
+for(let i=0;i<10;i++)card._changeMapZoom('in',root);
+assert.equal(card._mapZoom,2);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
 
@@ -283,5 +290,65 @@ card._selectedComponent='switch';
 assert.equal(card._graphGeometry({rows},1800,600).detailRoot,'switch');
 card._selectedComponent=null;
 assert.equal(card._graphGeometry({rows},1800,600).detailRoot,undefined);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_auto_fit_scales_entire_map_and_tracks_viewport(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const ids=Array.from({length:23},(_,i)=>'n'+i);
+const rows=[['switch'],...Array.from({length:6},(_,i)=>ids.slice(i*4,i*4+4))];
+const edges=ids.map(target=>({source:'switch',target}));
+const graph={rows,edges};
+const before=JSON.stringify(graph);
+card._selectedComponent='switch';
+card._mapGraph=()=>graph;
+const nodes=['switch',...ids].map(id=>({dataset:{mapNode:id},style:{}}));
+const paths=edges.map((_,i)=>({dataset:{edgeIndex:i},setAttribute(name,value){this[name]=value;}}));
+const svg={setAttribute(name,value){this[name]=value;}};
+const canvas={style:{},querySelector:()=>svg,querySelectorAll:s=>s==='[data-map-node]'?nodes:paths};
+const stage={style:{},querySelector:()=>canvas};
+const viewport={clientWidth:1160,clientHeight:570,scrollLeft:10,scrollTop:90,querySelector:()=>stage};
+const label={},minus={},plus={},fit={setAttribute(name,value){this[name]=value;}};
+const root={querySelector:s=>({
+ '.fnc-map-scroll':viewport,'[data-zoom-label]':label,
+ '[data-map-zoom="out"]':minus,'[data-map-zoom="in"]':plus,'[data-map-zoom="fit"]':fit
+})[s]};
+card._fitMap(root);
+assert.equal(card._mapZoom,1);
+assert(parseFloat(stage.style.height)>viewport.clientHeight);
+const cardWidth=nodes[0].style.width;
+const oldPath=paths[0].d;
+card._changeMapZoom('fit',root);
+assert(card._mapZoom<1&&card._mapZoom>.5);
+assert(parseFloat(stage.style.width)<=viewport.clientWidth+0.001);
+assert(parseFloat(stage.style.height)<=viewport.clientHeight+0.001);
+assert.equal(viewport.scrollTop,0);
+assert.equal(viewport.scrollLeft,0);
+assert.equal(fit['aria-pressed'],'true');
+assert.equal(nodes[0].style.width,cardWidth);
+assert.equal(paths[0].d,oldPath);
+assert.equal(canvas.style.transform,'scale('+card._mapZoom+')');
+const previous=card._mapZoom;
+viewport.clientHeight=450;
+card._fitMap(root);
+assert(card._mapZoom<previous);
+assert(parseFloat(stage.style.height)<=450+0.001);
+viewport.clientHeight=150;
+card._fitMap(root);
+assert(card._mapZoom<.5);
+assert(minus.disabled);
+assert(parseFloat(stage.style.height)<=150+0.001);
+card._changeMapZoom('in',root);
+assert.equal(card._mapAutoFit,false);
+assert(card._mapZoom>=.5);
+assert.equal(fit['aria-pressed'],'false');
+assert.equal(JSON.stringify(graph),before);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
