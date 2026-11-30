@@ -87,7 +87,8 @@ def read_neighbours():
 
 
 class IcmpDiscovery:
-    def __init__(self):
+    def __init__(self, diagnostics=None):
+        self.diagnostics = diagnostics
         self.attempts = {}
         self._permission_warning = False
 
@@ -107,20 +108,32 @@ class IcmpDiscovery:
         async def probe(mac, ip, interface):
             async with semaphore:
                 self.attempts[mac] = monotonic()
+                if self.diagnostics:
+                    self.diagnostics.attempt("icmp", mac)
                 try:
                     result = await asyncio.wait_for(
                         async_ping(ip, count=1, timeout=1, privileged=False), timeout=3)
                     if not result.is_alive:
+                        if self.diagnostics:
+                            self.diagnostics.finish("icmp", mac, result="no_response")
                         return None
                     response = IcmpResponse.observed(ip)
                     table = await hass.async_add_executor_job(read_neighbours)
                     if neighbour_matches(table, ip, mac, interface):
+                        if self.diagnostics:
+                            self.diagnostics.finish("icmp", mac)
                         return mac, response
+                    if self.diagnostics:
+                        self.diagnostics.finish("icmp", mac, result="mac_not_verified")
                 except SocketPermissionError:
+                    if self.diagnostics:
+                        self.diagnostics.finish("icmp", mac, result="failed")
                     if not self._permission_warning:
                         self._permission_warning = True
                         _LOGGER.warning("ICMP sockets unavailable; retaining other status sources")
                 except Exception:
+                    if self.diagnostics:
+                        self.diagnostics.finish("icmp", mac, result="failed")
                     _LOGGER.debug("Optional ICMP probe failed for %s", mac)
                 return None
 

@@ -143,6 +143,30 @@
       },
       "discovery_timestamp": {
         "name": "Letzte Geräteerkennung"
+      },
+      "refresh_tr064": {
+        "name": "Letzter TR-064-Scan"
+      },
+      "refresh_mesh": {
+        "name": "Letzte Mesh-Aktualisierung"
+      },
+      "refresh_snmp": {
+        "name": "Letzte SNMP-Abfrage"
+      },
+      "refresh_fdb": {
+        "name": "Letzte FDB-Aktualisierung"
+      },
+      "refresh_live_port": {
+        "name": "Letzte Live-Portabfrage"
+      },
+      "refresh_icmp": {
+        "name": "Letzte ICMP-Antwort"
+      },
+      "refresh_wlan": {
+        "name": "Letzte WLAN-Aktualisierung"
+      },
+      "refresh_tplink": {
+        "name": "Letzte TP-Link-Erkennung"
       }
     }
   },

@@ -143,6 +143,30 @@
       },
       "discovery_timestamp": {
         "name": "Last device discovery"
+      },
+      "refresh_tr064": {
+        "name": "Last TR-064 scan"
+      },
+      "refresh_mesh": {
+        "name": "Last mesh refresh"
+      },
+      "refresh_snmp": {
+        "name": "Last SNMP response"
+      },
+      "refresh_fdb": {
+        "name": "Last FDB refresh"
+      },
+      "refresh_live_port": {
+        "name": "Last live port reading"
+      },
+      "refresh_icmp": {
+        "name": "Last ICMP response"
+      },
+      "refresh_wlan": {
+        "name": "Last WLAN refresh"
+      },
+      "refresh_tplink": {
+        "name": "Last TP-Link discovery"
       }
     }
   },

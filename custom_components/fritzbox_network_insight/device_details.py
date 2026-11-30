@@ -210,7 +210,7 @@ def add_snmp_details(
                         "speed_source", "oper_status",
                     ) if key in port},
                     source="snmp_v3_if_mib",
-                    observed_at=observed_at,
+                    observed_at=discovery.get("port_telemetry_observed_at", observed_at),
                 )
 
 
