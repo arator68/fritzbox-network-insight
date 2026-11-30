@@ -1,3 +1,15 @@
+# Arbeitsstand – 30.11.2026 (PR #59, Kartenentwicklung)
+
+**Priorität:** Network Center und grafische Netzwerkkarte fertigstellen; bestehende zentrale Topologieauflösung nicht verändern. Karten verwenden ausschließlich das serverseitige Darstellungsmodell. PR #59 bleibt bis zum Abschluss der Praxistests offen.
+
+## Zurückgestellter Fehler: DNS-Zuordnung bei wiederverwendeter IP-Adresse
+
+- Praxistest: FRITZ!Box meldete für einen inaktiven Philips-Fernseher (MAC 68:07:0A:88:20:FF) noch 192.168.178.23, obwohl Technitium für diese MAC 192.168.178.35 und PhilipsTV.koch.local reserviert hatte. Die aktive Shelly-Steckdose (MAC E4:65:B8:B5:6F:D4) nutzte 192.168.178.23. Der ausschließlich IP-basierte DNS-Lookup ordnete beiden Geräten denselben Steckdosennamen zu; die Kartenansicht zeigte daher zwei gleichnamige Geräte. MAC-basierte Identitäten blieben verschieden. Nach Löschen des veralteten FRITZ!Box-Eintrags war das Symptom laut Nutzer nicht mehr sichtbar.
+- Nach Abschluss der Kartenentwicklung separat im Coordinator absichern: DNS-Namen nur bei belastbarer IP-/MAC-Zuordnung übernehmen; bei mehreren MACs zur selben IP den eindeutigen aktuellen Besitzer berücksichtigen, alte/offline Zuordnungen nicht mit dessen DNS-Namen überschreiben, bei Mehrdeutigkeit keine Zuordnung erzwingen. Bisherigen Gerätenamen, MAC, Entity-IDs und Historie erhalten. Regressionstests für wiederverwendete IPs, Offline-Geräte und mehrdeutige aktive Zuordnungen ergänzen.
+- Noch nicht implementiert; keine DNS-Korrektur in der Karte und kein Löschen von Geräten anhand des Namens. Nutzer möchte zunächst die Karte fertigstellen.
+
+---
+
 # Aktueller Entwicklungsstand – 30.11.2026 (PR #58)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #58](https://github.com/arator68/fritzbox-network-insight/pull/58), Merge-Commit `b3df539a817108050d18b30963f17eeaa819b348`. Technischer PR-Head `580cf18e9e3a2df99e3d40fe3245f9773ee3059e`. Main unverändert.
