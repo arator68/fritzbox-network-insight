@@ -207,3 +207,65 @@ card._changeMapZoom('out',root);
 assert.equal(card._mapZoom,1);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_detail_graph_reflows_without_outer_detour(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const rows=[['switch'],['printer','desktop','server','notebook'],['nas','hue']];
+const saved=JSON.stringify(rows);
+const wide=card._detailMapGeometry(rows,1800,600);
+assert.equal(wide.positions.size,7);
+assert.equal(wide.width,1800);
+assert.equal(new Set(rows.slice(1).flat().map(id=>wide.positions.get(id).y)).size,1);
+assert(wide.positions.get('switch').y<wide.positions.get('printer').y);
+const compact=card._detailMapGeometry(rows,850,360);
+assert.equal(compact.width,850);
+assert.equal(compact.positions.size,7);
+assert.equal(new Set(rows.slice(1).flat().map(id=>compact.positions.get(id).y)).size,2);
+assert(compact.cardWidth>=168);
+const check=(g,ids)=>{
+  const center=g.detailCenter,half=g.cardWidth/2;
+  for(const id of ids){
+    const p=g.positions.get(id);
+    assert(p.x-half>=-0.001&&p.x+half<=g.width+0.001);
+    assert(p.y+g.cardHeight<=g.height+0.001);
+    if(!g.detailSingle)assert(Math.abs(p.x-center)-half>=27.99);
+    const path=card._mapPath({source:'switch',target:id},g);
+    assert(path.startsWith('M '+center+' '));
+    assert(!path.includes('NaN'));
+    if(p.level>1){
+      assert(path.includes(' V '+(p.y-g.levelGap/2)+' H '+p.x+' V '+p.y));
+      assert(!path.includes(' H 6 '));
+    }
+  }
+  const points=ids.map(id=>g.positions.get(id));
+  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+    if(points[i].y===points[j].y)assert(Math.abs(points[i].x-points[j].x)>=g.cardWidth-0.001);
+  }
+};
+check(wide,rows.slice(1).flat());
+check(compact,rows.slice(1).flat());
+const many=Array.from({length:23},(_,i)=>'n'+i);
+const large=[['switch'],...Array.from({length:6},(_,i)=>many.slice(i*4,i*4+4))];
+for(const width of [400,850,1280,1800]){
+  const g=card._detailMapGeometry(large,width,360);
+  assert.equal(g.positions.size,24);
+  check(g,many);
+}
+const zoomed=card._detailMapGeometry(rows,850,360,1.5);
+assert.equal(zoomed.cardWidth,compact.cardWidth*1.5);
+assert.equal(zoomed.detailCenter,compact.detailCenter*1.5);
+check(zoomed,rows.slice(1).flat());
+assert.equal(JSON.stringify(rows),saved);
+card._selectedComponent='switch';
+assert.equal(card._graphGeometry({rows},1800,600).detailRoot,'switch');
+card._selectedComponent=null;
+assert.equal(card._graphGeometry({rows},1800,600).detailRoot,undefined);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)

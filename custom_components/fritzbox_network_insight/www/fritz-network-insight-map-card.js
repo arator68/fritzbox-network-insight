@@ -84,10 +84,73 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       cardHeight:cardHeight*zoom,fontSize:Math.min(16,Math.max(12,cardWidth/19))*zoom,
       positions,rail:6*zoom,levelGap:levelGap*zoom};
   }
+  _detailMapGeometry(rows,availableWidth,availableHeight,zoom=1){
+    // Visual reflow only. Python supplies the selected root, endpoint IDs and edges.
+    // The central gutter is empty on every multi-row layout, so paths never
+    // need to detour around the outside of the viewport.
+    const root=rows[0]?.[0],ids=rows.slice(1).flat();
+    const padding=12,gap=18,gutter=56,minWidth=168,maxWidth=260;
+    const available=Math.max(0,Math.floor(availableWidth)||0);
+    const singleWidth=ids.length*minWidth+Math.max(0,ids.length-1)*gap+2*padding;
+    const single=ids.length<=8&&singleWidth<=available;
+    const pairs=Math.max(1,Math.min(4,Math.floor((available-2*padding-gutter+2*gap)/(2*(minWidth+gap)))));
+    const columns=single?Math.max(1,ids.length):2*pairs;
+    const spacing=single?Math.max(0,columns-1)*gap:gutter+Math.max(0,columns-2)*gap;
+    const width=Math.max(available,2*padding+columns*minWidth+spacing);
+    const cardWidth=Math.min(maxWidth,(width-2*padding-spacing)/columns);
+    const deviceRows=[];
+    for(let i=0;i<ids.length;i+=columns)deviceRows.push(ids.slice(i,i+columns));
+    const levels=1+deviceRows.length;
+    const levelGap=48,cardHeight=96;
+    const used=levels*cardHeight+Math.max(0,levels-1)*levelGap;
+    const height=Math.max(Math.floor(availableHeight)||0,used+2*padding);
+    const top=padding;
+    const center=width/2;
+    const positions=new Map();
+    if(root)positions.set(root,{x:center*zoom,y:top*zoom,level:0});
+    deviceRows.forEach((row,index)=>{
+      const y=(top+(index+1)*(cardHeight+levelGap))*zoom;
+      if(single){
+        const span=row.length*cardWidth+Math.max(0,row.length-1)*gap;
+        row.forEach((id,i)=>positions.set(id,{
+          x:(center-span/2+cardWidth/2+i*(cardWidth+gap))*zoom,y,level:index+1
+        }));
+      }else{
+        const leftCount=Math.ceil(row.length/2);
+        row.forEach((id,i)=>{
+          const x=i<leftCount
+            ? center-gutter/2-cardWidth/2-(leftCount-1-i)*(cardWidth+gap)
+            : center+gutter/2+cardWidth/2+(i-leftCount)*(cardWidth+gap);
+          positions.set(id,{x:x*zoom,y,level:index+1});
+        });
+      }
+    });
+    return {width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
+      cardHeight:cardHeight*zoom,fontSize:Math.min(16,Math.max(12,cardWidth/17))*zoom,
+      positions,detailRoot:root,detailCenter:center*zoom,levelGap:levelGap*zoom,
+      detailSingle:single};
+  }
+  _graphGeometry(graph,width,height){
+    const zoom=this._mapZoom||1;
+    return this._selectedComponent
+      ? this._detailMapGeometry(graph.rows,width,height,zoom)
+      : this._mapGeometry(graph.rows,width,height,zoom);
+  }
   _mapPath(edge,geometry){
     const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
     if(!p||!q)return "";
     const h=geometry.cardHeight;
+    if(geometry.detailRoot&&(edge.source===geometry.detailRoot||edge.target===geometry.detailRoot)){
+      const root=edge.source===geometry.detailRoot?p:q;
+      const child=root===p?q:p;
+      const start=root.y+h,end=child.y,center=geometry.detailCenter;
+      if(child.level===1){
+        const bend=(end-start)/2;
+        return 'M '+root.x+' '+start+' C '+root.x+' '+(start+bend)+', '+child.x+' '+(end-bend)+', '+child.x+' '+end;
+      }
+      const railY=end-geometry.levelGap/2;
+      return 'M '+center+' '+start+' V '+railY+' H '+child.x+' V '+end;
+    }
     if(p.y===q.y){
       const left=p.x<=q.x?p:q,right=left===p?q:p;
       return 'M '+(left.x+geometry.cardWidth/2)+' '+(left.y+h/2)+' L '+(right.x-geometry.cardWidth/2)+' '+(right.y+h/2);
@@ -108,7 +171,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(!canvas||!viewport.clientWidth||!viewport.clientHeight)return;
     const graph=this._mapGraph(this._view());
     if(!graph)return;
-    const geometry=this._mapGeometry(graph.rows,viewport.clientWidth,viewport.clientHeight,this._mapZoom||1);
+    const geometry=this._graphGeometry(graph,viewport.clientWidth,viewport.clientHeight);
     canvas.style.width=geometry.width+"px";
     canvas.style.height=geometry.height+"px";
     const svg=canvas.querySelector("svg");
@@ -163,7 +226,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const counters='<div class="fnc-stats">'+[['Geräte gesamt',stats.total],['Netzwerkkomponenten',stats.components],['Online',stats.online],['Offline',stats.offline]].map(([k,v])=>'<div class="fnc-stat"><strong>'+esc(v)+'</strong><small>'+k+'</small></div>').join("")+'</div>';
     const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+' · Zugeordnete Geräte</h3>':'<h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3>';
     if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-head">Netzwerkdetails · Network Insight</div>'+counters+'<div class="fnc-map-tools">'+heading+'</div><p>Keine zentralen Detaildaten verfügbar. Integration aktualisieren.</p></div>';
-    const geometry=this._mapGeometry(graph.rows,900,450,this._mapZoom||1);
+    const geometry=this._graphGeometry(graph,900,450);
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
     const node=n=>{
       const id=n.id,p=positions.get(id),g=groupInfo.get(id);
