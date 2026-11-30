@@ -139,3 +139,68 @@ class RegistryProjectionTests(unittest.TestCase):
         self.assertTrue(self.run_projection(None))
         self.assertEqual(self.device.sw_version, "3.00")
         self.assertNotIn("registry_projected_software_version", self.identity)
+
+
+class RegistryIdentityTests(unittest.TestCase):
+    def candidate(self, domain="shelly", **metadata):
+        return {"integrations": [domain], "own_registry": False, "metadata": {
+            "manufacturer": "Shelly", "model": "Shelly Plus Plug S",
+            "model_id": "SNPL-00112EU", "sw_version": "1.7.6", "hw_version": "gen2",
+            **metadata}}
+
+    def resolve(self, *candidates, authoritative=None):
+        return module.resolve_registry_identity(
+            {"status": "ambiguous", "candidates": list(candidates)}, authoritative or {})
+
+    def test_shelly_beats_stale_trackers(self):
+        values, sources = self.resolve(self.candidate("fritz", manufacturer="FRITZ!", sw_version="1.7.5"),
+                                       self.candidate("device_pulse", sw_version="1.7.5"),
+                                       self.candidate())
+        self.assertEqual(values, {"device_manufacturer": "Shelly", "device_model": "Shelly Plus Plug S",
+                                  "device_model_id": "SNPL-00112EU", "device_software_version": "1.7.6",
+                                  "device_hardware_version": "gen2"})
+        self.assertEqual(sources["device_software_version"]["integrations"], ["shelly"])
+
+    def test_conflicting_core_identity_and_unknown_sources(self):
+        self.assertEqual(self.resolve(self.candidate(), self.candidate(model="Different")), ({}, {}))
+        self.assertEqual(self.resolve(self.candidate("device_pulse")), ({}, {}))
+        self.assertEqual(self.resolve(self.candidate(), authoritative={"device_manufacturer": "Brother"}), ({}, {}))
+
+    def test_shared_and_own_rejected(self):
+        candidate = self.candidate()
+        candidate["own_registry"] = True
+        self.assertEqual(self.resolve(candidate), ({}, {}))
+        candidate["own_registry"] = False
+        candidate["integrations"].append("fritz")
+        self.assertEqual(self.resolve(candidate), ({}, {}))
+
+    def test_conflicting_software_omitted_and_protocol_preferred(self):
+        values, _ = self.resolve(self.candidate(), self.candidate(sw_version="1.7.5"))
+        self.assertNotIn("device_software_version", values)
+        values, _ = self.resolve(self.candidate(), authoritative={"device_firmware_version": "2.0"})
+        self.assertNotIn("device_software_version", values)
+
+    def test_projection_update_and_withdrawal(self):
+        device = SimpleNamespace(manufacturer="Espressif Inc.", sw_version=None)
+        values, _ = self.resolve(self.candidate())
+        changes, markers = module.registry_projection_changes(device, {}, values, {}, "Espressif Inc.")
+        self.assertEqual(changes["manufacturer"], "Shelly")
+        self.assertEqual(changes["sw_version"], "1.7.6")
+        for key, value in changes.items():
+            setattr(device, key, value)
+        self.assertEqual(module.registry_projection_changes(device, markers, values, {})[0], {})
+        newer, _ = self.resolve(self.candidate(sw_version="1.8.0"))
+        changes, markers = module.registry_projection_changes(device, markers, newer, {})
+        self.assertEqual(changes, {"sw_version": "1.8.0"})
+        device.sw_version = "1.8.0"
+        changes, markers = module.registry_projection_changes(device, markers, {}, {}, "Espressif Inc.")
+        self.assertEqual(changes["manufacturer"], "Espressif Inc.")
+        self.assertIsNone(changes["sw_version"])
+        self.assertEqual(markers, {})
+
+    def test_withdrawal_preserves_different_value(self):
+        device = SimpleNamespace(manufacturer="Other")
+        changes, markers = module.registry_projection_changes(
+            device, {"registry_identity_projected_manufacturer": "Shelly"}, {}, {})
+        self.assertEqual(changes, {})
+        self.assertEqual(markers, {})
