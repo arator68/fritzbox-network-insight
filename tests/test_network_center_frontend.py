@@ -31,7 +31,7 @@ card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a',
  {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
  {component_id:'c',device_ids:[],device_count:0,component_neighbor_count:2}],
  offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:42,components:3,online:3,offline:0},
- layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one'},
+ layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true},
  {source:'a',target:'c',evidence:'two'},{source:'b',target:'c',evidence:'three'}]}};
 assert(card._validData(card._data));
 assert(!card._validData({nodes:[],edges:[]}));
@@ -41,7 +41,16 @@ assert.equal(view.groups.get('b').length,0);
 assert.equal(view.stats.total,42);
 assert.equal(card._online(d),null);
 const html=card._mapHtml(view);
-assert.equal((html.match(/<path /g)||[]).length,3);
+assert.equal((html.match(/<path class="(?:confirmed|reported)"/g)||[]).length,3);
+assert.equal((html.match(/<path class="fnc-map-pulse /g)||[]).length,3);
+assert.equal((html.match(/<path class="fnc-map-pulse confirmed"/g)||[]).length,1);
+assert.equal((html.match(/<path class="fnc-map-pulse reported"/g)||[]).length,2);
+assert(html.includes('animation-delay:-0.19s'));
+card.config={animate_connections:false};
+const staticHtml=card._mapHtml(view);
+assert.equal((staticHtml.match(/<path /g)||[]).length,3);
+assert(!staticHtml.includes('fnc-map-pulse'));
+card.config=undefined;
 assert(html.includes('42'));
 assert.equal(card._signalIcon({}), '');
 const snapshot=card._data;
@@ -58,6 +67,8 @@ assert(card._overviewRoot.innerHTML.includes('fnc-unassigned-container'));
 assert(card._overviewRoot.innerHTML.includes('data-device="d"'));
 assert(!card._overviewRoot.innerHTML.includes('fnc-map-canvas" style='));
 assert(card._overviewRoot.innerHTML.includes('aria-haspopup="dialog"'));
+assert(card._overviewRoot.innerHTML.includes('@keyframes fnc-connection-flow'));
+assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
 
