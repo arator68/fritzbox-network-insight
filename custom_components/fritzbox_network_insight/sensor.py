@@ -482,20 +482,21 @@ class FritzBoxHostStatusSensor(
             or str(host.get("name") or self._mac),
         )
         identification = self.coordinator.device_identifications.get(self._mac) or {}
+        registry_sources = host.get("registry_identity_sources", {})
         manufacturer = identification.get("device_manufacturer") or host.get("device_manufacturer")
         if not manufacturer and host.get("mac_vendor_status") == "matched":
             manufacturer = host.get("mac_vendor")
         model = identification.get("device_model") or host.get("device_model")
-        if manufacturer:
+        if manufacturer and "device_manufacturer" not in registry_sources:
             info["manufacturer"] = manufacturer
-        if model:
+        if model and "device_model" not in registry_sources:
             info["model"] = model
         for key, field in (("hw_version", "device_hardware_version"), ("sw_version", "device_firmware_version")):
-            if host.get(field):
+            if host.get(field) and field not in registry_sources:
                 info[key] = host[field]
-        if host.get("device_software_version"):
+        if host.get("device_software_version") and "device_software_version" not in registry_sources:
             info["sw_version"] = host["device_software_version"]
-        if host.get("device_serial_number"):
+        if host.get("device_serial_number") and "device_serial_number" not in registry_sources:
             info["serial_number"] = host["device_serial_number"]
         info.update(router_identity(self.coordinator, self.coordinator.entry, self._mac))
         return info
@@ -544,10 +545,10 @@ class FritzBoxHostStatusSensor(
         for key in ("status_source", "status_confidence", "online_observations", "switch_port_observations"):
             if host.get(key):
                 attributes[key] = host[key]
-        for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
+        for key in ("device_model_id", "device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
             if host.get(key):
                 attributes[key] = host[key]
-        for key in ("device_firmware_source", "registry_software_version", "registry_software_integrations"):
+        for key in ("device_firmware_source", "registry_software_version", "registry_software_integrations", "registry_identity_sources"):
             if host.get(key):
                 attributes[key] = host[key]
         if host.get("ha_registry"):
