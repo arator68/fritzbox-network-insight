@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 from datetime import datetime
+from ipaddress import ip_address
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.entity import EntityCategory
@@ -45,6 +46,13 @@ async def async_setup_entry(
     router = router_mac(coordinator, entry)
     prune_router_host_discovery(hass, coordinator, entry)
     known_macs: set[str] = set()
+    registered_ip_macs: set[str] = set()
+
+    def _ip_entities(mac: str) -> list[SensorEntity]:
+        if mac not in registered_ip_macs and _host_ip((coordinator.data or {}).get(mac)):
+            registered_ip_macs.add(mac)
+            return [FritzBoxHostIpSensor(coordinator, mac)]
+        return []
     registered_connection_sensors: set[tuple[str, str]] = set()
     registered_router_metrics: set[str] = set()
     registered_refresh_sources: set[str] = set()
@@ -219,6 +227,7 @@ async def async_setup_entry(
     entities.extend(_refresh_entities())
     for mac in sorted((coordinator.data or {}).keys()):
         entities.append(FritzBoxHostStatusSensor(coordinator, entry, mac))
+        entities.extend(_ip_entities(mac))
         entities.extend(_connection_entities(mac))
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
@@ -236,6 +245,7 @@ async def async_setup_entry(
         _prune_wlan_lan_sensors()
         new_entities: list[SensorEntity] = _router_metric_entities() + _refresh_entities()
         for mac in sorted((coordinator.data or {}).keys()):
+            new_entities.extend(_ip_entities(mac))
             if mac not in known_macs:
                 compact_mac = mac.replace(":", "").lower()
                 host = (coordinator.data or {}).get(mac, {})
@@ -276,6 +286,40 @@ async def async_setup_entry(
             async_add_entities(new_entities)
 
     entry.async_on_unload(coordinator.async_add_listener(_add_new_hosts))
+
+
+def _host_ip(host):
+    """Return the reported host address, including retained offline addresses."""
+    value = (host or {}).get("ip_address")
+    if not isinstance(value, str):
+        return None
+    try:
+        address = ip_address(value.strip())
+    except ValueError:
+        return None
+    return None if address.is_unspecified else str(address)
+
+
+class FritzBoxHostIpSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):
+    """Display the reported IP; MAC remains the stable entity identity."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "host_ip_address"
+    _attr_icon = "mdi:ip-network"
+
+    def __init__(self, coordinator, mac):
+        super().__init__(coordinator)
+        self._mac = mac
+        compact = mac.replace(":", "").lower()
+        self._attr_unique_id = f"host_{compact}_ip_address"
+        self.entity_id = f"sensor.fritzbox_network_insight_{compact}_ip_address"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, mac)}, connections={("mac", mac)},
+        )
+
+    @property
+    def native_value(self):
+        return _host_ip((self.coordinator.data or {}).get(self._mac))
 
 
 def _is_wlan(host: dict[str, Any] | None) -> bool:
