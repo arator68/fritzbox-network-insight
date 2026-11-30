@@ -204,3 +204,83 @@ class RegistryIdentityTests(unittest.TestCase):
             device, {"registry_identity_projected_manufacturer": "Shelly"}, {}, {})
         self.assertEqual(changes, {})
         self.assertEqual(markers, {})
+
+
+class RegistryHostNameTests(unittest.TestCase):
+    mac = "AA:BB:CC:DD:EE:FF"
+
+    def setUp(self):
+        from unittest.mock import Mock
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "custom_components"
+                          / "fritzbox_network_insight" / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_refresh_host_registry_names")
+        self.assertTrue(any(isinstance(node, ast.Call)
+                            and isinstance(node.func, ast.Attribute)
+                            and node.func.attr == "_refresh_host_registry_names"
+                            for method in cls.body if method is not fn
+                            for node in ast.walk(method)))
+        self.device = SimpleNamespace(id="own", config_entries={"own-entry"},
+                                      name="old-name", name_by_user=None)
+        self.registry = SimpleNamespace(
+            async_get_device=Mock(return_value=self.device),
+            async_update_device=Mock(side_effect=self.update_device))
+        self.router_mac = Mock(return_value=None)
+        ns = {"dr": SimpleNamespace(async_get=lambda hass: self.registry),
+              "DOMAIN": module.DOMAIN, "normalize_mac": module.normalize_mac,
+              "router_mac": self.router_mac}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<registry host name>", "exec"), ns)
+        self.refresh = ns["_refresh_host_registry_names"]
+        self.coordinator = SimpleNamespace(hass=None, entry=SimpleNamespace(
+            entry_id="own-entry", data={"host": "192.0.2.1"}))
+        self.host = {"name": "new-name", "ip_address": "192.0.2.23"}
+
+    def update_device(self, device_id, **changes):
+        for key, value in changes.items():
+            setattr(self.device, key, value)
+
+    def run_refresh(self):
+        self.refresh(self.coordinator, {self.mac: self.host})
+
+    def test_rename_preserves_registry_identity_and_is_idempotent(self):
+        self.run_refresh()
+        self.registry.async_get_device.assert_called_with(
+            identifiers={(module.DOMAIN, self.mac)})
+        self.registry.async_update_device.assert_called_once_with("own", name="new-name")
+        self.assertEqual(self.device.id, "own")
+        self.assertEqual(self.device.name, "new-name")
+        self.run_refresh()
+        self.registry.async_update_device.assert_called_once()
+
+    def test_manual_name_is_preserved(self):
+        self.device.name_by_user = "My custom name"
+        self.run_refresh()
+        self.registry.async_update_device.assert_not_called()
+
+    def test_shared_or_foreign_registry_is_not_modified(self):
+        for entries in ({"own-entry", "external"}, {"external"}):
+            self.device.config_entries = entries
+            self.run_refresh()
+        self.registry.async_update_device.assert_not_called()
+
+    def test_missing_registry_is_not_created(self):
+        self.registry.async_get_device.return_value = None
+        self.run_refresh()
+        self.registry.async_update_device.assert_not_called()
+
+    def test_missing_or_fallback_names_do_not_replace_existing_name(self):
+        for name in (None, "", "  ", self.mac, "aabbccddeeff", "192.0.2.23"):
+            self.host["name"] = name
+            self.run_refresh()
+        self.registry.async_update_device.assert_not_called()
+
+    def test_configured_router_model_name_is_preserved(self):
+        self.host["ip_address"] = "192.0.2.1"
+        self.run_refresh()
+        self.host["ip_address"] = "192.0.2.2"
+        self.router_mac.return_value = self.mac
+        self.run_refresh()
+        self.registry.async_update_device.assert_not_called()

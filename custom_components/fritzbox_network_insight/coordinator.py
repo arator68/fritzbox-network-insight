@@ -16,6 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .router_device import router_mac
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
 from .discovery.port_status import PortStatusMonitor
@@ -329,6 +330,29 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 registry.async_update_device(device.id, sw_version=None)
             identification.pop(marker, None)
         return previous != identification.get(marker)
+
+    def _refresh_host_registry_names(self, hosts) -> None:
+        """Synchronize existing, exclusively owned MAC-based host names."""
+        registry = dr.async_get(self.hass)
+        configured_router = str(self.entry.data.get("host") or "").strip().lower()
+        known_router = router_mac(self, self.entry)
+        for mac, host in hosts.items():
+            address = str(host.get("ip_address") or "").strip().lower()
+            # The configured router retains its independently resolved model name.
+            if mac == known_router or (configured_router and address == configured_router):
+                continue
+            name = host.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = name.strip()
+            # A MAC or IP fallback is not a new observed device name.
+            if normalize_mac(name) is not None or name.lower() == address:
+                continue
+            device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+            if (device is None or set(device.config_entries) != {self.entry.entry_id}
+                    or device.name_by_user is not None or device.name == name):
+                continue
+            registry.async_update_device(device.id, name=name)
 
     def _refresh_registry_identity(self, mac, host, observation) -> bool:
         """Read-only enrichment, with explicit projection into our own record."""
@@ -1076,4 +1100,5 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         add_lan_port_details(
             self.device_details, self.discovery_results, self.fdb_observations, indexed
         )
+        self._refresh_host_registry_names(indexed)
         return indexed
