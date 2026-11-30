@@ -20,6 +20,9 @@ ALLOWED_FIELDS = frozenset({
     "device_hardware_version", "device_firmware_version",
     "device_software_version", "device_serial_number", "snmp_system_firmware_version",
     "device_firmware_source", "registry_projected_software_version",
+    "registry_identity_projected_manufacturer", "registry_identity_projected_model",
+    "registry_identity_projected_model_id", "registry_identity_projected_hw_version",
+    "registry_identity_projected_sw_version", "registry_identity_projected_serial_number",
 })
 
 
