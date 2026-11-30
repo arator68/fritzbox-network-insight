@@ -72,6 +72,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
             _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
+            _topology_refresh=SimpleNamespace(note_attempt=Mock(), resolve_switch=Mock()),
             _async_save_identifications=AsyncMock(),
             async_save_discovery_summary=AsyncMock(),
             async_record_manual_discovery=AsyncMock(),
