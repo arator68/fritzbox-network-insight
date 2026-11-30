@@ -517,7 +517,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         details.observations.pop(key, None)
             # Refresh FDB reachability independently of direct LLDP links.
             add_lan_port_details(
-                self.device_details, self.discovery_results, self.fdb_observations
+                self.device_details, self.discovery_results, self.fdb_observations, self.data
             )
         if publish:
             self._apply_device_status(self.data or {})
@@ -959,6 +959,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         observed_at=self._mesh_wlan_observed_at,
                     )
         add_lan_port_details(
-            self.device_details, self.discovery_results, self.fdb_observations
+            self.device_details, self.discovery_results, self.fdb_observations, indexed
         )
         return indexed
