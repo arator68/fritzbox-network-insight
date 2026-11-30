@@ -161,7 +161,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const selected=view.components.find(n=>n.id===this._selectedComponent);
     const graph=this._mapGraph(view);
     const counters='<div class="fnc-stats">'+[['Geräte gesamt',stats.total],['Netzwerkkomponenten',stats.components],['Online',stats.online],['Offline',stats.offline]].map(([k,v])=>'<div class="fnc-stat"><strong>'+esc(v)+'</strong><small>'+k+'</small></div>').join("")+'</div>';
-    const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+' · Netzwerkpartner und zugeordnete Geräte</h3>':'<h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3>';
+    const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+' · Zugeordnete Geräte</h3>':'<h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3>';
     if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-head">Netzwerkdetails · Network Insight</div>'+counters+'<div class="fnc-map-tools">'+heading+'</div><p>Keine zentralen Detaildaten verfügbar. Integration aktualisieren.</p></div>';
     const geometry=this._mapGeometry(graph.rows,900,450,this._mapZoom||1);
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;

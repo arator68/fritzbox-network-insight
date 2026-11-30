@@ -68,22 +68,18 @@ def _layout_rows(component_ids, edges, routers):
     return [rows[level] for level in sorted(rows)]
 
 
-def _component_detail_views(nodes, groups, edges):
-    """Project existing component edges and assigned endpoints into local maps.
+def _component_detail_views(nodes, groups):
+    """Show only the selected component and its already assigned end devices.
 
-    Neighbor rows are visual groups, not claims about upstream direction.
-    The selected component has exactly the same relationships as in the
-    overview and group membership; no new topology resolution takes place.
+    Other infrastructure components remain in the overview. No new topology
+    resolution takes place; endpoint evidence is preserved.
     """
     def batches(ids):
         return [ids[i:i + 4] for i in range(0, len(ids), 4)]
 
     result = {}
     for mac, group in groups.items():
-        local_edges = [dict(edge) for edge in edges
-                       if mac in (edge["source"], edge["target"])]
-        neighbors = sorted({edge["target"] if edge["source"] == mac else edge["source"]
-                            for edge in local_edges})
+        local_edges = []
         device_ids = list(group["device_ids"])
         for device_mac in device_ids:
             peer = nodes[device_mac]["peer"]
@@ -96,9 +92,9 @@ def _component_detail_views(nodes, groups, edges):
                     "physical_link_confirmed": peer["physical_link_confirmed"],
                 })
         result[mac] = {
-            "node_ids": [*neighbors, mac, *device_ids],
+            "node_ids": [mac, *device_ids],
             "edges": local_edges,
-            "layout_rows": [*batches(neighbors), [mac], *batches(device_ids)],
+            "layout_rows": [[mac], *batches(device_ids)],
         }
     return result
 
@@ -226,7 +222,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         "groups": list(groups.values()), "offline_ids": offline,
         "unassigned_ids": unassigned, "unassigned_count": len(unassigned),
         "component_edges": edges, "layout_rows": _layout_rows(components, edges, routers),
-        "detail_views": _component_detail_views(nodes, groups, edges),
+        "detail_views": _component_detail_views(nodes, groups),
         "stats": {"total": len(nodes), "connections": connection_count,
                   "components": len(components),
                   "online": sum(n["online"] is True for n in nodes.values()),

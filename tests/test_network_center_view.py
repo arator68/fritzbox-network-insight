@@ -161,13 +161,16 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertEqual(groups[A], [W])
         self.assertIn(A, view["layout_rows"][1])
 
-    def test_component_detail_graph_preserves_resolved_neighbors_and_endpoints(self):
+    def test_component_detail_graph_shows_only_selected_component_and_endpoints(self):
         view = self.view()
         graph = view["detail_views"][S]
-        self.assertEqual(graph["node_ids"], [R, S, E])
-        self.assertEqual(graph["layout_rows"], [[R], [S], [E]])
-        self.assertIn(view["component_edges"][0], graph["edges"])
-        self.assertEqual(graph["edges"][-1], {
+        self.assertEqual(graph["node_ids"], [S, E])
+        self.assertEqual(graph["layout_rows"], [[S], [E]])
+        self.assertEqual(len(view["component_edges"]), 1)
+        self.assertEqual((view["component_edges"][0]["source"], view["component_edges"][0]["target"]), (R, S))
+        self.assertNotIn(view["component_edges"][0], graph["edges"])
+        self.assertEqual(len(graph["edges"]), 1)
+        self.assertEqual(graph["edges"][0], {
             "source": S, "target": E, "evidence": "fdb_reachable_via_port",
             "medium": "lan", "physical_link_confirmed": False,
         })
@@ -186,7 +189,7 @@ class NetworkCenterTests(unittest.TestCase):
                                 "evidence": "avm_mesh", "physical_link_confirmed": False}}
                  for mac in devices}
         groups = {R: {"device_ids": devices}}
-        graph = model._component_detail_views(nodes, groups, [])[R]
+        graph = model._component_detail_views(nodes, groups)[R]
         self.assertEqual(graph["layout_rows"][0], [R])
         self.assertEqual(sum(graph["layout_rows"][1:], []), devices)
         self.assertTrue(all(len(row) <= 4 for row in graph["layout_rows"]))

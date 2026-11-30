@@ -40,25 +40,25 @@ assert.equal(view.groups.get('a')[0].id,'d');
 assert.equal(view.groups.get('b').length,0);
 assert.equal(view.stats.total,42);
 assert.equal(card._online(d),null);
-card._data.network_center.detail_views={a:{node_ids:['b','a','d'],
- layout_rows:[['b'],['a'],['d']],edges:[
- {source:'a',target:'b',evidence:'one',physical_link_confirmed:true},
+card._data.network_center.detail_views={a:{node_ids:['a','d'],
+ layout_rows:[['a'],['d']],edges:[
  {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false}]}};
 const detailView=card._view();
 card._selectedComponent='a';
 const detailGraph=card._mapGraph(detailView);
-assert.equal(detailGraph.nodes.length,3);
-assert.equal(detailGraph.edges.length,2);
-assert.equal(detailGraph.edges[1].target,'d');
+assert.equal(detailGraph.nodes.length,2);
+assert.equal(detailGraph.edges.length,1);
+assert.equal(detailGraph.edges[0].target,'d');
+assert.equal(detailView.edges.length,3);
 const detailHtml=card._mapHtml(detailView);
 assert(detailHtml.includes('data-map-back'));
 assert(detailHtml.includes('fnc-map-canvas'));
 assert(detailHtml.includes('data-map-node="d" data-device="d"'));
-assert(detailHtml.includes('data-map-node="b" data-component="b"'));
+assert(!detailHtml.includes('data-map-node="b"'));
 assert(detailHtml.includes('fnc-map-selected'));
 assert(!detailHtml.includes('data-map-node="c"'));
-assert.equal((detailHtml.match(/<path class="(?:confirmed|reported)"/g)||[]).length,2);
-assert.equal((detailHtml.match(/<path class="fnc-map-pulse /g)||[]).length,2);
+assert.equal((detailHtml.match(/<path class="(?:confirmed|reported)"/g)||[]).length,1);
+assert.equal((detailHtml.match(/<path class="fnc-map-pulse /g)||[]).length,1);
 card._selectedComponent='b';
 assert.equal(card._mapGraph(detailView),null);
 assert(!card._mapHtml(detailView).includes('data-map-node='));
