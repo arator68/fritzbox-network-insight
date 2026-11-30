@@ -47,7 +47,8 @@ def _infrastructure(host):
 
 class PortStatusMonitor:
     """Retain only recent in-memory forwarding observations for diagnostic polling."""
-    def __init__(self):
+    def __init__(self, diagnostics=None):
+        self.diagnostics = diagnostics
         self.bindings = {}
         self.attempts = {}
         self._states = {}
@@ -225,10 +226,23 @@ class PortStatusMonitor:
             expected = {binding.if_index: binding.interface_name for _, binding in entries}
             for index in expected:
                 self.attempts[(switch, index)] = monotonic()
-            readings = await asyncio.to_thread(
-                lambda: asyncio.run(_read_ports(hosts[switch], configured[switch], expected)))
+            if self.diagnostics:
+                for index in expected:
+                    self.diagnostics.attempt("live_port", f"{switch}/{index}")
+            try:
+                readings = await asyncio.to_thread(
+                    lambda: asyncio.run(_read_ports(hosts[switch], configured[switch], expected)))
+            except Exception:
+                if self.diagnostics:
+                    for index in expected:
+                        self.diagnostics.finish("live_port", f"{switch}/{index}", result="failed")
+                raise
             stamp = datetime.now(timezone.utc).isoformat()
             measured = monotonic()
+            if self.diagnostics:
+                for index in expected:
+                    self.diagnostics.finish("live_port", f"{switch}/{index}",
+                        result="success" if index in readings else "no_response", observed_at=stamp)
             for mac, binding in entries:
                 status = readings.get(binding.if_index)
                 key = (switch, mac, binding.if_index, binding.interface_name)
