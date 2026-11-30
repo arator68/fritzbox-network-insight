@@ -85,3 +85,58 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         c.async_save_discovery_summary.assert_awaited_once()
         c.async_record_manual_discovery.assert_not_awaited()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
+
+
+class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
+    async def test_targeted_refresh_updates_fdb_without_replacing_identity_or_global_timer(self):
+        import json
+        import logging
+        from datetime import datetime, timezone
+        from unittest.mock import Mock
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_refresh_event_switches")
+        mac = "02:00:00:00:00:01"
+        row = {"mac":"02:00:00:00:00:02","if_index":"7"}
+        details = {"fdb_status":"ok","fdb_truncated":"false",
+                   "fdb_entries":json.dumps([row]),"port_telemetry_status":"ok",
+                   "port_telemetry":"[]"}
+        response = object()
+        adapter = SimpleNamespace(async_discover_topology=AsyncMock(return_value=object()),
+                                  results={mac:details}, responses={mac:response})
+        build = Mock(return_value=[{"target_mac":row["mac"]}])
+        ns = {"asyncio":asyncio,"json":json,"datetime":datetime,"timezone":timezone,
+              "monotonic":lambda:1000,"SnmpDiscoveryAdapter":lambda configured:adapter,
+              "build_fdb_observations":build,"merge_port_history":Mock(return_value=[]),
+              "_LOGGER":logging.getLogger(__name__)}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),
+                     "<event refresh>","exec"),ns)
+        c = SimpleNamespace(
+            _snmp_scan_lock=asyncio.Lock(),_topology_save_lock=asyncio.Lock(),
+            _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[mac]),
+                                             note_attempt=Mock(),resolve_switch=Mock()),
+            _device_status=SimpleNamespace(record_snmp=Mock()),
+            _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
+            fdb_observations={mac:[{"old":True}]},port_history=[],
+            discovery_results={mac:{"sys_descr":"Identity","last_run":"identity_time","protocols":["snmp"]}},
+            port_history_store=SimpleNamespace(async_save=AsyncMock()),
+            fdb_topology_store=SimpleNamespace(async_save=AsyncMock()),
+            switch_port_telemetry_store=SimpleNamespace(sanitize=Mock(return_value={})),
+            _snmp_last_attempt=900)
+        hosts={mac:{"mac":mac,"ip_address":"192.168.1.2"}}
+        await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
+        adapter.async_discover_topology.assert_awaited_once_with(hosts[mac])
+        self.assertEqual(c.discovery_results[mac]["sys_descr"],"Identity")
+        self.assertEqual(c.discovery_results[mac]["last_run"],"identity_time")
+        self.assertIn("port_telemetry_observed_at",c.discovery_results[mac])
+        self.assertEqual(c._snmp_last_attempt,900)
+        c._topology_refresh.resolve_switch.assert_called_once_with(mac,[{"target_mac":row["mac"]}])
+        c.fdb_topology_store.async_save.assert_awaited_once()
+        # Failed / truncated read may not overwrite verified topology.
+        c._topology_refresh.resolve_switch.reset_mock()
+        details["fdb_truncated"]="true"
+        await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
+        self.assertEqual(c.fdb_observations[mac],[{"target_mac":row["mac"]}])
+        c._topology_refresh.resolve_switch.assert_not_called()
