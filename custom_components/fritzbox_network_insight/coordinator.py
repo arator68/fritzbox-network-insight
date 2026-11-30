@@ -19,6 +19,7 @@ from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
 from .discovery.port_status import PortStatusMonitor
+from .topology_refresh import TopologyRefresh
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -72,6 +73,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._device_status = DeviceStatusResolver()
         self._icmp_discovery = IcmpDiscovery()
         self._port_status_monitor = PortStatusMonitor()
+        self._topology_refresh = TopologyRefresh()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
         self.discovery_summaries = {}
         self._discovery_summary_lock = asyncio.Lock()
@@ -573,6 +575,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if not host:
                     continue
                 try:
+                    self._topology_refresh.note_attempt(mac, monotonic())
                     evidence = await asyncio.wait_for(adapter.async_discover(host), timeout=15)
                     if evidence is None:
                         continue
@@ -611,8 +614,68 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         mac, status="responded", requested=1, checked=1,
                         protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
                     )
+                    self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
                 except Exception:
                     _LOGGER.warning("Automatic SNMP topology refresh failed for %s", mac)
+
+    async def _async_refresh_event_switches(self, hosts, configured) -> None:
+        """Refresh only affected switch FDB/IF-MIB; preserve independent identity data."""
+        if self._snmp_scan_lock.locked():
+            return
+        async with self._snmp_scan_lock:
+            adapter = SnmpDiscoveryAdapter(configured)
+            for mac in self._topology_refresh.due_switches(monotonic()):
+                host = hosts.get(mac)
+                settings = configured.get(mac)
+                if not host or not isinstance(settings, dict) or not settings.get("enabled", True):
+                    continue
+                # A unique current address is required before contacting a switch.
+                ip = host.get("ip_address")
+                if not ip or sum(other.get("ip_address") == ip for other in hosts.values()) != 1:
+                    continue
+                self._topology_refresh.note_attempt(mac, monotonic())
+                try:
+                    evidence = await asyncio.wait_for(adapter.async_discover_topology(host), timeout=12)
+                    if evidence is None:
+                        continue
+                    details = adapter.results.get(mac, {})
+                    response = adapter.responses.get(mac)
+                    if response is not None:
+                        self._device_status.record_snmp(mac, response)
+                    if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
+                        continue
+                    rows = json.loads(details.get("fdb_entries", "null"))
+                    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                        continue
+                    # Preserve the established empty-walk safeguard.
+                    if not rows and self.fdb_observations.get(mac):
+                        continue
+                    stamp = datetime.now(timezone.utc).isoformat()
+                    observations = build_fdb_observations(mac, rows, hosts, observed_at=stamp)
+                    self._port_status_monitor.record_snapshot(mac, details, hosts, timestamp=stamp)
+                    self.fdb_observations[mac] = observations
+                    record = self.discovery_results.setdefault(mac, {"protocols": ["snmp"]})
+                    record.update({key: value for key, value in details.items() if key.startswith("fdb_")})
+                    record["fdb_observed_at"] = stamp
+                    if details.get("port_telemetry_status") == "ok":
+                        record.update({key: value for key, value in details.items()
+                                       if key.startswith("port_telemetry")})
+                        record["port_telemetry_observed_at"] = stamp
+                    self._topology_refresh.resolve_switch(mac, observations)
+                    async with self._topology_save_lock:
+                        self.port_history = merge_port_history(self.port_history, observations, observed_at=stamp)
+                        await self.port_history_store.async_save(self.port_history)
+                        await self.fdb_topology_store.async_save(self.fdb_observations)
+                        if details.get("port_telemetry_status") == "ok":
+                            saved = self.switch_port_telemetry_store.sanitize({
+                                mac: {**record, "last_run": stamp}
+                            })
+                            if saved:
+                                existing = await self.switch_port_telemetry_store.async_load()
+                                existing.update(saved)
+                                await self.switch_port_telemetry_store.async_save(existing)
+                except Exception:
+                    _LOGGER.debug("Event-driven switch topology refresh failed for %s", mac, exc_info=True)
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
@@ -701,30 +764,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._repeater_diag_observed_at = datetime.now(timezone.utc).isoformat()
         else:
             self._repeater_client_values = {}
+        previous_fdb = {switch: list(rows) for switch, rows in self.fdb_observations.items()}
         await self._async_refresh_snmp_topology(indexed)
-        # Regular mesh refresh plus bounded retries for returning hosts.
-        now_mesh = monotonic()
-        self._mesh_refresh_pending = pending_mesh_refresh(
-            self.data, indexed, self._mesh_refresh_pending, now_mesh
-        )
-        if mesh_refresh_due(self._mesh_last_attempt, now_mesh, self._mesh_refresh_pending):
-            self._mesh_last_attempt = now_mesh
-            try:
-                payload = await self.hass.async_add_executor_job(
-                    fetch_mesh, self.client.host, self.client.username,
-                    self.client.password, self.client.timeout,
-                )
-                parsed_mesh = parse_mesh(payload, indexed)
-                self._mesh_wlan_details = extract_mesh_wlan_details(
-                    payload, parsed_mesh.get("aliases", {})
-                )
-                self.mesh_topology = parsed_mesh
-                self._mesh_refresh_pending = resolve_mesh_refresh(
-                    self._mesh_refresh_pending, parsed_mesh
-                )
-                self._mesh_wlan_observed_at = datetime.now(timezone.utc).isoformat()
-            except Exception as err:
-                _LOGGER.warning("AVM Mesh refresh failed; retaining previous data: %s", err)
         mesh_nodes = {node["mac"]: node for node in self.mesh_topology.get("nodes", [])}
         for mac, host in indexed.items():
             canonical = self.mesh_topology.get("aliases", {}).get(mac, mac)
@@ -808,6 +849,86 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             host.update(lookup_mac_vendor(host.get('mac')))
         if registry_projection_changed:
             await self._async_save_identifications()
+        _LOGGER.info("FRITZ!Box host scan completed: %d device(s) found", len(indexed))
+        for host in indexed.values():
+            _LOGGER.debug(
+                "FRITZ!Box device: MAC=%s name=%r IP=%s active=%s interface=%s",
+                host["mac"],
+                host["name"],
+                host["ip_address"],
+                host["active"],
+                host["interface_type"],
+            )
+        configured = self.entry.options.get("snmp_devices", {})
+        try:
+            self._port_status_monitor.reconcile(
+                indexed, self.discovery_results, self.fdb_observations)
+            await self._port_status_monitor.async_update(
+                indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
+        except Exception:
+            _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
+        self._apply_device_status(indexed)
+        selected = self._icmp_selected() | self._port_selected()
+        if selected:
+            try:
+                responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
+                for mac, response in responses.items():
+                    self._device_status.record_icmp(mac, response)
+            except Exception:
+                _LOGGER.debug("Optional ICMP discovery unavailable", exc_info=True)
+        self._apply_device_status(indexed)
+        # Detect resolved presence changes, not just AVM's delayed Active flag.
+        # One cycle owns all event refreshes and publishes only the final snapshot.
+        configured = configured if isinstance(configured, dict) else {}
+        previous_paths = {switch: [*rows, *self.fdb_observations.get(switch, [])]
+                          for switch, rows in previous_fdb.items()}
+        for switch, rows in self.fdb_observations.items():
+            previous_paths.setdefault(switch, rows)
+        self._topology_refresh.record(self.data, indexed, previous_paths, configured, monotonic())
+        # Regular mesh refresh plus bounded retries for returning hosts.
+        now_mesh = monotonic()
+        self._mesh_refresh_pending = pending_mesh_refresh(
+            self.data, indexed, self._mesh_refresh_pending, now_mesh
+        )
+        if mesh_refresh_due(self._mesh_last_attempt, now_mesh,
+                            self._mesh_refresh_pending or self._topology_refresh.mesh):
+            self._mesh_last_attempt = now_mesh
+            try:
+                payload = await self.hass.async_add_executor_job(
+                    fetch_mesh, self.client.host, self.client.username,
+                    self.client.password, self.client.timeout,
+                )
+                parsed_mesh = parse_mesh(payload, indexed)
+                self._mesh_wlan_details = extract_mesh_wlan_details(
+                    payload, parsed_mesh.get("aliases", {})
+                )
+                self.mesh_topology = parsed_mesh
+                self._mesh_refresh_pending = resolve_mesh_refresh(
+                    self._mesh_refresh_pending, parsed_mesh
+                )
+                self._mesh_wlan_observed_at = datetime.now(timezone.utc).isoformat()
+                self._topology_refresh.resolve_mesh(parsed_mesh)
+            except Exception as err:
+                _LOGGER.warning("AVM Mesh refresh failed; retaining previous data: %s", err)
+        # Refresh host mesh metadata from the final snapshot before deriving details.
+        mesh_nodes = {node["mac"]: node for node in self.mesh_topology.get("nodes", [])}
+        for mac, host in indexed.items():
+            canonical = self.mesh_topology.get("aliases", {}).get(mac, mac)
+            node = mesh_nodes.get(canonical)
+            for key in ("mesh_role", "mesh_node_uid", "mesh_identity_mac"):
+                host.pop(key, None)
+            if node:
+                host["mesh_role"] = node.get("mesh_role")
+                host["mesh_node_uid"] = node.get("uid")
+                host["mesh_identity_mac"] = canonical
+                if str(node.get("mesh_role") or "").lower() == "slave":
+                    host["device_manufacturer"] = "AVM"
+            host.update(classify_device(host))
+            identification = self.device_identifications.get(mac)
+            if identification and host.get("device_type_source") == "snmp_sys_object_id":
+                host["device_type_confidence"] = identification["device_type_confidence"]
+        await self._async_refresh_event_switches(indexed, configured)
+        self._apply_device_status(indexed)
         # Publish only successfully assembled detail snapshots after enrichment.
         # These are internal observations; entity creation is intentionally separate.
         self.device_details = {
@@ -840,32 +961,4 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         add_lan_port_details(
             self.device_details, self.discovery_results, self.fdb_observations
         )
-        _LOGGER.info("FRITZ!Box host scan completed: %d device(s) found", len(indexed))
-        for host in indexed.values():
-            _LOGGER.debug(
-                "FRITZ!Box device: MAC=%s name=%r IP=%s active=%s interface=%s",
-                host["mac"],
-                host["name"],
-                host["ip_address"],
-                host["active"],
-                host["interface_type"],
-            )
-        configured = self.entry.options.get("snmp_devices", {})
-        try:
-            self._port_status_monitor.reconcile(
-                indexed, self.discovery_results, self.fdb_observations)
-            await self._port_status_monitor.async_update(
-                indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
-        except Exception:
-            _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
-        self._apply_device_status(indexed)
-        selected = self._icmp_selected() | self._port_selected()
-        if selected:
-            try:
-                responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
-                for mac, response in responses.items():
-                    self._device_status.record_icmp(mac, response)
-            except Exception:
-                _LOGGER.debug("Optional ICMP discovery unavailable", exc_info=True)
-        self._apply_device_status(indexed)
         return indexed
