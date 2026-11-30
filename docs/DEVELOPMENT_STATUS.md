@@ -1,3 +1,26 @@
+# Aktueller Entwicklungsstand – 30.11.2026 (nach PR #56)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #56](https://github.com/arator68/fritzbox-network-insight/pull/56), Merge-Commit `467e6fcb8285a1a93425b72c60f2a05d6509c8d3`. Main unverändert.
+
+## Abgeschlossen: schnellere Offline-Erkennung über Switch-Ports
+
+- Live-Abfrage von ifName/ifOperStatus per SNMPv3 im regulären Hostscan; maximal acht Ports je Switch, zwei Switches je Durchlauf. Keine zusätzlichen vollständigen FDB-Walks für diese Abfrage.
+- MAC-basierte Geräteauswahl für direkt kabelgebundene Endgeräte ohne alternativen Netzwerkzugang. Keine manuelle Portzuordnung. FDB ist kein Nachweis einer direkten Verkabelung; explizite Auswahl, eindeutige aktuelle Zuordnung und beobachteter up-down-Wechsel sind Voraussetzung.
+- Ältere SNMP-/ICMP-Antworten werden bei Portverlust entwertet; neuere Antworten können den Status wieder auf online setzen. Port up allein ist kein Online-Nachweis. Begrenzte Wiederverbindungsprüfung, Rückfall auf bisherige Statusquellen bei fehlender oder abgelaufener Evidenz.
+- Initialisierung nach Host-Enrichment korrigiert: gespeicherte Portdaten nur für diagnostische Live-Abfragen, keine Offline-Entscheidung ohne frische FDB-Zuordnung. Nicht auflösbare FDB-Zeilen blockieren nur betroffene Zuordnungen. Diagnoseattribute presence_monitoring und transition_armed.
+- Praxistest 29.11.: automatische Initialisierung 19:19:56 MEZ bestätigt. Offline-Wechsel 19:27:28 im Aktivitätsverlauf; Statusattribute 19:28:38 bestätigen status_source=switch_port, active=false bei weiterhin TR-064 active=true. Alte SNMP-Antwort entwertet.
+- Praxistest 30.11.: Scanner nach langer Offline-Phase automatisch online über ICMP um 06:57:16 (MAC-Prüfung erfolgreich), TR-064 online 06:58:24, SNMP-Antwort 07:00:03, frische FDB-Zuordnung 07:00:06, Live-Port up 07:00:10. Überwachung wieder aktiv und bereit. Dieser Test bestätigt Wiedererkennung nach langer Offline-Phase, nicht den gesonderten kurzfristigen Recovery-Pfad.
+- Beide Validate-Läufe für Head `c3b31820cce483f1a54af0e09682b290c070d1e8` erfolgreich. Post-Merge-CI noch zu prüfen.
+
+## Nächster Entwicklungsschritt: Aktualität der Verbindungsinformationen
+
+- Statuswechsel aus zentraler Statusermittlung als begrenzten Anlass für AVM-Mesh-Aktualisierung und gezielte FDB-Aktualisierung betroffener Switches untersuchen. Keine Topologieberechnung in der Karte, keine hardcodierten Links, AVM als Grundlage beibehalten.
+- Live-Portzustand gegenüber älteren IF-MIB-Messungen bevorzugen; bei down keine aktuelle Verbindungsgeschwindigkeit anzeigen. Historische Daten klar von Live-Daten trennen.
+- Wiederkehr des Scanners: FDB-Zuordnung erst ca. 170 s nach ICMP-Online; Ausschalten: alte FDB-/Mesh- und Geschwindigkeitsinformationen bleiben vorübergehend sichtbar. Diese Verzögerungen sind Gegenstand der nächsten Phase.
+- Kurzfristige Wiederverbindung während noch aktiver Portverlust-Evidenz zusätzlich praktisch prüfen.
+
+---
+
 # Aktueller Entwicklungsstand – 29.11.2026 (nach PR #55)
 
 **Branch:** `develop` · **Letzter Merge:** [PR #55](https://github.com/arator68/fritzbox-network-insight/pull/55), Merge-Commit `4a471094a8dea0b86bfbcf675fccb25d70010ad5`. Main unverändert.
