@@ -520,7 +520,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.device_details, self.discovery_results, self.fdb_observations, self.data
             )
         if publish:
-            self._apply_device_status(self.data or {})
+            current_hosts = self.data or {}
+            previous_hosts = {key: dict(host) for key, host in current_hosts.items()}
+            self._apply_device_status(current_hosts)
+            configured = self.entry.options.get("snmp_devices", {})
+            self._topology_refresh.record(previous_hosts, current_hosts, self.fdb_observations,
+                                          configured if isinstance(configured, dict) else {}, monotonic())
             self.async_update_listeners()
         if fdb_changed:
             async with self._topology_save_lock:
