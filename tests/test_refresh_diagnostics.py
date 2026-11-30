@@ -44,3 +44,21 @@ class RefreshDiagnosticsTests(unittest.TestCase):
         self.assertEqual(tracker.snapshot("icmp"), {})
         snapshot["targets"]["scanner"]["result"] = "changed"
         self.assertEqual(tracker.snapshot("snmp")["targets"]["scanner"]["result"], "success")
+
+    def test_failure_phase_is_visible_and_cleared_on_next_attempt(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("fdb", "switch")
+        tracker.finish("fdb", "switch", result="failed",
+                       phase="snmp_request", error_type="TimeoutError",
+                       worker_phase="discovery_walks")
+        snapshot = tracker.snapshot("fdb")
+        self.assertEqual(snapshot["phase"], "snmp_request")
+        self.assertEqual(snapshot["error_type"], "TimeoutError")
+        self.assertEqual(snapshot["worker_phase"], "discovery_walks")
+        self.assertGreaterEqual(snapshot["duration_seconds"], 0)
+        tracker.attempt("fdb", "switch")
+        snapshot = tracker.snapshot("fdb")
+        self.assertNotIn("error_type", snapshot)
+        self.assertNotIn("last_completed", snapshot)
+        tracker.finish("fdb", "switch")
+        self.assertEqual(tracker.snapshot("fdb")["result"], "success")
