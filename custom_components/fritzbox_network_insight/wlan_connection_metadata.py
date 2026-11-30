@@ -115,23 +115,51 @@ def connection_metadata(
             if "band" in result:
                 break
 
-    # Require exactly one connected WLAN Mesh peer for this MAC. This is
-    # reported association metadata, not a change to the topology graph.
+    # Infrastructure devices have upstream and downstream WLAN links.
+    # Only AVM's explicit local UPLINK interface identifies their upstream.
+    # Multiple radio bands to the same canonical MAC are one network partner.
+    aliases = mesh_topology.get("aliases") or {}
+
+    def canonical_mac(value):
+        normalized = normalize_mac(value)
+        return normalize_mac(aliases.get(normalized, normalized)) if normalized else None
+
+    own = canonical_mac(mac)
     peers: set[str] = set()
-    for observation in details.values("mesh_reported_link"):
-        link = observation.value
-        if not isinstance(link, dict):
-            continue
-        if str(link.get("link_type") or "").upper() != "WLAN":
-            continue
-        if str(link.get("link_state") or "").upper() != "CONNECTED":
-            continue
-        peer = normalize_mac(link.get("peer_mac"))
-        if peer and peer != mac:
-            peers.add(peer)
+    infrastructure = role in {"Repeater", "Access Point", "Router", "Switch"}
+    if infrastructure:
+        for link in mesh_topology.get("links") or []:
+            if not isinstance(link, Mapping):
+                continue
+            if str(link.get("link_type") or "").upper() != "WLAN":
+                continue
+            if str(link.get("link_state") or "").upper() != "CONNECTED":
+                continue
+            source = canonical_mac(link.get("source_mac"))
+            target = canonical_mac(link.get("target_mac"))
+            if own and source == own:
+                peer, local = target, link.get("source_interface")
+            elif own and target == own:
+                peer, local = source, link.get("target_interface")
+            else:
+                continue
+            if peer and peer != own and str(local or "").upper().startswith("UPLINK:"):
+                peers.add(peer)
+    else:
+        # Ordinary clients retain their existing unique-peer selection.
+        for observation in details.values("mesh_reported_link"):
+            link = observation.value
+            if not isinstance(link, dict):
+                continue
+            if str(link.get("link_type") or "").upper() != "WLAN":
+                continue
+            if str(link.get("link_state") or "").upper() != "CONNECTED":
+                continue
+            peer = normalize_mac(link.get("peer_mac"))
+            if peer and peer != mac:
+                peers.add(peer)
     if len(peers) == 1:
         peer = next(iter(peers))
-        aliases = mesh_topology.get("aliases") or {}
         canonical = aliases.get(peer, peer)
         nodes = mesh_topology.get("nodes") or []
         node = next((n for n in nodes if isinstance(n, dict) and n.get("mac") == canonical), None)
