@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 from datetime import datetime
+from ipaddress import ip_address
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.entity import EntityCategory
@@ -45,6 +46,13 @@ async def async_setup_entry(
     router = router_mac(coordinator, entry)
     prune_router_host_discovery(hass, coordinator, entry)
     known_macs: set[str] = set()
+    registered_ip_macs: set[str] = set()
+
+    def _ip_entities(mac: str) -> list[SensorEntity]:
+        if mac not in registered_ip_macs and _host_ip((coordinator.data or {}).get(mac)):
+            registered_ip_macs.add(mac)
+            return [FritzBoxHostIpSensor(coordinator, mac)]
+        return []
     registered_connection_sensors: set[tuple[str, str]] = set()
     registered_router_metrics: set[str] = set()
     registered_refresh_sources: set[str] = set()
@@ -219,6 +227,7 @@ async def async_setup_entry(
     entities.extend(_refresh_entities())
     for mac in sorted((coordinator.data or {}).keys()):
         entities.append(FritzBoxHostStatusSensor(coordinator, entry, mac))
+        entities.extend(_ip_entities(mac))
         entities.extend(_connection_entities(mac))
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
@@ -236,6 +245,7 @@ async def async_setup_entry(
         _prune_wlan_lan_sensors()
         new_entities: list[SensorEntity] = _router_metric_entities() + _refresh_entities()
         for mac in sorted((coordinator.data or {}).keys()):
+            new_entities.extend(_ip_entities(mac))
             if mac not in known_macs:
                 compact_mac = mac.replace(":", "").lower()
                 host = (coordinator.data or {}).get(mac, {})
@@ -276,6 +286,40 @@ async def async_setup_entry(
             async_add_entities(new_entities)
 
     entry.async_on_unload(coordinator.async_add_listener(_add_new_hosts))
+
+
+def _host_ip(host):
+    """Return the reported host address, including retained offline addresses."""
+    value = (host or {}).get("ip_address")
+    if not isinstance(value, str):
+        return None
+    try:
+        address = ip_address(value.strip())
+    except ValueError:
+        return None
+    return None if address.is_unspecified else str(address)
+
+
+class FritzBoxHostIpSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):
+    """Display the reported IP; MAC remains the stable entity identity."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "host_ip_address"
+    _attr_icon = "mdi:ip-network"
+
+    def __init__(self, coordinator, mac):
+        super().__init__(coordinator)
+        self._mac = mac
+        compact = mac.replace(":", "").lower()
+        self._attr_unique_id = f"host_{compact}_ip_address"
+        self.entity_id = f"sensor.fritzbox_network_insight_{compact}_ip_address"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, mac)}, connections={("mac", mac)},
+        )
+
+    @property
+    def native_value(self):
+        return _host_ip((self.coordinator.data or {}).get(self._mac))
 
 
 def _is_wlan(host: dict[str, Any] | None) -> bool:
@@ -482,20 +526,21 @@ class FritzBoxHostStatusSensor(
             or str(host.get("name") or self._mac),
         )
         identification = self.coordinator.device_identifications.get(self._mac) or {}
+        registry_sources = host.get("registry_identity_sources", {})
         manufacturer = identification.get("device_manufacturer") or host.get("device_manufacturer")
         if not manufacturer and host.get("mac_vendor_status") == "matched":
             manufacturer = host.get("mac_vendor")
         model = identification.get("device_model") or host.get("device_model")
-        if manufacturer:
+        if manufacturer and "device_manufacturer" not in registry_sources:
             info["manufacturer"] = manufacturer
-        if model:
+        if model and "device_model" not in registry_sources:
             info["model"] = model
         for key, field in (("hw_version", "device_hardware_version"), ("sw_version", "device_firmware_version")):
-            if host.get(field):
+            if host.get(field) and field not in registry_sources:
                 info[key] = host[field]
-        if host.get("device_software_version"):
+        if host.get("device_software_version") and "device_software_version" not in registry_sources:
             info["sw_version"] = host["device_software_version"]
-        if host.get("device_serial_number"):
+        if host.get("device_serial_number") and "device_serial_number" not in registry_sources:
             info["serial_number"] = host["device_serial_number"]
         info.update(router_identity(self.coordinator, self.coordinator.entry, self._mac))
         return info
@@ -544,10 +589,10 @@ class FritzBoxHostStatusSensor(
         for key in ("status_source", "status_confidence", "online_observations", "switch_port_observations"):
             if host.get(key):
                 attributes[key] = host[key]
-        for key in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
+        for key in ("device_model_id", "device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "snmp_system_firmware_version"):
             if host.get(key):
                 attributes[key] = host[key]
-        for key in ("device_firmware_source", "registry_software_version", "registry_software_integrations"):
+        for key in ("device_firmware_source", "registry_software_version", "registry_software_integrations", "registry_identity_sources"):
             if host.get(key):
                 attributes[key] = host[key]
         if host.get("ha_registry"):

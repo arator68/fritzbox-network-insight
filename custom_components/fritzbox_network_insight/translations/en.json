@@ -38,6 +38,9 @@
       "combined_topology": {
         "name": "Network topology"
       },
+      "host_ip_address": {
+        "name": "IP address"
+      },
       "host_status": {
         "name": "Status",
         "state": {

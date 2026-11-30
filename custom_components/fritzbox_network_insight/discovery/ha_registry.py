@@ -99,3 +99,100 @@ def resolve_registry_software(observation, identification):
     version, domains = next(iter(versions.items()))
     return {"registry_software_version": version,
             "registry_software_integrations": sorted(domains)}
+
+
+# Explicit source policy, not a list of device models or MAC addresses.
+# Add another domain only after verifying its registry metadata provenance.
+DEVICE_IDENTITY_DOMAINS = frozenset({"shelly"})
+IDENTITY_FIELDS = {
+    "manufacturer": "device_manufacturer",
+    "model": "device_model",
+    "model_id": "device_model_id",
+    "hw_version": "device_hardware_version",
+    "sw_version": "device_software_version",
+    "serial_number": "device_serial_number",
+}
+
+
+def _usable_value(value):
+    return (isinstance(value, str) and 0 < len(value.strip()) <= 256
+            and value.strip().casefold() not in {"unknown", "none", "n/a", "not available", "unbekannt"})
+
+
+def resolve_registry_identity(observation, authoritative):
+    """Supplement identity from independent, explicitly trusted device integrations.
+
+    A MAC match selects candidates, never hostnames or IP addresses. Generic
+    trackers, own/shared records, and conflicting trusted records cannot supply
+    identity. Existing protocol metadata takes precedence.
+    """
+    if not isinstance(observation, dict):
+        return {}, {}
+    if observation.get("status") == "external_registry":
+        candidates = [observation]
+    elif observation.get("status") == "ambiguous":
+        candidates = observation.get("candidates", [])
+    else:
+        return {}, {}
+    trusted = []
+    for candidate in candidates:
+        domains = candidate.get("integrations", [])
+        if candidate.get("own_registry") or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS:
+            continue
+        metadata = candidate.get("metadata", {})
+        if not all(_usable_value(metadata.get(key)) for key in ("manufacturer", "model")):
+            continue
+        trusted.append((domains[0], metadata))
+    if not trusted:
+        return {}, {}
+    # A conflicting core identity invalidates the entire candidate set.
+    for key, normalize in (("manufacturer", _normalized_identity), ("model", _normalized_model),
+                           ("model_id", _normalized_identity), ("serial_number", _normalized_identity)):
+        values = {normalize(meta[key]) for _, meta in trusted if _usable_value(meta.get(key))}
+        existing = authoritative.get(IDENTITY_FIELDS[key])
+        if _usable_value(existing):
+            values.add(normalize(existing))
+        if len(values) > 1:
+            return {}, {}
+    values, sources = {}, {}
+    for key, field in IDENTITY_FIELDS.items():
+        if authoritative.get(field) or (key == "sw_version" and authoritative.get("device_firmware_version")):
+            continue
+        observations = {}
+        for domain, metadata in trusted:
+            if _usable_value(metadata.get(key)):
+                observations.setdefault(metadata[key].strip(), set()).add(domain)
+        if len(observations) == 1:
+            value, domains = next(iter(observations.items()))
+            values[field] = value
+            sources[field] = {"source": "ha_registry", "integrations": sorted(domains)}
+    return values, sources
+
+
+def registry_projection_changes(device, markers, values, authoritative, mac_vendor=None):
+    """Project only our own fields; retract only values we previously wrote.
+
+    Markers are stored separately from protocol identity and survive restart.
+    The caller must verify exclusive ownership of the target registry record.
+    """
+    changes = {}
+    next_markers = dict(markers)
+    for registry_key, field in IDENTITY_FIELDS.items():
+        marker = "registry_identity_projected_" + registry_key
+        previous = markers.get(marker)
+        current = getattr(device, registry_key, None)
+        desired = values.get(field)
+        baseline = authoritative.get(field)
+        if registry_key == "sw_version":
+            baseline = baseline or authoritative.get("device_firmware_version")
+        if registry_key == "manufacturer":
+            baseline = baseline or mac_vendor
+        if desired:
+            if current != desired:
+                changes[registry_key] = desired
+            next_markers[marker] = desired
+        elif previous is not None:
+            if current == previous and current != baseline:
+                changes[registry_key] = baseline
+            next_markers.pop(marker, None)
+    return changes, next_markers
