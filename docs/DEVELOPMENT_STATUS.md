@@ -7,6 +7,10 @@
 - Automatischer Release praktisch auf GitHub bestätigt. Manueller Feature-Dispatch, Marketplace-Übernahme bestehender Installation, Aktualisierungsverhalten und HA-Praxistest weiterhin offen. Jeder weitere validierte develop-Push, auch ein Dokumentationscommit, kann einen neueren Pre-Release erzeugen.
 - Anleitung: [MARKETPLACE_RELEASES.md](MARKETPLACE_RELEASES.md).
 
+## README und Projektstatus
+
+- README auf main und develop auf aktuellen Funktionsumfang, Marketplace-Pre-Releases und manuelle ZIP-Installation ausgerichtet. Dynamische Badges für Pre-Release-Version, Validate auf develop und MIT-Lizenz; Home Assistant und Marketplace als Custom-Integration/Custom-Repository gekennzeichnet. Keine Behauptung einer offiziellen Kataloglistung. Testanzahl nicht statisch als Badge hinterlegt; aktuelle Zahl steht im CI-Protokoll. Screenshots der privaten Installation erst nach Anonymisierung ergänzen. Keine Änderung an Runtime, Tests oder Release-Workflow.
+
 ## Weitere offene Arbeiten
 
 - Marketplace-Installation und manuelles Feature-Release praktisch verifizieren.
