@@ -21,11 +21,17 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 const a={id:'a',kind:'router',name:'A',online:true},b={id:'b',kind:'switch',name:'B',online:true},
       c={id:'c',kind:'access_point',name:'C',online:true},d={id:'d',kind:'device',name:'A',online:null,peer:{mac:'b'}};
-card._hass={get states(){throw Error('sensor states must not be accessed');}};
+card._hass={language:'de',get states(){throw Error('sensor states must not be accessed');}};
 card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a','b','c'],
  groups:[{component_id:'a',device_ids:['d'],device_count:1,component_neighbor_count:2},
  {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
@@ -116,8 +122,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 card._data={network_center:{schema_version:1,nodes:[],component_ids:[],groups:[],
  offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:0,components:0,online:0,offline:0},
@@ -170,8 +182,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const rows=[['router'],['flur','kueche','switch'],['7560','small-switch']];
 const original=JSON.stringify(rows);
@@ -234,8 +252,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const rows=[['switch'],['printer','desktop','server','notebook'],['nas','hue']];
 const saved=JSON.stringify(rows);
@@ -307,8 +331,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const ids=Array.from({length:23},(_,i)=>'n'+i);
 const rows=[['switch'],...Array.from({length:6},(_,i)=>ids.slice(i*4,i*4+4))];
@@ -367,8 +397,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const n={id:'d',name:'<Test>',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
  connection_metrics:{rx_rate:{value:0,unit:'Mbit/s',source:'test-radio'},signal_strength:{value:-43,unit:'dBm',source:'test-radio'}},dns_name:'<Test>',device_model:null};
@@ -405,6 +441,17 @@ assert(lan.includes('fnc-info-status offline'));
 assert(lan.includes('DNS-Name</dt>'));
 assert(lan.includes('Gigabit Ethernet 1/0/13'));
 assert(lan.includes('1000 Mbit/s'));
+card._hass={language:'en-US'};
+const english=card._mapHtml(card._view());
+assert(english.includes('Device information'));
+assert(english.includes('Switch port (reachability)'));
+assert(english.includes('Reported switch port speed (reachability)'));
+assert(english.includes('1000 Mbit/s'));
+assert(!english.includes('Geräteinformationen'));
+assert(!english.includes('Erreichbarkeit'));
+card._hass={language:'fr'};
+assert(card._mapHtml(card._view()).includes('Diagnostic information'));
+card._hass={language:'de'};
 assert(lan.includes('Erreichbarkeit'));
 assert(!lan.split('<details')[0].includes('fdb_reachable_via_port'));
 assert(lan.split('<details')[1].includes('ifHighSpeed'));
@@ -435,8 +482,14 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
    disconnect(){this.disconnected=true;}
  }};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 card._active=true;
 const writes={},widths=[146,202,183];
@@ -480,8 +533,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const d={id:'d',name:'Device',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
  connection_metrics:{rx_rate:{value:0,unit:'Mbit/s'},signal_strength:{value:-60,unit:'dBm'}}};
@@ -520,6 +579,18 @@ assert(card._expanded.has('switch'));
 d.connection_metrics.signal_strength.value=-62;
 card._syncMapDialog(card._view());
 assert(content.innerHTML.includes('-62 dBm'));
+card._active=true;
+const originalRender=card.render;
+card.render=()=>card._syncMapDialog(card._view());
+card.hass={language:'en-GB'};
+assert(dialog.open);
+assert.equal(header.textContent,'Device information');
+assert(content.innerHTML.includes('Signal strength'));
+assert(!content.innerHTML.includes('Signalstärke'));
+card.hass={language:'de-DE'};
+assert.equal(header.textContent,'Geräteinformationen');
+card._active=false;
+card.render=originalRender;
 listeners['button:click']();
 listeners.close();
 assert(!dialog.open);
@@ -539,3 +610,13 @@ card._closeMap();
 assert.equal(mapFocus,1);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_network_center_translation_keys_are_complete(self):
+        import json
+        translations = []
+        for lang in ("de", "en"):
+            raw = (WWW / "translations" / f"{lang}.js").read_text()
+            translations.append(json.loads(raw[raw.index("{"):raw.rindex("}")+1]))
+        self.assertEqual(set(translations[0]), set(translations[1]))
+        self.assertTrue(all(v for d in translations for k, v in d.items() if k.startswith("nc.")))
+        self.assertGreater(len([k for k in translations[0] if k.startswith("nc.")]), 60)

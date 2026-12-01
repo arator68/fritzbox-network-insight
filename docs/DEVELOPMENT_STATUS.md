@@ -1,3 +1,10 @@
+# Arbeitsstand – 01.12.2026 (Kartenübersetzungen)
+
+- Neuer Branch `fix/network-center-localization` von develop: Network Center, Netzwerk-Map, Gerätedialoge und Karten-Editor nutzen DE/EN-Sprachdateien; HA-Oberflächensprache entscheidet, Englisch als Rückfall. Sprachwechsel bei gesetztem hass-Objekt aktualisiert auch offene Dialoge. Keine Änderung der Topologie oder Messwertlogik. Frontend-Module werden über den bestehenden Integrationspfad ausgeliefert; vollständige Aktualisierung und Neustart von HA für die neue statische Registrierung erforderlich.
+- CI und HA-Praxistest für beide Sprachen noch offen. DNS-/IP-Wiederverwendung bleibt die nächste fachliche Aufgabe nach Abschluss der Lokalisierung.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #59)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #59](https://github.com/arator68/fritzbox-network-insight/pull/59), Merge-Commit `2794b01315a8040f59dd36b789b3dc73edf7e06a`. Technischer PR-Head `fd1bbe1c97b81722341f1db7327c321f94ede01c`. PR geschlossen und gemergt; develop enthält den zuletzt getesteten Dateistand unverändert. Main unverändert.
