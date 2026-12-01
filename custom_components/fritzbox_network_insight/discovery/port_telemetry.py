@@ -147,7 +147,7 @@ def merge_port_telemetry(previous, record, attempt, observed_at) -> bool:
     """Retain last-observed IF-MIB values on failure, never refresh their age.
 
     The latest attempt status is separate from the retained snapshot status.
-    Only a complete, usable new snapshot may be persisted or used as fresh
+    Only a usable, non-truncated new snapshot may be persisted or used as fresh
     port evidence. Individual missing measurements in a usable new snapshot
     are not filled from history.
     """
