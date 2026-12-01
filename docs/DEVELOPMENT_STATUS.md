@@ -1,3 +1,18 @@
+# Aktueller Entwicklungsstand – CI-Wartung Node.js 24 (01.12.2026)
+
+- [PR #73](https://github.com/arator68/fritzbox-network-insight/pull/73) nach `develop` gemergt (Merge-Commit `6659d0d089d840e9c7df790f2cdd17a167d59ec5`).
+- In `.github/workflows/validate.yml` Checkout v4 → v5 und Setup Python v5 → v6 in beiden Jobs aktualisiert. Offizielle Action-Definitionen verwenden Node.js 24. Hassfest ist eine Composite Action und bleibt unverändert.
+- [Validate #1547](https://github.com/arator68/fritzbox-network-insight/actions/runs/46729465556) erfolgreich auf Feature-Head `a8d09bf5dd9d11414f56b617b3c2b13e9100f8d5`; Python-/JS-Validierung, Regressionstests und Hassfest bestanden. Pre-Release-Job im PR erwartungsgemäß übersprungen.
+- Ausschließlich CI-Wartung; Python 3.12, Berechtigungen, Trigger, Paketierung und Integrationscode unverändert. Kein gesonderter HA-Praxistest erforderlich. Main unverändert. Abschließende develop-Validierung einschließlich Release-Job noch zu prüfen.
+- Vorheriger Dokumentationscommit `d9fb599c` ebenfalls erfolgreich validiert ([Validate #1545](https://github.com/arator68/fritzbox-network-insight/actions/runs/46729095590)).
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+---
+
 # Aktueller Entwicklungsstand – Kontextbezogene Hilfelinks (01.12.2026)
 
 - [PR #72](https://github.com/arator68/fritzbox-network-insight/pull/72) erfolgreich nach `develop` gemergt (Merge-Commit `221e16fe97f85ec675327ed13b045059bae3e5fe`); geprüfter Feature-Head `6a67b309c76c76bc3e2d7b1d07ed5fa811261c6d`.
@@ -9,7 +24,7 @@
 
 - DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
 - Physischer Tablet-Praxistest.
-- GitHub Actions Node.js-20-Abkündigungswarnung bei Gelegenheit bereinigen.
+- GitHub Actions Node.js-20-Abkündigungswarnung: mit PR #73 bearbeitet (siehe aktueller Stand).
 
 ## Verlauf der Umsetzung
 
