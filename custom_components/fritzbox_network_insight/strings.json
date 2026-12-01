@@ -38,6 +38,9 @@
       "combined_topology": {
         "name": "Network topology"
       },
+      "host_ip_address": {
+        "name": "IP address"
+      },
       "host_status": {
         "name": "Status",
         "state": {
@@ -95,6 +98,78 @@
       },
       "wlan_connection_peer": {
         "name": "Connected to"
+      },
+      "connection_role": {
+        "name": "Device role"
+      },
+      "connection_type": {
+        "name": "Connection type"
+      },
+      "connection_peer": {
+        "name": "Connected to"
+      },
+      "connection_switch_port": {
+        "name": "Switch port"
+      },
+      "connection_port_speed": {
+        "name": "Switch port speed"
+      },
+      "connection_evidence": {
+        "name": "Connection evidence"
+      },
+      "router_download_rate": {
+        "name": "Download throughput"
+      },
+      "router_upload_rate": {
+        "name": "Upload throughput"
+      },
+      "router_bytes_received": {
+        "name": "Received data"
+      },
+      "router_bytes_sent": {
+        "name": "Sent data"
+      },
+      "router_max_download_rate": {
+        "name": "Maximum download rate"
+      },
+      "router_max_upload_rate": {
+        "name": "Maximum upload rate"
+      },
+      "router_external_ipv4": {
+        "name": "External IPv4"
+      },
+      "router_uptime": {
+        "name": "Connection uptime"
+      },
+      "router_fritz_os": {
+        "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Last device discovery"
+      },
+      "refresh_tr064": {
+        "name": "Last TR-064 scan"
+      },
+      "refresh_mesh": {
+        "name": "Last mesh refresh"
+      },
+      "refresh_snmp": {
+        "name": "Last SNMP response"
+      },
+      "refresh_fdb": {
+        "name": "Last FDB refresh"
+      },
+      "refresh_live_port": {
+        "name": "Last live port reading"
+      },
+      "refresh_icmp": {
+        "name": "Last ICMP response"
+      },
+      "refresh_wlan": {
+        "name": "Last WLAN refresh"
+      },
+      "refresh_tplink": {
+        "name": "Last TP-Link discovery"
       }
     }
   },
@@ -130,12 +205,9 @@
         }
       },
       "snmp": {
-        "title": "Configure SNMP device",
+        "title": "Manage SNMP devices",
         "data": {
-          "mac": "Device",
-          "snmp_username": "SNMP username",
-          "auth_password": "Authentication password",
-          "priv_password": "Privacy password"
+          "action": "Select action"
         }
       },
       "repeater_test": {
@@ -152,15 +224,131 @@
           "host": "Discovered repeater",
           "back": "Back"
         }
+      },
+      "snmp_edit": {
+        "title": "Add or edit SNMP device",
+        "data": {
+          "mac": "Device",
+          "snmp_username": "SNMP username",
+          "auth_protocol": "Authentication protocol",
+          "priv_protocol": "Privacy protocol",
+          "auth_password": "Authentication password",
+          "priv_password": "Privacy password",
+          "enabled": "Enabled"
+        },
+        "description": "Leave passwords blank when editing to retain them."
+      },
+      "snmp_test": {
+        "title": "Test SNMP connection",
+        "description": "Connection to {device} successful.",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "icmp": {
+        "title": "ICMP presence checks",
+        "description": "Choose which known devices to check for additional positive ping evidence. Devices with current FRITZ!Box or SNMP online evidence are normally skipped. A missing reply is not proof of being offline. Separately enabled LAN port presence checks retain their ICMP recovery checks.",
+        "data": {
+          "mode": "Check mode"
+        }
+      },
+      "port_status": {
+        "title": "LAN port presence checks",
+        "description": "Select only directly wired endpoints without an alternate network connection. Ports are discovered automatically, not assigned manually. An observed link loss may mark the device offline; additional ping checks verify reachability.",
+        "data": {
+          "devices": "Directly wired endpoints"
+        }
+      },
+      "icmp_devices": {
+        "title": "Select devices for ICMP",
+        "description": "The selection is saved by MAC address and retained when switching modes.",
+        "data": {
+          "devices": "Devices"
+        }
+      },
+      "repeater_target": {
+        "title": "Select repeater",
+        "description": "Select the repeater for the action you chose.",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "Select SNMP device",
+        "description": "Select the device for the action you chose.",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "Test SNMP connection",
+        "description": "Connection to {device} failed.",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Test repeater connection",
+        "description": "Connection to {host} failed.",
+        "data": {
+          "back": "Back"
+        }
       }
     },
     "error": {
       "required": "Fill all required fields.",
       "cannot_connect": "Connection failed. Check repeater address and credentials.",
-      "no_repeaters_found": "No additional repeaters detected. Check Mesh discovery or add a repeater manually."
+      "no_repeaters_found": "No additional repeaters detected. Check Mesh discovery or add a repeater manually.",
+      "snmp_invalid_address": "No valid local IPv4 address.",
+      "snmp_authentication": "Authentication failed.",
+      "snmp_encryption": "Encryption failed.",
+      "snmp_unknown_user": "Unknown SNMP user.",
+      "snmp_timeout": "No SNMP response.",
+      "snmp_protocol_error": "SNMP protocol or local library error."
     },
     "abort": {
       "no_devices": "No devices available."
+    }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Manage repeaters",
+        "snmp": "Manage SNMP devices",
+        "icmp": "ICMP presence checks",
+        "port_status": "LAN port presence checks",
+        "fritzbox": "FRITZ!Box connection"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Disabled",
+        "all": "Automatically check all known devices",
+        "selected": "Check selected devices only"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "discover": "Set up discovered repeaters",
+        "add": "Add repeater",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "back": "Back"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "add": "Add SNMP device",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "back": "Back"
+      }
     }
   }
 }

@@ -290,8 +290,8 @@ def build_internal_graph(snapshot: Mapping[str, Any]) -> dict[str, Any]:
             ),
         })
 
-    # Suggest only unambiguous, single-MAC, non-WLAN FDB observations for
-    # operator verification. A suggestion never creates a physical link.
+    # Keep single-MAC, non-WLAN FDB observations as read-only diagnostics.
+    # They do not prove a direct link and cannot be promoted manually.
     physical_link_candidates: list[dict[str, Any]] = []
     for group in fdb_port_groups:
         if len(group["devices"]) != 1:
@@ -312,7 +312,7 @@ def build_internal_graph(snapshot: Mapping[str, Any]) -> dict[str, Any]:
             "vlan_id": group["vlan_id"],
             "interface_names": list(group["interface_names"]),
             "evidence": "fdb_reachability",
-            "status": "requires_user_confirmation",
+            "status": "unverified",
             "physical_link_confirmed": False,
             "reason": "single_known_lan_mac_on_port",
         })
@@ -386,6 +386,8 @@ def build_internal_graph(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         "reachability": reachability,
         "fdb_port_groups": fdb_port_groups,
         "network_segments": network_segments,
+        # Legacy branch projections required manual uplinks. Keep their
+        # response keys empty for compatibility; no branch is inferred.
         "downstream_branches": [],
         "graph_branches": [],
         "graph_branch_count": 0,
@@ -407,7 +409,7 @@ def build_internal_graph(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         "network_segment_count": len(network_segments),
         "mesh_lan_observation_count": len(mesh_lan_observations),
         "conflict_count": len(conflicts),
-        "model_version": 12,
+        "model_version": 13,
     }
     graph["device_connections"] = resolve_device_connections(graph)
     graph["device_connection_count"] = len(graph["device_connections"])

@@ -61,7 +61,8 @@ def resolve_device_connections(graph: Mapping[str, Any]) -> list[dict[str, Any]]
         key = (group.get("switch_mac"), group.get("bridge_port"), group.get("vlan_id"))
         confirmed_by_port[key] = {
             member["mac"] for member in group.get("members", [])
-            if member.get("physical_link_confirmed") and member.get("mac")
+            if member.get("physical_link_confirmed") and member.get("evidence") == "lldp"
+            and member.get("mac")
         }
 
     # Current FDB reachability supersedes history, but is not a cable.
@@ -82,7 +83,10 @@ def resolve_device_connections(graph: Mapping[str, Any]) -> list[dict[str, Any]]
                 "interface_name": (group.get("interface_names") or [None])[0],
                 "evidence": "fdb_reachability",
                 "status": "observed_in_saved_fdb",
-                "port_relationship": member.get("relationship"),
+                "port_relationship": (
+                    "reachable_via_port" if member.get("relationship") == "confirmed_neighbor"
+                    and member.get("evidence") != "lldp" else member.get("relationship")
+                ),
                 "transit_neighbor_mac": transit,
                 "transit_evidence": "confirmed_port_neighbor" if transit else None,
             })
@@ -107,17 +111,9 @@ def resolve_device_connections(graph: Mapping[str, Any]) -> list[dict[str, Any]]
         target = link.get("target_mac")
         if not source or not target:
             continue
-        entry = record(target)
         if link.get("state") == "needs_review":
-            # A disputed LLDP observation is not an active physical link.
-            entry.update({
-                "connection_type": "disputed_lan",
-                "parent_mac": None,
-                "evidence": "lldp",
-                "physical_link_confirmed": False,
-                "status": "needs_review",
-            })
             continue
+        entry = record(target)
         entry.update({
             "connection_type": "confirmed_lan",
             "parent_mac": source,

@@ -11,6 +11,38 @@ from .device import normalize_mac
 from .device_details import DeviceDetails
 
 
+def _display_role(
+    mac: str, host: Mapping[str, Any], mesh_topology: Mapping[str, Any],
+) -> tuple[str, str]:
+    """Use explicit device classification or AVM Mesh role, never the hostname."""
+    kind = str(host.get("device_type") or "").strip().lower()
+    labels = {
+        "router": "Router", "switch": "Switch", "repeater": "Repeater",
+        "access_point": "Access Point", "access point": "Access Point",
+    }
+    if kind:
+        return labels.get(kind, "Endgerät"), "device_type"
+
+    # AVM Mesh identifies infrastructure nodes independently of the host
+    # interface type. Only a matching MAC and explicit Mesh role count.
+    aliases = mesh_topology.get("aliases") or {}
+    canonical = aliases.get(normalize_mac(mac), normalize_mac(mac))
+    for node in mesh_topology.get("nodes") or []:
+        if not isinstance(node, dict) or normalize_mac(node.get("mac")) != canonical:
+            continue
+        role = str(node.get("mesh_role") or "").strip().lower()
+        if role in {"repeater", "mesh_repeater", "mesh repeater"}:
+            return "Repeater", "avm_mesh_role"
+        break
+
+    # Successful TR-064 WLANConfiguration responses from the device itself
+    # establish an infrastructure WLAN access point, not an ordinary client.
+    raw = host.get("repeater_raw_data")
+    if isinstance(raw, dict) and raw.get("available") is True and raw.get("wlan_services"):
+        return "Repeater", "repeater_tr064"
+    return "Endgerät", "device_type"
+
+
 def connection_metadata(
     mac: str, host: Mapping[str, Any] | None, details: DeviceDetails | None,
     hosts: Mapping[str, Mapping[str, Any]], mesh_topology: Mapping[str, Any],
@@ -22,8 +54,9 @@ def connection_metadata(
     }:
         return {}
 
+    role, role_source = _display_role(mac, host, mesh_topology)
     result: dict[str, dict[str, Any]] = {
-        "role": {"value": "WLAN-Client", "source": "host_interface_type"}
+        "role": {"value": role, "source": role_source}
     }
 
     # Prefer an explicit band observation. Channel fallback is allowed only
@@ -82,23 +115,51 @@ def connection_metadata(
             if "band" in result:
                 break
 
-    # Require exactly one connected WLAN Mesh peer for this MAC. This is
-    # reported association metadata, not a change to the topology graph.
+    # Infrastructure devices have upstream and downstream WLAN links.
+    # Only AVM's explicit local UPLINK interface identifies their upstream.
+    # Multiple radio bands to the same canonical MAC are one network partner.
+    aliases = mesh_topology.get("aliases") or {}
+
+    def canonical_mac(value):
+        normalized = normalize_mac(value)
+        return normalize_mac(aliases.get(normalized, normalized)) if normalized else None
+
+    own = canonical_mac(mac)
     peers: set[str] = set()
-    for observation in details.values("mesh_reported_link"):
-        link = observation.value
-        if not isinstance(link, dict):
-            continue
-        if str(link.get("link_type") or "").upper() != "WLAN":
-            continue
-        if str(link.get("link_state") or "").upper() != "CONNECTED":
-            continue
-        peer = normalize_mac(link.get("peer_mac"))
-        if peer and peer != mac:
-            peers.add(peer)
+    infrastructure = role in {"Repeater", "Access Point", "Router", "Switch"}
+    if infrastructure:
+        for link in mesh_topology.get("links") or []:
+            if not isinstance(link, Mapping):
+                continue
+            if str(link.get("link_type") or "").upper() != "WLAN":
+                continue
+            if str(link.get("link_state") or "").upper() != "CONNECTED":
+                continue
+            source = canonical_mac(link.get("source_mac"))
+            target = canonical_mac(link.get("target_mac"))
+            if own and source == own:
+                peer, local = target, link.get("source_interface")
+            elif own and target == own:
+                peer, local = source, link.get("target_interface")
+            else:
+                continue
+            if peer and peer != own and str(local or "").upper().startswith("UPLINK:"):
+                peers.add(peer)
+    else:
+        # Ordinary clients retain their existing unique-peer selection.
+        for observation in details.values("mesh_reported_link"):
+            link = observation.value
+            if not isinstance(link, dict):
+                continue
+            if str(link.get("link_type") or "").upper() != "WLAN":
+                continue
+            if str(link.get("link_state") or "").upper() != "CONNECTED":
+                continue
+            peer = normalize_mac(link.get("peer_mac"))
+            if peer and peer != mac:
+                peers.add(peer)
     if len(peers) == 1:
         peer = next(iter(peers))
-        aliases = mesh_topology.get("aliases") or {}
         canonical = aliases.get(peer, peer)
         nodes = mesh_topology.get("nodes") or []
         node = next((n for n in nodes if isinstance(n, dict) and n.get("mac") == canonical), None)

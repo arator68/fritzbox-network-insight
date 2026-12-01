@@ -38,6 +38,9 @@
       "combined_topology": {
         "name": "Netzwerktopologie"
       },
+      "host_ip_address": {
+        "name": "IP-Adresse"
+      },
       "host_status": {
         "name": "Status",
         "state": {
@@ -95,6 +98,78 @@
       },
       "wlan_connection_peer": {
         "name": "Direkt verbunden mit"
+      },
+      "connection_role": {
+        "name": "Geräterolle"
+      },
+      "connection_type": {
+        "name": "Verbindungstyp"
+      },
+      "connection_peer": {
+        "name": "Direkt verbunden mit"
+      },
+      "connection_switch_port": {
+        "name": "Switch-Port"
+      },
+      "connection_port_speed": {
+        "name": "Switch-Portgeschwindigkeit"
+      },
+      "connection_evidence": {
+        "name": "Verbindungsnachweis"
+      },
+      "router_download_rate": {
+        "name": "Download-Durchsatz"
+      },
+      "router_upload_rate": {
+        "name": "Upload-Durchsatz"
+      },
+      "router_bytes_received": {
+        "name": "GB empfangen"
+      },
+      "router_bytes_sent": {
+        "name": "GB gesendet"
+      },
+      "router_max_download_rate": {
+        "name": "Maximaler Download-Durchsatz der Verbindung"
+      },
+      "router_max_upload_rate": {
+        "name": "Maximaler Upload-Durchsatz der Verbindung"
+      },
+      "router_external_ipv4": {
+        "name": "Externe IPv4"
+      },
+      "router_uptime": {
+        "name": "Betriebszeit der Verbindung"
+      },
+      "router_fritz_os": {
+        "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Letzte Geräteerkennung"
+      },
+      "refresh_tr064": {
+        "name": "Letzter TR-064-Scan"
+      },
+      "refresh_mesh": {
+        "name": "Letzte Mesh-Aktualisierung"
+      },
+      "refresh_snmp": {
+        "name": "Letzte SNMP-Abfrage"
+      },
+      "refresh_fdb": {
+        "name": "Letzte FDB-Aktualisierung"
+      },
+      "refresh_live_port": {
+        "name": "Letzte Live-Portabfrage"
+      },
+      "refresh_icmp": {
+        "name": "Letzte ICMP-Antwort"
+      },
+      "refresh_wlan": {
+        "name": "Letzte WLAN-Aktualisierung"
+      },
+      "refresh_tplink": {
+        "name": "Letzte TP-Link-Erkennung"
       }
     }
   },
@@ -130,12 +205,9 @@
         }
       },
       "snmp": {
-        "title": "SNMP-Gerät einrichten",
+        "title": "SNMP-Geräte verwalten",
         "data": {
-          "mac": "Gerät",
-          "snmp_username": "SNMP-Benutzername",
-          "auth_password": "Authentifizierungspasswort",
-          "priv_password": "Verschlüsselungspasswort"
+          "action": "Aktion auswählen"
         }
       },
       "repeater_test": {
@@ -152,15 +224,131 @@
           "host": "Erkannter Repeater",
           "back": "Zurück"
         }
+      },
+      "snmp_edit": {
+        "title": "SNMP-Gerät hinzufügen oder bearbeiten",
+        "data": {
+          "mac": "Gerät",
+          "snmp_username": "SNMP-Benutzername",
+          "auth_protocol": "Authentifizierungsprotokoll",
+          "priv_protocol": "Verschlüsselungsprotokoll",
+          "auth_password": "Authentifizierungspasswort",
+          "priv_password": "Verschlüsselungspasswort",
+          "enabled": "Aktiviert"
+        },
+        "description": "Beim Bearbeiten Passwörter leer lassen, um sie beizubehalten."
+      },
+      "snmp_test": {
+        "title": "SNMP-Verbindung testen",
+        "description": "Verbindung zu {device} erfolgreich.",
+        "data": {
+          "back": "Zurück"
+        }
+      },
+      "icmp": {
+        "title": "ICMP-Statusprüfung",
+        "description": "Wähle, welche bekannten Geräte zusätzlich per Ping geprüft werden. Nur bei fehlendem Online-Nachweis durch FRITZ!Box oder SNMP wird geprüft. Eine fehlende Antwort gilt nicht als Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre ICMP-Wiederherstellungsprüfung.",
+        "data": {
+          "mode": "Prüfmodus"
+        }
+      },
+      "port_status": {
+        "title": "LAN-Port-Statusprüfung",
+        "description": "Nur direkt kabelgebundene Endgeräte ohne weiteren Netzwerkzugang auswählen. Der Port wird automatisch ermittelt, nicht fest zugeordnet. Ein beobachteter Portverlust kann Offline auslösen; zusätzliche Ping-Abfragen prüfen die Erreichbarkeit.",
+        "data": {
+          "devices": "Direkt kabelgebundene Endgeräte"
+        }
+      },
+      "icmp_devices": {
+        "title": "Geräte für ICMP auswählen",
+        "description": "Die Auswahl wird anhand der MAC-Adresse gespeichert und bei einem Moduswechsel beibehalten.",
+        "data": {
+          "devices": "Geräte"
+        }
+      },
+      "repeater_target": {
+        "title": "Repeater auswählen",
+        "description": "Wähle den Repeater für die zuvor ausgewählte Aktion.",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "SNMP-Gerät auswählen",
+        "description": "Wähle das Gerät für die zuvor ausgewählte Aktion.",
+        "data": {
+          "mac": "Gerät"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "SNMP-Verbindung testen",
+        "description": "Verbindung zu {device} fehlgeschlagen.",
+        "data": {
+          "back": "Zurück"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Repeater-Verbindung testen",
+        "description": "Verbindung zu {host} fehlgeschlagen.",
+        "data": {
+          "back": "Zurück"
+        }
       }
     },
     "error": {
       "required": "Bitte alle erforderlichen Felder ausfüllen.",
       "cannot_connect": "Verbindung fehlgeschlagen. Repeater-Adresse und Zugangsdaten prüfen.",
-      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen."
+      "no_repeaters_found": "Keine weiteren Repeater erkannt. Bitte die Mesh-Erkennung prüfen oder den Repeater manuell hinzufügen.",
+      "snmp_invalid_address": "Keine gültige lokale IPv4-Adresse.",
+      "snmp_authentication": "Authentifizierung fehlgeschlagen.",
+      "snmp_encryption": "Verschlüsselung fehlgeschlagen.",
+      "snmp_unknown_user": "SNMP-Benutzer unbekannt.",
+      "snmp_timeout": "Keine SNMP-Antwort.",
+      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
+    }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Repeater verwalten",
+        "snmp": "SNMP-Geräte verwalten",
+        "icmp": "ICMP-Statusprüfung",
+        "port_status": "LAN-Port-Statusprüfung",
+        "fritzbox": "FRITZ!Box-Verbindung"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Deaktiviert",
+        "all": "Alle bekannten Geräte automatisch prüfen",
+        "selected": "Nur ausgewählte Geräte prüfen"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "discover": "Erkannte Repeater übernehmen",
+        "add": "Repeater hinzufügen",
+        "edit": "Bearbeiten",
+        "test": "Verbindung testen",
+        "enable": "Aktivieren",
+        "disable": "Deaktivieren",
+        "remove": "Entfernen",
+        "back": "Zurück"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "add": "SNMP-Gerät hinzufügen",
+        "edit": "Bearbeiten",
+        "test": "Verbindung testen",
+        "enable": "Aktivieren",
+        "disable": "Deaktivieren",
+        "remove": "Entfernen",
+        "back": "Zurück"
+      }
     }
   }
 }

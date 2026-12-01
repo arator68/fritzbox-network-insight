@@ -31,12 +31,14 @@ def build_topology_view(graph: Mapping[str, Any]) -> dict[str, Any]:
                 "device_type_source": item.get("device_type_source"),
                 "device_type_confidence": item.get("device_type_confidence"),
                 "mesh_role": item.get("mesh_role"),
+                "known_host": bool(item.get("known_host", False)),
             }
 
     def ensure(mac: str) -> None:
         nodes.setdefault(mac, {
             "id": mac, "mac": mac, "name": mac,
             "ip_address": "", "device_type": None, "mesh_role": None,
+            "known_host": False,
         })
 
     edges: list[dict[str, Any]] = []
@@ -51,7 +53,7 @@ def build_topology_view(graph: Mapping[str, Any]) -> dict[str, Any]:
             continue
         medium = str(link.get("medium") or "").lower()
         evidence = str(link.get("evidence") or "")
-        if medium == "lan" and evidence in ("lldp",):
+        if medium == "lan" and evidence == "lldp" and link.get("state") != "needs_review":
             kind = "confirmed_lan"
             physical_pairs.add(frozenset((source, target)))
         elif medium == "wlan" and evidence == "avm_mesh":
@@ -92,32 +94,6 @@ def build_topology_view(graph: Mapping[str, Any]) -> dict[str, Any]:
                 "physical_link_confirmed": False,
             })
 
-    # A downstream branch is a membership, not a direct physical edge.
-    branches = []
-    for branch in graph.get("graph_branches", []):
-        if not isinstance(branch, Mapping):
-            continue
-        switch = normalize_mac(branch.get("switch_mac"))
-        if not switch:
-            continue
-        members = []
-        for item in branch.get("members", []):
-            if not isinstance(item, Mapping):
-                continue
-            mac = normalize_mac(item.get("mac"))
-            if mac and mac != switch:
-                ensure(mac)
-                members.append({
-                    "mac": mac, "evidence": "fdb_reachability",
-                    "physical_link_confirmed": False,
-                    "downstream_port_known": bool(item.get("downstream_port_known")),
-                })
-        branches.append({
-            "switch_mac": switch, "parent_mac": normalize_mac(branch.get("parent_mac")),
-            "members": members,
-            "evidence": "fdb_reachability",
-        })
-
     # A standalone repeater can be in the Mesh without a known uplink.
     # Preserve it as a node rather than inventing a router-to-repeater edge.
     return {
@@ -125,7 +101,7 @@ def build_topology_view(graph: Mapping[str, Any]) -> dict[str, Any]:
         "nodes": [nodes[k] for k in sorted(nodes)],
         "edges": sorted(edges, key=lambda x: (x["source"], x["target"], x["kind"])),
         "mesh_lan_observations": mesh_lan,
-        "branches": branches,
+        "branches": [],
         "node_count": len(nodes),
         "edge_count": len(edges),
         "note": "Only LLDP proves direct LAN; FDB proves reachability.",
