@@ -1,6 +1,7 @@
 """Exercise the actual options methods without requiring Home Assistant."""
 import ast
 import asyncio
+import runpy
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -28,7 +29,9 @@ tree = ast.parse((ROOT / "config_flow.py").read_text())
 original = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SnmpOptionsFlow")
 methods = [n for n in original.body if isinstance(n, ast.AsyncFunctionDef) or isinstance(n, ast.FunctionDef) if "snmp" in n.name]
 cls = ast.ClassDef(name="Flow", bases=[], keywords=[], body=methods, decorator_list=[])
-ns = {"vol": Vol, "selector": selector}
+help_module = runpy.run_path(str(ROOT / "configuration_help.py"))
+ns = {"vol": Vol, "selector": selector,
+      "show_help_form": help_module["show_help_form"]}
 exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])), "<options>", "exec"), ns)
 
 class SnmpManagementTests(unittest.TestCase):
