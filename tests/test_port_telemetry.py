@@ -1,5 +1,6 @@
 """Pure tests for IF-MIB telemetry, independent of Home Assistant."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -38,6 +39,46 @@ class PortTelemetryTests(unittest.TestCase):
         )
         self.assertNotIn("reported_speed_mbps", rows[0])
         self.assertNotIn("oper_status", rows[0])
+
+
+    def test_failed_or_malformed_snapshot_preserves_observed_timestamp(self):
+        old = {"port_telemetry_status": "ok",
+               "port_telemetry": json.dumps([{"if_index": 16, "interface_name": "port16",
+                                               "reported_speed_mbps": 1000}]),
+               "last_run": "old"}
+        for attempt in ({"port_telemetry_status": "unavailable", "port_telemetry": "[]"},
+                        {"port_telemetry_status": "ok", "port_telemetry": "[]"},
+                        {"port_telemetry_status": "ok", "port_telemetry": "invalid"},
+                        {}):
+            with self.subTest(attempt=attempt):
+                record = {**attempt, "last_run": "new"}
+                self.assertFalse(module.merge_port_telemetry(old, record, attempt, "new"))
+                self.assertEqual(record["port_telemetry"], old["port_telemetry"])
+                self.assertEqual(record["port_telemetry_observed_at"], "old")
+                self.assertEqual(record["last_run"], "new")
+                self.assertEqual(record["port_telemetry_status"], "ok")
+
+    def test_fresh_valid_snapshot_replaces_old_and_never_fills_missing_speed(self):
+        previous = {"port_telemetry_status": "ok",
+                    "port_telemetry": json.dumps([{"if_index": 16, "interface_name": "port16",
+                                                   "reported_speed_mbps": 1000}]),
+                    "last_run": "old"}
+        attempt = {"port_telemetry_status": "ok",
+                   "port_telemetry": json.dumps([{"if_index": 16, "interface_name": "port16",
+                                                  "oper_status": "down"}])}
+        record = dict(attempt)
+        self.assertTrue(module.merge_port_telemetry(previous, record, attempt, "new"))
+        self.assertEqual(record["port_telemetry_observed_at"], "new")
+        self.assertEqual(record["port_telemetry"], attempt["port_telemetry"])
+        self.assertNotIn("reported_speed_mbps", json.loads(record["port_telemetry"])[0])
+
+    def test_failed_first_snapshot_does_not_create_measurements(self):
+        attempt = {"port_telemetry_status": "unavailable", "port_telemetry": "[]"}
+        record = dict(attempt)
+        self.assertFalse(module.merge_port_telemetry({}, record, attempt, "new"))
+        self.assertNotIn("port_telemetry", record)
+        self.assertNotIn("port_telemetry_observed_at", record)
+        self.assertEqual(record["port_telemetry_attempt_status"], "unavailable")
 
 
 if __name__ == "__main__":

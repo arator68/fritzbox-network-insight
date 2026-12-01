@@ -124,6 +124,17 @@ class PortStatusTests(unittest.TestCase):
         self.seed()
         self.assertTrue(self.monitor.plan(self.hosts, self.config, 101)[SW][0][1].fresh)
 
+    def test_new_discovery_timestamp_does_not_rejuvenate_old_port_measurements(self):
+        from datetime import datetime, timezone, timedelta
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(seconds=700)).isoformat()
+        new = now.isoformat()
+        details = {SW: {**snapshot([]), "last_run": new, "port_telemetry_observed_at": old}}
+        fdb = {SW: [{**row(), "target_mac": MAC, "observed_at": new}]}
+        with patch.object(module, "monotonic", return_value=1000):
+            self.monitor.reconcile(self.hosts, details, fdb)
+        self.assertEqual(self.monitor.plan(self.hosts, self.config, 1000), {})
+
     def test_exact_ifindex_and_name_required(self):
         values = {f"{module.IF_NAME}.6": NAME, f"{module.IF_OPER_STATUS}.6": "2"}
         self.assertEqual(module.parse_readings(values, {6: NAME}), {6: "down"})
