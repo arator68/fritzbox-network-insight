@@ -39,7 +39,7 @@ class ViewModelTests(unittest.TestCase):
         self.assertEqual(len(view["nodes"]), 2)
         self.assertEqual(view["edges"], [])
 
-    def test_confirmed_switch_and_fdb_branch_not_fabricated_cable(self):
+    def test_legacy_manual_link_and_branch_ignored_in_view(self):
         graph = {
             "nodes": {mac: {"mac": mac} for mac in (ROUTER, SWITCH, DOWNSTREAM, SERVER)},
             "links": [
@@ -57,10 +57,10 @@ class ViewModelTests(unittest.TestCase):
             }],
         }
         view = build_topology_view(graph)
-        self.assertEqual(view["edge_count"], 2)
+        self.assertEqual(view["edge_count"], 1)
+        self.assertEqual(view["edges"][0]["evidence"], "lldp")
         self.assertEqual(len(view["mesh_lan_observations"]), 1)
-        self.assertEqual(view["branches"][0]["members"][0]["mac"], SERVER)
-        self.assertFalse(view["branches"][0]["members"][0]["physical_link_confirmed"])
+        self.assertEqual(view["branches"], [])
         self.assertFalse(any(e["target"] == SERVER for e in view["edges"]))
 
     def test_wlan_mesh_edge_is_not_confirmed_lan(self):
