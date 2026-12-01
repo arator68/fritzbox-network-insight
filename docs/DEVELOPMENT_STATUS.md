@@ -1,8 +1,20 @@
-# Arbeitsstand – 01.12.2026 (Kartenübersetzungen)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #60)
 
-- Neuer Branch `fix/network-center-localization` von develop: Network Center, Netzwerk-Map, Gerätedialoge und Karten-Editor nutzen DE/EN-Sprachdateien; HA-Oberflächensprache entscheidet, Englisch als Rückfall. Sprachwechsel bei gesetztem hass-Objekt aktualisiert auch offene Dialoge. Keine Änderung der Topologie oder Messwertlogik. Frontend-Module werden über den bestehenden Integrationspfad ausgeliefert; vollständige Aktualisierung und Neustart von HA für die neue statische Registrierung erforderlich.
-- Karten-Editor: interne entry_id-Eingabe durch übersetzte Instanzauswahl ersetzt. Neuer rein lesender Dienst `network_center_entries` liefert ausschließlich IDs und Anzeigenamen geladener Instanzen; Modellname aus vorhandener Routeridentität, sonst Konfigurationstitel. Automatische Auswahl unverändert bei genau einer Instanz; gespeicherte IDs werden bei Ladefehlern nicht verworfen. `ha-form.computeLabel` übersetzt auch Feldbeschriftungen. Regressionstests für Auswahl, Fehler, Mehrsprachigkeit und datensparsame Liste ergänzt.
-- CI und HA-Praxistest für beide Sprachen noch offen. DNS-/IP-Wiederverwendung bleibt die nächste fachliche Aufgabe nach Abschluss der Lokalisierung.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #60](https://github.com/arator68/fritzbox-network-insight/pull/60), Merge-Commit `69b37080e41a98dd983153024106a6e2acc10d9b`. Technischer PR-Head `45064cf562ab8120352cb484d8f60bf2ea8ad5f7`. Main unverändert.
+
+## Abgeschlossen: Kartenlokalisierung und Instanzauswahl
+
+- Network Center, Netzwerk-Map, Gerätedialoge und Karten-Editor verwenden die DE/EN-Sprachdateien; HA-Oberflächensprache entscheidet, Englisch als Rückfall. Sprachwechsel aktualisiert auch offene Dialoge. Zahlenformat sprachgerecht; technische Rohdaten, Gerätenamen, Topologie und Messwertlogik unverändert.
+- Frontend-Sprachmodule über den bestehenden Integrationspfad registriert. Vollständige Aktualisierung der Integration und HA-Neustart für die neue statische Registrierung erforderlich.
+- Karten-Editor: übersetzte Instanzauswahl statt manueller entry_id-Eingabe. Lesender Dienst `network_center_entries` liefert ausschließlich IDs und Anzeigenamen geladener Instanzen; Modellname aus vorhandener Routeridentität, sonst Konfigurationstitel. Automatische Auswahl bei genau einer Instanz; bei mehreren explizite Auswahl erforderlich. Gespeicherte IDs werden bei Ladefehlern nicht verworfen. `ha-form.computeLabel` übersetzt die Feldbeschriftungen. Automatische Auswahl wird ohne entry_id gespeichert.
+- Regressionstests für DE/EN, Sprachwechsel, Rückfallsprache, Instanzauswahl, Ladefehler und datensparsame Liste. [Validate #1464](https://github.com/arator68/fritzbox-network-insight/actions/runs/46615556341) für den letzten Feature-Head erfolgreich.
+- HA-Praxistest am 01.12.2026: englische Kartenvorschau und englische Editor-Feldbeschriftungen sichtbar; Auswahlliste zeigt Automatic selection und FRITZ!Box 7590 AX (192.168.178.1). Vorschau mit 72 Geräten und LCARS-Design sichtbar. Nutzer bestätigt, dass alles gut aussieht. Kein separat dokumentierter physischer Tablet-Test oder vollständiger manueller Test sämtlicher Sprachwechsel.
+
+## Nächster Einstieg
+
+- Zurückgestellter DNS-/IP-Wiederverwendungsfehler: zentrale Zuordnung absichern, keine Korrektur im Frontend; siehe vorherigen Entwicklungsstand. Separater Branch auf Basis von develop.
+- Weitere offene Punkte einschließlich physischem Tablet-Praxistest bleiben bestehen.
+
 
 ---
 
