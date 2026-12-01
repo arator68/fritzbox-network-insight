@@ -4,8 +4,16 @@
 - [Validate #1515](https://github.com/arator68/fritzbox-network-insight/actions/runs/46710701058) hat auf develop das erste [Pre-Release 0.2.0-dev.1515](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.2.0-dev.1515) erfolgreich veröffentlicht; Tag zeigt auf den exakt validierten Merge-Commit, Installationsasset `fritzbox_network_insight.zip` vorhanden.
 - Automatische Veröffentlichung nach erfolgreicher Validierung des aktuellen develop-Heads; manuelle Validierung/Veröffentlichung für aktualisierte feature/fix-Branches per Actions → Validate → Run workflow. Reguläre PRs und Feature-Pushes, Tags sowie main veröffentlichen nicht. Kein stabiler Release. Separater Release-Job mit contents:write; Validierung lesend.
 - Installations-ZIP enthält die gesamte Integration einschließlich Netzwerk-Karte und Übersetzungen; Version im Paket aus CI-Laufnummer (Retry-Suffix), Source-Manifest unverändert. Kein Eingriff in Integrationskonfiguration, Entity-IDs oder Runtime.
-- Automatischer Release praktisch auf GitHub bestätigt. Manueller Feature-Dispatch, Marketplace-Übernahme bestehender Installation, Aktualisierungsverhalten und HA-Praxistest weiterhin offen. Jeder weitere validierte develop-Push, auch ein Dokumentationscommit, kann einen neueren Pre-Release erzeugen.
+- Automatischer Release praktisch auf GitHub bestätigt. Marketplace-Übernahme der bestehenden manuellen Installation mit Pre-Release `0.2.0-dev.1520` am 01.12.2026 erfolgreich. Manueller Feature-Dispatch und Marketplace-Update auf eine neuere Version weiterhin offen. Jeder weitere validierte develop-Push, auch ein Dokumentationscommit, kann einen neueren Pre-Release erzeugen.
 - Anleitung: [MARKETPLACE_RELEASES.md](MARKETPLACE_RELEASES.md).
+
+## HA-Praxistest – Marketplace-Installation (01.12.2026)
+
+- Öffentliches Repository über Marketplace hinzugefügt; keine zusätzlichen Zugangsdaten abgefragt. Integration zunächst als nicht installiert angezeigt, obwohl sie manuell installiert war. Ohne Vorabversionen wurde der alte main-Commit angeboten, nicht installieren.
+- Im Drei-Punkte-Menü der Repository-Detailseite „Vorabversionen einschließen“ aktiviert. Danach wurde `0.2.0-dev.1520` zur Installation angeboten. „Informationen aktualisieren“ ist ebenfalls in diesem Menü verfügbar.
+- Installation ohne vorheriges Entfernen der Integration, anschließend HA-Neustart. Marketplace meldet „Version 0.2.0-dev.1520 installiert“ und „FRITZ!Box Network Insight ist installiert und eingerichtet“.
+- Network Center mit 72 Geräten, 65 Verbindungen, 66 online und 6 offline angezeigt; Netzwerk-Map und Gerätezuordnung sichtbar. Bestehende Konfiguration nutzbar; bisheriger Lovelace-Ressourceneintrag mit `?v=45` unverändert und funktionsfähig. Kein vollständiger Vergleich aller Entity-IDs oder sämtlicher Einstellungen durchgeführt.
+- README-Badges werden auch im Marketplace korrekt angezeigt. Fehlendes Integrationssymbol noch zu ergänzen. Update auf das nächste Pre-Release und manueller Feature-Release-Test stehen aus.
 
 ## README und Projektstatus
 
@@ -13,7 +21,8 @@
 
 ## Weitere offene Arbeiten
 
-- Marketplace-Installation und manuelles Feature-Release praktisch verifizieren.
+- Marketplace-Update auf ein neueres Pre-Release und manuelles Feature-Release praktisch verifizieren.
+- Integrationssymbol für Marketplace ergänzen.
 - DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
 - Physischer Tablet-Praxistest.
 

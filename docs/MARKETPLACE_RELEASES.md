@@ -16,8 +16,12 @@ This repository is currently under development; there is no stable release yet. 
 
 1. Use Home Assistant 2026.11 or later for the native Marketplace. Make a backup before adopting an existing manually installed integration into Marketplace. Do not delete the configured integration, devices or entities.
 2. Open Settings → Marketplace → Add from link, enter `https://github.com/arator68/fritzbox-network-insight`, connect GitHub when prompted, and select integration if needed.
-3. Enable the repository's Pre-release entity (Settings → Devices & services → Marketplace → repository device), then turn on the Pre-release switch. Choose a published development version. If the Marketplace cannot adopt the manually installed package or does not yet list a pre-release, stop and inspect the message rather than installing the old main branch or deleting the setup.
+3. Open the repository details and select **Include pre-releases** (German: **Vorabversionen einschließen**) from the three-dot menu. If needed, use **Refresh information** (German: **Informationen aktualisieren**). Confirm that a published development version is offered, not the older main commit. If no pre-release is offered, stop and inspect the message rather than installing the old main branch or deleting the setup.
 4. Install the selected pre-release through Marketplace and restart Home Assistant. The existing domain and entity identifiers are unchanged. The Lovelace resource continues to use the integration's existing static path; no separate dashboard-card repository is needed. Refresh the browser if an old card is cached.
-5. Subsequent updates appear under Settings → Updates after the Marketplace refreshes repository metadata. The official automatic refresh interval for custom repositories is 48 hours; immediate refresh/installation of newly published builds must be verified in the actual UI.
+5. Subsequent updates can be checked using **Refresh information** in the repository's three-dot menu and under Settings → Updates. Updating to a newer release through this UI is still awaiting a practical test.
+
+### Verified installation
+
+On 2026-12-01, Marketplace successfully adopted an existing manually installed integration using `0.2.0-dev.1520`, without removing its configuration or requesting new credentials. After restart the Marketplace reported the version installed and configured, and the existing Network Center and map were usable with the unchanged Lovelace resource. This verifies initial adoption in one installation, not every configuration or a subsequent update. The manual feature-branch release flow also remains to be tested.
 
 The default branch contains the Marketplace metadata for discovery, not the current development runtime. See the [official release guide](https://contributors.home-assistant.io/marketplace/guides/releases/) and [Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/).
