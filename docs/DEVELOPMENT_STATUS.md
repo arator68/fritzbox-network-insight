@@ -1,3 +1,12 @@
+# Arbeitsstand – Meross-LAN-Geräteidentifikation (01.12.2026)
+
+- Separater Branch `feature/meross-registry-identity` auf Basis von develop nach PR #60; ICMP-PR #61 bleibt unabhängig.
+- `meross_lan` als zweite explizit vertrauenswürdige Registry-Quelle neben Shelly zugelassen. Herkunft geprüft: [Meross LAN Geräteverwaltung](https://github.com/krahabb/meross_lan/blob/master/custom_components/meross_lan/helpers/device.py) registriert die Netzwerk-MAC und Hersteller/Modell/Hardware/Firmware aus dem Geräte-Descriptor und aktualisiert die Firmware bei Änderungen. Keine Modell-ID oder Seriennummer ergänzen, wenn sie nicht vorliegt. Keine Erweiterung auf Meross Cloud.
+- Bestehende MAC-basierte Zuordnung, Ausschluss eigener/geteilter Registry-Datensätze, Konfliktprüfung, Vorrang bestehender Protokolldaten, feldweise Quellenangaben und kontrollierte Projektion bleiben unverändert. Keine zusätzlichen Netzwerk- oder Cloud-Abfragen, keine Topologie- oder Frontendänderung.
+- Sechs Meross-Regressionstests ergänzt: MAC-Zuordnung einschließlich ignorierter Child-Geräte ohne MAC, optionale Felder, Ausschluss geteilter/fremder Datensätze, Konflikte, Vorrang der Protokolldaten und Firmwareaktualisierung/Rücknahme. CI und HA-Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #60)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #60](https://github.com/arator68/fritzbox-network-insight/pull/60), Merge-Commit `69b37080e41a98dd983153024106a6e2acc10d9b`. Technischer PR-Head `45064cf562ab8120352cb484d8f60bf2ea8ad5f7`. Main unverändert.
