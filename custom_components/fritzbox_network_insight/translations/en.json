@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect FRITZ!Box",
-        "description": "Enter the local address and credentials of your FRITZ!Box. A live TR-064 request verifies the connection.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#fritzbox-connection)",
+        "description": "Enter the local address and credentials of your FRITZ!Box. A live TR-064 request verifies the connection.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "host": "FRITZ!Box address",
           "username": "Username",
@@ -180,14 +180,14 @@
         "data": {
           "section": "Section"
         },
-        "description": "Choose a section. Basic FRITZ!Box discovery also works without additional options.\n\n- **Repeaters:** retrieve additional WLAN data.\n- **SNMP:** collect switch ports, LLDP, FDB and port measurements.\n- **ICMP:** check reachability when online evidence is missing.\n- **LAN port:** monitor link loss for directly wired endpoints.\n- **FRITZ!Box:** information about router credentials.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md)",
+        "description": "Choose a section. Basic FRITZ!Box discovery also works without additional options.\n\n- **Repeaters:** retrieve additional WLAN data.\n- **SNMP:** collect switch ports, LLDP, FDB and port measurements.\n- **ICMP:** check reachability when online evidence is missing.\n- **LAN port:** monitor link loss for directly wired endpoints.\n- **FRITZ!Box:** information about router credentials.\n\n[More help in the user guide]({help_url_en})",
         "data_description": {
           "section": "Choose a section and confirm."
         }
       },
       "fritzbox": {
         "title": "FRITZ!Box connection",
-        "description": "This FRITZ!Box's credentials belong to its integration entry. This menu does not change them. Basic TR-064 device discovery is separate from the optional repeater, SNMP and presence checks.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#fritzbox-connection)",
+        "description": "This FRITZ!Box's credentials belong to its integration entry. This menu does not change them. Basic TR-064 device discovery is separate from the optional repeater, SNMP and presence checks.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "back": "Back"
         }
@@ -197,11 +197,11 @@
         "data": {
           "action": "Choose action"
         },
-        "description": "Supplement Mesh data with direct TR-064 queries to compatible repeaters. WLAN clients are matched by MAC address.\n\n- **Set up discovered repeaters / Add:** configure credentials.\n- **Edit:** change the address or credentials.\n- **Test connection:** retrieve the WLAN client list using saved credentials.\n- **Enable / Disable:** turn additional queries on or off.\n- **Remove:** remove only the additional repeater configuration.\n- **Back:** return to the main menu.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-repeaters)"
+        "description": "Supplement Mesh data with direct TR-064 queries to compatible repeaters. WLAN clients are matched by MAC address.\n\n- **Set up discovered repeaters / Add:** configure credentials.\n- **Edit:** change the address or credentials.\n- **Test connection:** retrieve the WLAN client list using saved credentials.\n- **Enable / Disable:** turn additional queries on or off.\n- **Remove:** remove only the additional repeater configuration.\n- **Back:** return to the main menu.\n\n[More help in the user guide]({help_url_en})"
       },
       "repeater_edit": {
         "title": "Add or edit repeater",
-        "description": "Enter the local address and valid TR-064 credentials of the repeater. When editing, leaving the password field empty retains the saved password.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-repeaters)",
+        "description": "Enter the local address and valid TR-064 credentials of the repeater. When editing, leaving the password field empty retains the saved password.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "host": "Repeater address",
           "username": "Username",
@@ -220,18 +220,18 @@
         "data": {
           "action": "Select action"
         },
-        "description": "SNMPv3 reads compatible network devices, especially managed switches. Depending on the device, identity, LLDP neighbors, FDB entries and IF-MIB port measurements are available.\n\n- **Add / Edit:** manage SNMPv3 credentials.\n- **Test connection:** verify SNMP access.\n- **Enable / Disable:** turn queries on or off.\n- **Remove:** remove only the device's SNMP configuration.\n- **Back:** return to the main menu.\n\nSNMPv3 must first be configured on the network device.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-snmp-devices)"
+        "description": "SNMPv3 reads compatible network devices, especially managed switches. Depending on the device, identity, LLDP neighbors, FDB entries and IF-MIB port measurements are available.\n\n- **Add / Edit:** manage SNMPv3 credentials.\n- **Test connection:** verify SNMP access.\n- **Enable / Disable:** turn queries on or off.\n- **Remove:** remove only the device's SNMP configuration.\n- **Back:** return to the main menu.\n\nSNMPv3 must first be configured on the network device.\n\n[More help in the user guide]({help_url_en})"
       },
       "repeater_test": {
         "title": "Test repeater connection",
-        "description": "Connection to {host} successful. Found {count} WLAN clients in the device list.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-repeaters)",
+        "description": "Connection to {host} successful. Found {count} WLAN clients in the device list.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "back": "Back"
         }
       },
       "repeater_discovery": {
         "title": "Set up discovered repeaters",
-        "description": "Choose an automatically detected repeater that is not configured yet, then enter its credentials. If no device is offered, return to repeater management and add it manually.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-repeaters)",
+        "description": "Choose an automatically detected repeater that is not configured yet, then enter its credentials. If no device is offered, return to repeater management and add it manually.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "host": "Discovered repeater",
           "back": "Back"
@@ -251,7 +251,7 @@
           "priv_password": "Privacy password",
           "enabled": "Enabled"
         },
-        "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-snmp-devices)",
+        "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide]({help_url_en})",
         "data_description": {
           "mac": "Select a known network device. The association is saved by MAC address.",
           "snmp_username": "SNMPv3 username as configured on the network device.",
@@ -264,21 +264,21 @@
       },
       "snmp_test": {
         "title": "Test SNMP connection",
-        "description": "Connection to {device} successful.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-snmp-devices)",
+        "description": "Connection to {device} successful.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "back": "Back"
         }
       },
       "icmp": {
         "title": "ICMP presence checks",
-        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#icmp-presence-checks)",
+        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "mode": "Check mode"
         }
       },
       "port_status": {
         "title": "LAN port presence checks",
-        "description": "This optional monitoring is only for directly wired endpoints without an alternate network connection. The switch must be configured and provide usable SNMP port data.\n\n- Ports are discovered automatically from observations, not assigned manually.\n- An observed link loss may mark a device offline. Additional ping checks help verify recovery.\n- An FDB entry alone does not confirm a direct cable. Do not select devices behind additional switches, wireless devices or devices with a backup connection.\n\nWith no devices selected, additional LAN port presence monitoring is disabled.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#lan-port-presence-checks)",
+        "description": "This optional monitoring is only for directly wired endpoints without an alternate network connection. The switch must be configured and provide usable SNMP port data.\n\n- Ports are discovered automatically from observations, not assigned manually.\n- An observed link loss may mark a device offline. Additional ping checks help verify recovery.\n- An FDB entry alone does not confirm a direct cable. Do not select devices behind additional switches, wireless devices or devices with a backup connection.\n\nWith no devices selected, additional LAN port presence monitoring is disabled.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "devices": "Directly wired endpoints"
         },
@@ -288,35 +288,35 @@
       },
       "icmp_devices": {
         "title": "Select devices for ICMP",
-        "description": "Select devices for the selected-devices-only mode. The selection is saved by MAC address and retained when switching modes. An empty selection means no devices are checked in this mode.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#icmp-presence-checks)",
+        "description": "Select devices for the selected-devices-only mode. The selection is saved by MAC address and retained when switching modes. An empty selection means no devices are checked in this mode.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "devices": "Devices"
         }
       },
       "repeater_target": {
         "title": "Select repeater",
-        "description": "Choose the configured repeater for the selected action. Removing it deletes only its additional query configuration, not FRITZ!Box device discovery.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-repeaters)",
+        "description": "Choose the configured repeater for the selected action. Removing it deletes only its additional query configuration, not FRITZ!Box device discovery.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "host": "Repeater"
         }
       },
       "snmp_target": {
         "title": "Select SNMP device",
-        "description": "Choose the configured SNMP device for the selected action. Saved credentials apply only to that device.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#manage-snmp-devices)",
+        "description": "Choose the configured SNMP device for the selected action. Saved credentials apply only to that device.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "mac": "Device"
         }
       },
       "snmp_test_failed": {
         "title": "Test SNMP connection",
-        "description": "Connection to {device} failed.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#troubleshooting)",
+        "description": "Connection to {device} failed.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "back": "Back"
         }
       },
       "repeater_test_failed": {
         "title": "Test repeater connection",
-        "description": "Connection to {host} failed.\n\n[More help in the user guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/CONFIGURATION.md#troubleshooting)",
+        "description": "Connection to {host} failed.\n\n[More help in the user guide]({help_url_en})",
         "data": {
           "back": "Back"
         }

@@ -1,5 +1,7 @@
 """Check bilingual configuration guidance and preserve translation contracts."""
+import ast
 import json
+import runpy
 from pathlib import Path
 import re
 import unittest
@@ -7,6 +9,7 @@ from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "custom_components" / "fritzbox_network_insight"
+HELP = runpy.run_path(str(ROOT / "configuration_help.py"))
 HELP_STEPS = {"init", "repeaters", "repeater_edit", "repeater_discovery",
               "repeater_target", "snmp", "snmp_edit", "snmp_target",
               "icmp", "icmp_devices", "port_status", "fritzbox"}
@@ -54,7 +57,8 @@ class ConfigurationHelpTests(unittest.TestCase):
                 "snmp_test": {"device"}, "snmp_test_failed": {"device"},
             }.items():
                 actual = set(re.findall(r"\{(\w+)\}", language["options"]["step"][key]["description"]))
-                self.assertEqual(actual, expected)
+                url_key = "help_url_de" if language is self.de else "help_url_en"
+                self.assertEqual(actual, expected | {url_key})
 
     def test_selector_values_unchanged(self):
         expected = {
@@ -127,12 +131,60 @@ class ConfigurationHelpTests(unittest.TestCase):
             descriptions["user"] = language["config"]["step"]["user"]["description"]
             for key, description in descriptions.items():
                 with self.subTest(language=filename, step=key):
-                    links = re.findall(r"\]\((https://[^)]+)\)", description)
-                    self.assertEqual(len(links), 1)
+                    url_key = "help_url_de" if idx == 0 else "help_url_en"
+                    self.assertNotRegex(description, r"https?://")
+                    self.assertEqual(re.findall(r"\]\(\{(help_url_\w+)\}\)", description), [url_key])
+                    placeholders = HELP["help_placeholders"](key)
                     anchor = chapters["fritzbox" if key == "user" else key][idx]
                     expected = prefix + filename + ("#" + anchor if anchor else "")
-                    self.assertEqual(unquote(links[0]), expected)
+                    self.assertEqual(unquote(placeholders[url_key]), expected)
+                    rendered = description.format(
+                        host="repeater.example", count="3", device="Switch",
+                        **placeholders,
+                    )
+                    self.assertIn("](" + placeholders[url_key] + ")", rendered)
                     self.assert_manual_anchor(filename, anchor)
+
+    def test_native_form_preserves_all_arguments_and_existing_placeholders(self):
+        class FakeFlow:
+            def async_show_form(self, **kwargs):
+                return kwargs
+
+        schema = object()
+        errors = {"base": "cannot_connect"}
+        for step_id, existing in (
+            ("user", {}), ("repeater_test", {"host": "repeater.example", "count": "3"}),
+            ("repeater_test_failed", {"host": "repeater.example"}),
+            ("snmp_test", {"device": "Switch"}),
+            ("snmp_test_failed", {"device": "Switch"}),
+        ):
+            with self.subTest(step=step_id):
+                before = dict(existing)
+                result = HELP["show_help_form"](
+                    FakeFlow(), step_id=step_id, data_schema=schema,
+                    errors=errors, description_placeholders=existing,
+                )
+                self.assertIs(result["data_schema"], schema)
+                self.assertIs(result["errors"], errors)
+                self.assertEqual(result["step_id"], step_id)
+                self.assertEqual(existing, before)
+                self.assertEqual(result["description_placeholders"],
+                                 {**before, **HELP["help_placeholders"](step_id)})
+
+    def test_every_configuration_form_uses_help_wrapper(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+        self.assertFalse(any(isinstance(node.func, ast.Attribute)
+                             and node.func.attr == "async_show_form" for node in calls))
+        steps = set()
+        for call in calls:
+            if isinstance(call.func, ast.Name) and call.func.id == "show_help_form":
+                arg = next(kw.value for kw in call.keywords if kw.arg == "step_id")
+                values = (arg.body, arg.orelse) if isinstance(arg, ast.IfExp) else (arg,)
+                for value in values:
+                    self.assertIsInstance(value, ast.Constant)
+                    steps.add(value.value)
+        self.assertEqual(steps, {"user"} | set(self.en["options"]["step"]))
 
 
 if __name__ == "__main__":

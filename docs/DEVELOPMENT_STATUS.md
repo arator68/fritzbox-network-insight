@@ -3,7 +3,7 @@
 - Zweisprachige [Hilfeseite](HELP.md) bereits als reine Dokumentationsänderung auf develop veröffentlicht, damit die Links auch während des Feature-Praxistests erreichbar sind und nach Löschen des Feature-Branches gültig bleiben.
 - Native Hilfe-Schaltfläche verwendet bei Custom-Integrationen `manifest.json.documentation`: verweist nun auf die zentrale Hilfeseite mit Deutsch/English und Kapitelübersicht. Keine Änderung der HA-Oberfläche oder automatische Spracherkennung am Fragezeichen.
 - Alle 16 Optionsdialoge und der initiale Einrichtungsdialog erhalten sprachabhängige Markdown-Links zum passenden Kapitel; bei fehlgeschlagenen Verbindungstests zur Fehlerbehebung. Vorhandene Beschreibungstexte, Platzhalter und Selektorwerte bleiben erhalten. Englische Übersetzung und `strings.json` identisch.
-- Zwei zusätzliche Regressionstests prüfen Ziel der Hilfe-Schaltfläche, Sprachzuordnung und Existenz der Kapitelanker. README aktualisiert. Keine Änderung an Konfigurationslogik, Topologie, gespeicherten Einstellungen oder Entitäten. CI, Feature-Release und HA-Praxistest offen.
+- Validate #1535: 405 Regressionstests erfolgreich; Hassfest beanstandete direkte URLs in Übersetzungen. Korrektur: zentrale URL-Erzeugung in `configuration_help.py`, native `description_placeholders` für beide Sprachen, alle Formaufrufe über eine kleine Hilfsfunktion; bestehende Formargumente und Ergebnisplatzhalter bleiben erhalten. Vier zusätzliche Regressionstests prüfen Ziel der Hilfe-Schaltfläche, Sprachzuordnung, Kapitelanker, Platzhalterweitergabe und Abdeckung aller Formaufrufe. README aktualisiert. Keine Änderung an Konfigurationslogik, Topologie, gespeicherten Einstellungen oder Entitäten. CI, Feature-Release und HA-Praxistest offen.
 
 ---
 
