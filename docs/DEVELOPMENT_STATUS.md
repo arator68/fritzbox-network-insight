@@ -1,9 +1,32 @@
-# Arbeitsstand – ICMP-Prüfmodi (01.12.2026)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #61)
 
-- Branch `feature/icmp-presence-modes` synchronisiert mit develop nach PR #63 (`ce807799828fa8a32cf91a0df9d1302fba1ad6eb`). Alle 13 Registry-Quellen und die erweiterten Diagnoseinformationen bleiben erhalten.
-- Neue Optionen: deaktiviert, alle bekannten Geräte automatisch prüfen, nur ausgewählte Geräte. Neue Konfigurationen starten mit automatisch; vorhandene Installationen ohne Modus behalten ihre bisherige MAC-Auswahl (ohne Auswahl deaktiviert). Gespeicherte Einzelauswahl bleibt beim Moduswechsel erhalten. Automatischer Modus verwendet die aktuelle Hostliste, nicht IP-Bereichsscans.
-- Unveränderte Probegrenzen (8 Ziele/Zyklus, 4 gleichzeitig, mindestens 60 s zwischen Versuchen pro Gerät), lokale IPv4, eindeutige IP/MAC-Zuordnung und ARP-Nachweis. Kein Offline-Nachweis bei fehlender Antwort. Separate LAN-Port-Wiederherstellungsprüfung bleibt auch bei deaktiviertem allgemeinem ICMP-Modus erhalten.
-- DE/EN-Optionsdialoge und Regressionstests ergänzt. HA-Praxistest zeigt ICMP-Dialog auf Englisch mit deutschen Auswahltexten (bisherige Auswahlbeschriftung anhand Serversprache). ICMP-Modus und statisches Options-Hauptmenü verwenden jetzt native SelectSelector-Übersetzungsschlüssel und DE/EN-Selector-Einträge; gespeicherte Werte unverändert. Regressionstest prüft Schlüssel, vollständige Sprachdateien und Abwesenheit serverabhängiger Beschriftungen in beiden statischen Menüs. Dynamische Repeater-/SNMP-Aktionslisten ebenfalls auf native Selector-Übersetzungen umgestellt: erst Aktion, dann Gerät (nur unveränderte Namen und Netzwerkadresse/MAC); Aktivieren/Deaktivieren bietet nur passende Geräte an. Erfolg und Fehler bei Verbindungstests werden durch eigene übersetzte Dialoge dargestellt. Keine Abhängigkeit von der Serversprache mehr in config_flow.py. Gespeicherte Konfiguration unverändert. Validate #1491: 372 Tests, zwei Fehler in alten SNMP-Management-Tests (veraltete einteilige Aktionswerte und fehlende SelectSelector-Testattrappen). Testabläufe an das neue zweistufige Menü angepasst; Credential-/Options-Erhalt und Legacy-Konfiguration ohne enabled-Flag weiterhin geprüft, zusätzlicher Aktivierungs-Test. Produktionscode unverändert. Validate #1493: alle 373 Python-Tests erfolgreich, Hassfest-Übersetzungsvalidierung fehlgeschlagen (Schlüssel mit führenden/abschließenden Unterstrichen). Temporäre UI-Aktionswerte `__discover__`, `__add__`, `__back__` in `discover`, `add`, `back` umbenannt; Config-Flow und alle drei Sprachdateien konsistent angepasst. Regressionstest prüft zusätzlich zulässiges Schlüsselformat. Gespeicherte Optionen unverändert. Erneute CI und UI-Test ausstehend. Ursprünglicher Feature-Head `a9dda439` hat [Validate #1469](https://github.com/arator68/fritzbox-network-insight/actions/runs/46641771160) bestanden. Erneute CI für den synchronisierten Stand und HA-Praxistest offen. DNS-/IP-Wiederverwendung weiterhin zurückgestellt.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61), Merge-Commit `e3b20bf7737029ee95be3a9c43c1efff300e87ab`. Geprüfter Feature-Head `b36faea2f0e4838ee499f0d3bd73f4fbe46a0124`. Main unverändert.
+
+## Abgeschlossen: Globale ICMP-Prüfmodi und lokalisierte Konfiguration
+
+- Drei ICMP-Modi: deaktiviert, alle bekannten Geräte automatisch prüfen, nur ausgewählte Geräte prüfen. Neue Konfigurationen starten mit automatisch; vorhandene Konfigurationen ohne expliziten Modus behalten das bisherige Verhalten. Gespeicherte MAC-Auswahl bleibt unabhängig vom Modus erhalten.
+- Automatischer Modus verwendet bekannte Hosts; keine IP-Bereichsscans. Maximal acht Ziele je Zyklus, vier gleichzeitig und mindestens 60 Sekunden zwischen Versuchen je Gerät. Lokale IPv4, eindeutige IP/MAC-Zuordnung und verifizierte ARP-Nachbartabelle sind erforderlich. Keine negative Statusaussage bei ausbleibender Antwort. Separate LAN-Port-Wiederherstellungsprüfung bleibt auch bei deaktiviertem allgemeinem ICMP-Modus erhalten.
+- Hauptmenü, ICMP-Modus, Repeater- und SNMP-Aktionsauswahl sowie Verbindungstestergebnisse verwenden native Home-Assistant-Übersetzungen DE/EN statt Serversprache. Repeater/SNMP: Aktion und Zielgerät getrennt, Aktivieren/Deaktivieren bietet passende Geräte an. Gerätebezeichnungen, gespeicherte Zugangsdaten und sonstige Optionen bleiben unverändert. Alle 13 Registry-Quellen aus PR #62/#63 erhalten.
+- [Validate #1495](https://github.com/arator68/fritzbox-network-insight/actions/runs/46666171661) erfolgreich: Python, JavaScript, Regressionstests und Hassfest. Vorherige CI-Fehler durch veraltete SNMP-Testaufrufe und unzulässige Selector-Schlüssel korrigiert.
+
+## HA-Praxistests – 01.12.2026
+
+- Hauptmenü, ICMP-, Repeater- und SNMP-Dialoge auf Englisch bestätigt. Repeater-Flur (192.168.178.63): zweistufige Auswahl und Verbindungstest erfolgreich, 13 WLAN-Geräte. SG3428: SNMP-Verbindungstest erfolgreich und englische Ergebnismeldung.
+- Automatische ICMP-Prüfung: Diagnose enthielt sieben Ziel-MACs, sechs ohne Antwort und eine erfolgreiche, MAC-verifizierte Antwort des TL-SG1024DE. Keine Antwort wird nicht als zusätzlicher Offline-Nachweis gewertet.
+- TL-SG1024DE (EC:75:0C:C2:68:F7, 192.168.178.49): alle drei Modi anhand der tatsächlich publizierten Statusattribute bestätigt.
+
+| Modus | TR-064 Active | Aufgelöster Status | Quelle | Nachweis |
+|---|---|---|---|---|
+| Automatisch | false | online | icmp | 16:18:57 UTC, neighbour_mac_verified=true |
+| Deaktiviert | false | offline | tr064 | 16:20:08 UTC, kein ICMP-Nachweis |
+| Ausgewählte Geräte | false | online | icmp | 16:23:29 UTC, neighbour_mac_verified=true |
+
+- Erhalt der gespeicherten Einzelauswahl nach Wechsel auf automatisch vom Nutzer abschließend bestätigt. Selektive Zielauswahl am TL-SG1024DE praktisch bestätigt; vollständiger Ausschluss aller anderen Probeziele nicht separat anhand neuer Zeitstempel geprüft. Deutsche UI, sämtliche Repeater-/SNMP-Mutationen und Fehlerdialoge nicht separat praktisch geprüft; automatisierte Regressionstests ergänzen die Praxistests.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
 
 
 ---
