@@ -387,7 +387,7 @@ class CameraRegistryIdentityTests(unittest.TestCase):
     def observations(self, *devices):
         return module.registry_observations(devices, {
             domain + "-entry": domain for domain in
-            ("reolink", "tapo_control", "fritz", "shelly", "tplink", module.DOMAIN)
+            ("reolink", "tapo_control", "fritz", "shelly", "tplink", "unverified", module.DOMAIN)
         })
 
     def reolink(self, name="hub", mac=hub_mac, **metadata):
@@ -470,7 +470,7 @@ class CameraRegistryIdentityTests(unittest.TestCase):
             mac = next(iter(camera.connections))[1]
             camera.config_entries.add(module.DOMAIN + "-entry")
             self.assertEqual(self.resolve(self.observations(camera), mac), ({}, {}))
-        other = self.device("tplink", "device", self.tapo_mac,
+        other = self.device("unverified", "device", self.tapo_mac,
                             manufacturer="TP-Link", model="C200")
         self.assertEqual(self.resolve(self.observations(other), self.tapo_mac), ({}, {}))
 
@@ -485,3 +485,69 @@ class CameraRegistryIdentityTests(unittest.TestCase):
         values, sources = self.resolve(self.observations(first, second), self.tapo_mac)
         self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "C200"})
         self.assertEqual(set(sources), set(values))
+
+
+class OfficialTPLinkRegistryIdentityTests(unittest.TestCase):
+    hub_mac = CameraRegistryIdentityTests.hub_mac
+    camera_mac = CameraRegistryIdentityTests.camera_mac
+    tapo_mac = CameraRegistryIdentityTests.tapo_mac
+    device = CameraRegistryIdentityTests.device
+    observations = CameraRegistryIdentityTests.observations
+    tapo = CameraRegistryIdentityTests.tapo
+    resolve = CameraRegistryIdentityTests.resolve
+
+    def tplink(self, name="plug", mac=CameraRegistryIdentityTests.tapo_mac, **metadata):
+        fields = {"manufacturer": "TP-Link", "model": "P110",
+                  "hw_version": "1.0", "sw_version": "1.2.3"}
+        fields.update(metadata)
+        return self.device("tplink", name, mac, **fields)
+
+    def test_tplink_metadata_and_provenance(self):
+        plug = self.tplink()
+        values, sources = self.resolve(self.observations(plug), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "P110",
+                                  "device_hardware_version": "1.0",
+                                  "device_software_version": "1.2.3"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(source == {"source": "ha_registry", "integrations": ["tplink"]}
+                            for source in sources.values()))
+
+    def test_tplink_hub_child_without_network_mac_is_not_assigned(self):
+        hub = self.tplink("hub", self.hub_mac, model="H100")
+        child = self.tplink("child", None, model="T100")
+        child.via_device_id = "hub"
+        observations = self.observations(hub, child)
+        self.assertEqual(set(observations), {module.normalize_mac(self.hub_mac)})
+        self.assertEqual(self.resolve(observations, self.camera_mac), ({}, {}))
+        self.assertEqual(self.resolve(observations, self.hub_mac)[0]["device_model"], "H100")
+
+    def test_independent_tplink_and_tapo_agreement_retains_both_sources(self):
+        camera = self.tapo()
+        other = self.tplink(model="C200", hw_version="3.0", sw_version="1.3.0")
+        values, sources = self.resolve(self.observations(camera, other), self.tapo_mac)
+        self.assertEqual(values["device_model"], "C200")
+        self.assertEqual(values["device_software_version"], "1.3.0")
+        self.assertTrue(all(source["integrations"] == ["tapo_control", "tplink"]
+                            for source in sources.values()))
+
+    def test_conflicting_tplink_and_tapo_models_are_rejected(self):
+        camera = self.tapo()
+        other = self.tplink()
+        for devices in ((camera, other), (other, camera)):
+            self.assertEqual(self.resolve(self.observations(*devices), self.tapo_mac), ({}, {}))
+
+    def test_shared_tplink_tapo_record_is_not_independent(self):
+        device = self.tplink(model="C200")
+        device.config_entries.add("tapo_control-entry")
+        self.assertEqual(self.resolve(self.observations(device), self.tapo_mac), ({}, {}))
+
+    def test_tplink_firmware_conflict_and_authoritative_metadata(self):
+        camera = self.tapo()
+        other = self.tplink(model="C200", hw_version="3.0", sw_version="2.0")
+        values, sources = self.resolve(self.observations(camera, other), self.tapo_mac)
+        self.assertEqual(values["device_model"], "C200")
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        values, _ = self.resolve(self.observations(other), self.tapo_mac,
+                                 {"device_firmware_version": "3.0"})
+        self.assertNotIn("device_software_version", values)
