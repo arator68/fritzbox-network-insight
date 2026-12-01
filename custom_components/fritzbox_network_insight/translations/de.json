@@ -329,25 +329,25 @@
     },
     "repeater_action": {
       "options": {
-        "__discover__": "Erkannte Repeater übernehmen",
-        "__add__": "Repeater hinzufügen",
+        "discover": "Erkannte Repeater übernehmen",
+        "add": "Repeater hinzufügen",
         "edit": "Bearbeiten",
         "test": "Verbindung testen",
         "enable": "Aktivieren",
         "disable": "Deaktivieren",
         "remove": "Entfernen",
-        "__back__": "Zurück"
+        "back": "Zurück"
       }
     },
     "snmp_action": {
       "options": {
-        "__add__": "SNMP-Gerät hinzufügen",
+        "add": "SNMP-Gerät hinzufügen",
         "edit": "Bearbeiten",
         "test": "Verbindung testen",
         "enable": "Aktivieren",
         "disable": "Deaktivieren",
         "remove": "Entfernen",
-        "__back__": "Zurück"
+        "back": "Zurück"
       }
     }
   }

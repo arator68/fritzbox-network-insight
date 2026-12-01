@@ -262,7 +262,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_repeaters(self, user_input=None):
         configs = self._repeater_configs()
-        actions = ["__discover__", "__add__"]
+        actions = ["discover", "add"]
         if configs:
             actions.extend(["edit", "test"])
             if any(not config.get("enabled", True) for config in configs.values()):
@@ -270,16 +270,16 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if any(config.get("enabled", True) for config in configs.values()):
                 actions.append("disable")
             actions.append("remove")
-        actions.append("__back__")
+        actions.append("back")
         if user_input is not None:
             action = user_input["action"]
-            if action == "__discover__":
+            if action == "discover":
                 return await self.async_step_repeater_discovery()
-            if action == "__add__":
+            if action == "add":
                 self._editing_repeater_host = None
                 self._discovered_repeater_address = None
                 return await self.async_step_repeater_edit()
-            if action == "__back__":
+            if action == "back":
                 return await self.async_step_init()
             if action in actions:
                 self._repeater_action = action
@@ -437,7 +437,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_snmp(self, user_input=None):
         devices = self._snmp_configs()
-        actions = ["__add__"]
+        actions = ["add"]
         if devices:
             actions.extend(["edit", "test"])
             if any(not config.get("enabled", True) for config in devices.values()):
@@ -445,12 +445,12 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if any(config.get("enabled", True) for config in devices.values()):
                 actions.append("disable")
             actions.append("remove")
-        actions.append("__back__")
+        actions.append("back")
         if user_input is not None:
             action = user_input["action"]
-            if action == "__back__":
+            if action == "back":
                 return await self.async_step_init()
-            if action == "__add__":
+            if action == "add":
                 self._editing_snmp_mac = None
                 return await self.async_step_snmp_edit()
             if action in actions:

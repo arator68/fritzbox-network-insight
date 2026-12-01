@@ -329,25 +329,25 @@
     },
     "repeater_action": {
       "options": {
-        "__discover__": "Set up discovered repeaters",
-        "__add__": "Add repeater",
+        "discover": "Set up discovered repeaters",
+        "add": "Add repeater",
         "edit": "Edit",
         "test": "Test connection",
         "enable": "Enable",
         "disable": "Disable",
         "remove": "Remove",
-        "__back__": "Back"
+        "back": "Back"
       }
     },
     "snmp_action": {
       "options": {
-        "__add__": "Add SNMP device",
+        "add": "Add SNMP device",
         "edit": "Edit",
         "test": "Test connection",
         "enable": "Enable",
         "disable": "Disable",
         "remove": "Remove",
-        "__back__": "Back"
+        "back": "Back"
       }
     }
   }

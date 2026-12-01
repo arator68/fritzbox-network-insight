@@ -279,6 +279,8 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
                 labels = json.loads(path.read_text(encoding="utf-8"))["selector"][key]["options"]
                 self.assertEqual(set(labels), set(config["options"]))
                 self.assertTrue(all(labels.values()))
+                for action in labels:
+                    self.assertRegex(action, r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
 
     async def test_repeater_actions_filter_devices_and_preserve_credentials(self):
         form = await self.flow.async_step_repeaters({"action": "disable"})
