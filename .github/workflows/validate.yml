@@ -10,6 +10,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     name: Static validation
@@ -17,6 +20,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -35,3 +40,64 @@ jobs:
 
       - name: Validate with hassfest
         uses: home-assistant/actions/hassfest@master
+
+  release:
+    name: Publish development pre-release
+    needs: validate
+    if: >-
+      ${{ github.repository == 'arator68/fritzbox-network-insight' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+           (github.event_name == 'workflow_dispatch' &&
+            (github.ref == 'refs/heads/develop' ||
+             startsWith(github.ref, 'refs/heads/feature/') ||
+             startsWith(github.ref, 'refs/heads/fix/')))) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Marketplace integration package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version="$(python scripts/build_development_release.py --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT" --output dist)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version"
+
+      - name: Publish immutable pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)"
+            if [[ "$current" != "$GITHUB_SHA" ]]; then
+              echo "Superseded develop commit; not publishing an outdated build."
+              exit 0
+            fi
+          fi
+          # Never move an existing tag, even on a retry. The run attempt
+          # suffix gives retries a separate version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" >/dev/null
+          notes="$(mktemp)"
+          printf 'Development pre-release (not a stable release).\n\nSource branch: %s\n\nValidated commit: %s\n\nValidation: %s/%s/actions/runs/%s\n\nInstall the integration ZIP through Marketplace with Pre-release enabled. Restart Home Assistant after updating.\n' \
+            "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$notes"
+          gh release create "$VERSION" dist/fritzbox_network_insight.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "FRITZ!Box Network Insight $VERSION ($GITHUB_REF_NAME)" \
+            --notes-file "$notes"

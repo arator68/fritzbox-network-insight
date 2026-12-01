@@ -1,3 +1,12 @@
+# Arbeitsstand – Marketplace-Entwicklungs-Releases (01.12.2026)
+
+- Automatische GitHub-Pre-Releases für erfolgreich validierte aktuelle develop-Pushes, manuelle Test-Releases über Validate → Run workflow für feature/fix-Branches und develop. Kein Release bei regulärem Feature-Push, PR, Tag oder main; Release-Job separat mit contents:write, Validierung nur lesend.
+- Marketplace-Metadaten `hacs.json`, vollständiges Integrations-ZIP mit automatisch generierter Manifest-Version aus Validate-Laufnummer (Retry-Suffix), unveränderter Source-Manifest-Version und Tag auf exakt geprüftem Commit. Kein stabiler Release, keine Änderung des Integrationscodes, der Entity-IDs oder der Karte.
+- Neue Paket-Regressionstests; alle bisherigen 394 Tests bleiben unverändert. Separate main-Metadaten-Änderung für Repository-Erkennung; keine Übernahme des Entwicklungs-Runtimes. CI, erste tatsächliche Veröffentlichung, Marketplace-Übernahme bestehender Installation und Update-Test noch offen.
+- Anleitung: [MARKETPLACE_RELEASES.md](MARKETPLACE_RELEASES.md).
+
+---
+
 # CI-Wartung – 01.12.2026 (nach PR #64)
 
 - [PR #64](https://github.com/arator68/fritzbox-network-insight/pull/64) nach `develop` gemergt (`aed59581991f14499476bfa2d78829c6977be38d`). Ausschließlich redundanten Workflow `.github/workflows/internal-topology-tests.yml` entfernt.
