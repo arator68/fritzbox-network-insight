@@ -1,10 +1,21 @@
-# Arbeitsstand – Meross-LAN-Geräteidentifikation (01.12.2026)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #62)
 
-- Separater Branch `feature/meross-registry-identity` auf Basis von develop nach PR #60; ICMP-PR #61 bleibt unabhängig.
-- `meross_lan` als zweite explizit vertrauenswürdige Registry-Quelle neben Shelly zugelassen. Herkunft geprüft: [Meross LAN Geräteverwaltung](https://github.com/krahabb/meross_lan/blob/master/custom_components/meross_lan/helpers/device.py) registriert die Netzwerk-MAC und Hersteller/Modell/Hardware/Firmware aus dem Geräte-Descriptor und aktualisiert die Firmware bei Änderungen. Keine Modell-ID oder Seriennummer ergänzen, wenn sie nicht vorliegt. Keine Erweiterung auf Meross Cloud.
-- Bestehende MAC-basierte Zuordnung, Ausschluss eigener/geteilter Registry-Datensätze, Konfliktprüfung, Vorrang bestehender Protokolldaten, feldweise Quellenangaben und kontrollierte Projektion bleiben unverändert. Keine zusätzlichen Netzwerk- oder Cloud-Abfragen, keine Topologieänderung.
-- Sechs Meross-Regressionstests ergänzt: MAC-Zuordnung einschließlich ignorierter Child-Geräte ohne MAC, optionale Felder, Ausschluss geteilter/fremder Datensätze, Konflikte, Vorrang der Protokolldaten und Firmwareaktualisierung/Rücknahme. HA-Praxistest: Meross-Steckdose zeigt Hersteller, Modell mss305-un, Hardware 8.0.0, Firmware 8.3.15. Quellen der Identität waren im Dialog bisher nicht sichtbar.
-- Ergänzung: zentrales `network_center`-Modell liefert feldbezogene `identity_sources` nur für tatsächlich dargestellte Werte und ausdrücklich vorhandene Quellen (Registry mit Integrationsnamen, explizite Protokollquellen, IEEE MAC-Präfix). Vorhandene Firmware wird angezeigt, falls keine Softwareversion vorliegt; keine Herkunft aus Klassifizierung oder unselektierter Registry abgeleitet. Karte rendert die gelieferten Quellen mit vorhandenen DE/EN-Texten. Weitere Regressionstests; erneute CI und HA-Praxistest offen.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #62](https://github.com/arator68/fritzbox-network-insight/pull/62), Merge-Commit `35f76f6461a243af2c9b7e2e833b25da41e49094`. Technischer PR-Head `f5c6ea7a90dce4d449015c12b4851ff19aff364c`. Main unverändert.
+
+## Abgeschlossen: Meross-LAN-Geräteidentifikation und Identitätsdiagnosen
+
+- `meross_lan` ist neben Shelly eine explizit vertrauenswürdige Registry-Quelle. Netzwerk-MAC und Hersteller/Modell/Hardware/Firmware stammen aus dem Geräte-Descriptor der [Meross-LAN-Geräteverwaltung](https://github.com/krahabb/meross_lan/blob/master/custom_components/meross_lan/helpers/device.py). Keine Erweiterung auf Meross Cloud. Fehlende Modell-ID und Seriennummer werden nicht erfunden.
+- Bestehende MAC-basierte Zuordnung, Ausschluss eigener/geteilter Registry-Datensätze, Konfliktprüfung, Vorrang vorhandener Protokolldaten, feldweise Quellenangaben und kontrollierte Projektion bleiben unverändert. Keine zusätzlichen Netzwerk- oder Cloud-Abfragen, keine Topologieänderung.
+- Das zentrale `network_center`-Modell liefert feldbezogene `identity_sources` für tatsächlich dargestellte Werte mit expliziter Quellenangabe (Registry samt Integrationsname, explizite Protokollquellen, IEEE MAC-Präfix). Vorhandene Firmware wird angezeigt, falls keine Softwareversion vorliegt. Keine Quellenableitung aus bloßer Geräteklassifizierung. Die Karte rendert nur die gelieferten Quellen mit DE/EN-Beschriftung; keine eigene Quellenauflösung.
+- Zehn neue Regressionstests (sechs Registry-Tests, drei Modelltests, ein Frontend-Test). [Validate #1474](https://github.com/arator68/fritzbox-network-insight/actions/runs/46654429237) für den letzten Feature-Head erfolgreich.
+- HA-Praxistest am 01.12.2026: Meross-Steckdose zeigt Modell mss305-un, Hardware 8.0.0, Firmware 8.3.15. Screenshots bestätigen Hersteller, Modell, Hardware und Firmware mit `ha_registry · meross_lan`; Shelly zeigt diese vier Quellen und zusätzlich Modell-ID mit `ha_registry · shelly`. MAC-Hersteller bleibt `ieee_prefix`, Status und Verbindungsdiagnosen behalten ihre separaten Quellen. Beide Registry-Quellen praktisch bestätigt.
+
+## Weitere offene Arbeiten
+
+- ICMP-Prüfmodi bleiben ein unabhängiger Arbeitsstand in [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61); nicht Bestandteil von PR #62. Vor dessen Merge den aktuellen develop-Stand und die Tests prüfen.
+- DNS-/IP-Wiederverwendungsfehler weiterhin offen, zentrale Zuordnung absichern; keine Frontend-Korrektur.
+- Weitere offene Punkte einschließlich physischem Tablet-Praxistest siehe vorherige Entwicklungsstände.
+
 
 ---
 
