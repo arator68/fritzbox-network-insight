@@ -322,7 +322,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const action=component?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
       const status=n.online===true?'Online':n.online===false?'Offline':'';
       const signal=component?'':this._signalIcon(n);
-      const detail=component?'<small>'+esc(g.device_count)+' Geräte · '+esc(g.component_neighbor_count)+' Komponenten</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
+      const detail=component?'<small>'+esc(g.device_count)+(g.device_count===1?' Gerät':' Geräte')+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
       const displayName=component&&!isSelected?esc(n.name):esc(n.name).replace(/([.-])/g,"$1<wbr>");
       return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●")+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
