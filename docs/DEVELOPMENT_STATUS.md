@@ -1,11 +1,37 @@
-# Arbeitsstand – Erweiterte Registry-Geräteidentifikation (01.12.2026)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #63)
 
-- Branch `feature/reolink-tapo-registry-identity` auf Basis von develop nach PR #62. ICMP-PR #61 bleibt unabhängig.
-- Erweiterung der expliziten Registry-Quellen um `reolink`, `tapo_control` und die offizielle TP-Link-Smart-Home-Integration `tplink`, neben Shelly und Meross LAN. Nutzer bestätigt Tapo: Cameras Control (Version 7.3.13).
-- Herkunft geprüft: [Reolink DeviceInfo](https://github.com/home-assistant/core/blob/dev/homeassistant/components/reolink/entity.py) registriert die Netzwerk-MAC und direkt gelieferte Identität des Hosts; Kamerakanäle erhalten eine MAC nur wenn separat gemeldet. [Tapo DeviceInfo](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/blob/main/custom_components/tapo_control/utils.py) nutzt die Geräte-MAC und Hersteller/Modell/Hardware/Firmware. [TP-Link Smart Home DeviceInfo](https://github.com/home-assistant/core/blob/dev/homeassistant/components/tplink/entity.py) verwendet Geräte-MAC, Hersteller, Modell und Hard-/Softwareversion; untergeordnete Geräte erhalten nicht pauschal die Netzwerk-MAC ihres Hubs. Keine Zuordnung über Hub, Namen, IP, Child-Identifier oder Bluetooth-MAC. Fehlende Angaben bleiben fehlend.
-- Acht weitere geprüfte Netzwerkgeräte-Quellen: `synology_dsm`, `hue`, `brother`, `sonos`, `esphome`, `wled`, `androidtv_remote`, `samsungtv`. Insgesamt 13 freigegebene Domains. Ausschließlich bereits erfasste Netzwerk-MACs werden angereichert; keine neuen Hosts aus der Registry. Hue-Bridge statt Zigbee-Kinder; Synology kann mehrere eigene Netzwerk-MACs melden, ohne MAC-basierte Hosts zusammenzuführen. ESPHome-Metadaten bezeichnen ggf. das konfigurierte Projekt; keine Ableitung des physischen Herstellers. Hersteller und Modell **oder** Modell-ID sind erforderlich. Keine Erfindung eines Modellnamens; bei Modellname-/Modell-ID-Quellen ohne gemeinsamen Nachweis keine widersprüchliche Kombination. Quellen bleiben feldweise nachvollziehbar.
-- Bestehende MAC-Zuordnungs-, Konflikt- und Projektionsregeln bleiben erhalten; ergänzte Konsistenzprüfung für reine Modell-ID-Quellen. Quellenanzeige im Network Center funktioniert über das bestehende zentrale Modell ohne Kartenänderung. Keine zusätzlichen Abfragen, keine Topologieänderung.
-- Vierzehn Regressionstests (acht Kamera- und sechs TP-Link-Tests) für getrennte Hub-/Kamera-MACs, Child-Geräte ohne Netzwerk-MAC, widersprüchliche Identitäten, Tapo-Metadaten, Protokollvorrang, geteilte Datensätze, nicht freigegebene Quellen und fehlende bzw. widersprüchliche optionale Werte. TP-Link-Tests prüfen zusätzlich MAC-lose Hub-Kinder, übereinstimmende unabhängige Quellen, widersprüchliche Modelle/Firmware und gemeinsam genutzte Registry-Einträge. Zehn weitere Regressionstests (mit Untertests für alle acht neuen Domains) für explizite MAC-Zuordnung, fehlende Modellnamen, MAC-lose Child-Geräte, mehrere NAS-MACs, widersprüchliche Modelle und gemeinsame Datensätze. Insgesamt 24 neue Testmethoden in PR #63. CI und Praxistest offen.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #63](https://github.com/arator68/fritzbox-network-insight/pull/63), Merge-Commit `7811d2f0746b2418031639610a8c3d58a2900c78`. Geprüfter Feature-Head `b069185958a714650dd3e031f6127af417a85ca0`. Main unverändert.
+
+## Abgeschlossen: Erweiterte Registry-Geräteidentifikation
+
+- 13 explizit freigegebene Quellen für Geräteidentifikation: `shelly`, `meross_lan`, `reolink`, `tapo_control`, `tplink`, `synology_dsm`, `hue`, `brother`, `sonos`, `esphome`, `wled`, `androidtv_remote`, `samsungtv`.
+- Hersteller und Modell oder Modell-ID erforderlich; fehlende Modellnamen werden nicht erfunden. Bei reinen Modell-ID- und Modellnamen-Datensätzen ohne gemeinsamen Nachweis keine widersprüchliche Kombination. Protokollinformationen haben Vorrang. Unabhängige übereinstimmende Quellen werden feldweise ausgewiesen; geteilte oder widersprüchliche Registry-Identitäten bleiben ausgeschlossen.
+- Ausschließlich Anreicherung bereits erfasster Netzwerkgeräte anhand einer expliziten übereinstimmenden Netzwerk-MAC. Keine Hostanlage aus Registry-Datensätzen, keine Zuordnung über Namen/IP/Hub-Identifier/Bluetooth-MAC, keine Übernahme MAC-loser Child-Geräte. Hue-Bridge statt Zigbee-Kinder; mehrere vom NAS gemeldete MACs führen nicht zur Zusammenführung der Netzwerkhosts. ESPHome-Metadaten können die konfigurierte Projektidentität bezeichnen.
+- Quellenanzeige durch das vorhandene zentrale Modell und die bestehende Karte. Keine zusätzliche Netzwerkabfrage, keine Topologie- oder Kartenänderung.
+- 24 neue Testmethoden in PR #63 einschließlich MAC-Zuordnung, Hub-/Child-Trennung, Modell-ID ohne Modellnamen, Konfliktprüfung, Protokollvorrang und Quellenzuordnung. [Validate #1483](https://github.com/arator68/fritzbox-network-insight/actions/runs/46659096085) für den letzten Feature-Head erfolgreich.
+
+## HA-Praxistests – 01.12.2026
+
+Sieben der 13 Quellen sind anhand von Nutzer-Screenshots praktisch bestätigt:
+
+| Quelle | Gerät | Nachgewiesene Registry-Angaben |
+|---|---|---|
+| shelly | Shelly-Gerät (PR #62) | Hersteller, Modell, Modell-ID, Hardware, Firmware |
+| meross_lan | MSS305-UN (PR #62) | Hersteller, Modell, Hardware, Firmware |
+| reolink | Video Doorbell WiFi | Hersteller, Modell, Hardware, Firmware |
+| tapo_control | TP-Link C200 | Hersteller, Modell, Hardware, Firmware |
+| synology_dsm | DS224+ | Hersteller, Modell, DSM 7.4.1-90080 Update 2 |
+| hue | Hue Bridge BSB002 | Hersteller, Modell, Modell-ID, Firmware |
+| brother | HL-3040CN series | Modell-ID HL-3040CN, Firmware 1.18; vorhandene Hersteller-/Modellinformationen bleiben erhalten |
+
+Alle neuen Praxistest-Screenshots zeigen die jeweilige `ha_registry · <domain>`-Quelle für die tatsächlich ergänzten Identitätsfelder. MAC-Hersteller bleibt separat; Verbindungs- und Statusdiagnosen werden unverändert dargestellt. Die sechs weiteren Quellen `tplink`, `sonos`, `esphome`, `wled`, `androidtv_remote` und `samsungtv` sind durch automatisierte Regressionstests abgedeckt; ein praktischer HA-Nachweis steht dafür noch aus.
+
+## Weitere offene Arbeiten
+
+- [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61): globale ICMP-Prüfmodi bleiben unabhängig; vor Merge aktuellen develop-Stand sowie CI und Praxistest prüfen.
+- DNS-/IP-Wiederverwendungsfehler: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
 
 ---
 
