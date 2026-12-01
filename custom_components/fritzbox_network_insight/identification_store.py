@@ -17,6 +17,12 @@ MAC_PATTERN = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 ALLOWED_FIELDS = frozenset({
     "detected_device_type", "detected_device_type_source",
     "device_type_confidence", "device_manufacturer", "device_model",
+    "device_hardware_version", "device_firmware_version",
+    "device_software_version", "device_serial_number", "snmp_system_firmware_version",
+    "device_firmware_source", "registry_projected_software_version",
+    "registry_identity_projected_manufacturer", "registry_identity_projected_model",
+    "registry_identity_projected_model_id", "registry_identity_projected_hw_version",
+    "registry_identity_projected_sw_version", "registry_identity_projected_serial_number",
 })
 
 
@@ -46,11 +52,7 @@ class IdentificationStore:
                 and isinstance(value, str)
                 and 0 < len(value) <= 256
             }
-            if (
-                cleaned.get("detected_device_type")
-                and cleaned.get("detected_device_type_source")
-                and cleaned.get("device_type_confidence")
-            ):
+            if cleaned:
                 result[mac] = cleaned
         return result
 

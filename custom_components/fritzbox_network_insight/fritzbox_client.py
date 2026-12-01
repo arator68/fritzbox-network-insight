@@ -4,6 +4,7 @@ Blocking library calls must only be invoked from Home Assistant's executor.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fritzconnection import FritzConnection
@@ -15,6 +16,10 @@ from fritzconnection.core.exceptions import (
 from fritzconnection.lib.fritzhosts import FritzHosts
 
 from .device import normalize_host
+from .router_monitoring import read_router_metrics
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class FritzBoxAuthenticationError(Exception):
@@ -39,6 +44,8 @@ class FritzBoxClient:
         self.username = username
         self.password = password
         self.timeout = timeout
+        self.router_metrics: dict[str, Any] = {}
+        self.router_model: str | None = None
 
     def get_hosts(self) -> list[dict[str, Any]]:
         """Connect and return normalized hosts."""
@@ -50,6 +57,11 @@ class FritzBoxClient:
                 timeout=self.timeout,
             )
             raw_hosts = FritzHosts(connection).get_hosts_attributes()
+            model = getattr(connection, "modelname", None)
+            if isinstance(model, str) and model.strip():
+                self.router_model = model.strip()
+            # Optional read-only monitoring; failures must not affect host scans.
+            self.router_metrics = read_router_metrics(connection)
         except (FritzAuthorizationError, FritzSecurityError) as err:
             raise FritzBoxAuthenticationError from err
         except (FritzConnectionException, OSError, TimeoutError) as err:
@@ -57,6 +69,7 @@ class FritzBoxClient:
 
         unique: dict[str, dict[str, Any]] = {}
         for raw in raw_hosts:
+            _LOGGER.debug("TR-064 raw host: router=%s row=%r", self.host, raw)
             host = normalize_host(raw)
             if host is not None:
                 # MAC address is the stable identity; retain the first record.

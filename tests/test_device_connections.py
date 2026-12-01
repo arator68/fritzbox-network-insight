@@ -68,19 +68,37 @@ class DeviceConnectionsTests(unittest.TestCase):
             "switch_mac": SWITCH, "bridge_port": "49154", "vlan_id": "1",
             "members": [
                 {"mac": downstream, "physical_link_confirmed": True,
-                 "relationship": "confirmed_neighbor"},
+                 "relationship": "confirmed_neighbor", "evidence": "lldp"},
                 {"mac": CLIENT, "physical_link_confirmed": False,
                  "relationship": "reachable_via_port"},
             ],
         }], "links": [{
             "source_mac": SWITCH, "target_mac": downstream,
-            "medium": "lan", "evidence": "user_confirmed",
+            "medium": "lan", "evidence": "lldp",
         }]}
         entries = {e["mac"]: e for e in resolve_device_connections(graph)}
         self.assertEqual(entries[CLIENT]["transit_neighbor_mac"], downstream)
         self.assertFalse(entries[CLIENT]["physical_link_confirmed"])
         self.assertEqual(entries[CLIENT]["connection_type"], "reachable_via_port")
         self.assertTrue(entries[downstream]["physical_link_confirmed"])
+
+    def test_legacy_manual_graph_does_not_confirm_neighbor_or_transit(self):
+        graph = {"lan_port_memberships": [{
+            "switch_mac": SWITCH, "bridge_port": "49154", "vlan_id": "1",
+            "members": [
+                {"mac": NAS, "physical_link_confirmed": True,
+                 "relationship": "confirmed_neighbor", "evidence": "user_confirmed"},
+                {"mac": CLIENT, "relationship": "reachable_via_port"},
+            ],
+        }], "links": [{
+            "source_mac": SWITCH, "target_mac": NAS,
+            "medium": "lan", "evidence": "user_confirmed",
+        }]}
+        entries = {item["mac"]: item for item in resolve_device_connections(graph)}
+        self.assertFalse(entries[NAS]["physical_link_confirmed"])
+        self.assertEqual(entries[NAS]["port_relationship"], "reachable_via_port")
+        self.assertEqual(entries[NAS]["evidence"], "fdb_reachability")
+        self.assertIsNone(entries[CLIENT]["transit_neighbor_mac"])
 
     def test_repeater_fdb_does_not_prove_backhaul(self):
         repeater = "BA:FC:7D:AE:37:B9"
@@ -100,8 +118,8 @@ class DeviceConnectionsTests(unittest.TestCase):
         graph = {"lan_port_memberships": [{
             "switch_mac": SWITCH, "bridge_port": "49153", "vlan_id": "1",
             "members": [
-                {"mac": ROUTER, "physical_link_confirmed": True},
-                {"mac": NAS, "physical_link_confirmed": True},
+                {"mac": ROUTER, "physical_link_confirmed": True, "evidence": "lldp"},
+                {"mac": NAS, "physical_link_confirmed": True, "evidence": "lldp"},
                 {"mac": CLIENT},
             ],
         }]}

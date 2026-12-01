@@ -1,6 +1,7 @@
 """Read-only standard IF-MIB port telemetry, separate from topology inference."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
@@ -79,12 +80,14 @@ async def async_read_port_telemetry(engine: Any, user: Any, target: Any) -> dict
                         return rows
                     rows.append((key[len(base) + 1:], str(value)))
                     if len(rows) >= MAX_ROWS:
-                        return rows
+                        raise OverflowError("row_limit")
             return rows
 
         try:
             rows = await asyncio.wait_for(read(), timeout=READ_TIMEOUT)
             return rows, "ok" if rows else "empty"
+        except OverflowError:
+            return None, "incomplete"
         except asyncio.TimeoutError:
             return None, "timeout"
         except Exception:
@@ -102,6 +105,8 @@ async def async_read_port_telemetry(engine: Any, user: Any, target: Any) -> dict
     high, high_status = high_result
     speed, speed_status = speed_result
     statuses, oper_status = status_result
+    if len(names) > MAX_PORTS or "incomplete" in (high_status, speed_status, oper_status):
+        return {"status": "incomplete", "reason": "row_limit", "ports": []}
     ports = parse_port_telemetry(names, high or [], speed or [], statuses or [])
     return {
         "status": "ok",
@@ -115,3 +120,64 @@ async def async_read_port_telemetry(engine: Any, user: Any, target: Any) -> dict
         },
         "ports": ports,
     }
+
+
+def _valid_port_snapshot(record: dict[str, Any]) -> bool:
+    """Only keep a usable IF-MIB snapshot, not an empty or malformed walk."""
+    if record.get("port_telemetry_status") != "ok":
+        return False
+    try:
+        rows = json.loads(record.get("port_telemetry", "null"))
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(rows, list) or not 0 < len(rows) <= MAX_PORTS:
+        return False
+    indices = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return False
+        index, name = row.get("if_index"), row.get("interface_name")
+        if type(index) is not int or index <= 0 or index in indices or not isinstance(name, str) or not name:
+            return False
+        indices.add(index)
+    return True
+
+
+def merge_port_telemetry(previous, record, attempt, observed_at) -> bool:
+    """Retain last-observed IF-MIB values on failure, never refresh their age.
+
+    The latest attempt status is separate from the retained snapshot status.
+    Only a complete, usable new snapshot may be persisted or used as fresh
+    port evidence. Individual missing measurements in a usable new snapshot
+    are not filled from history.
+    """
+    fresh = _valid_port_snapshot(attempt)
+    saved = attempt if fresh else previous if _valid_port_snapshot(previous) else {}
+    saved_values = {
+        key: value for key, value in saved.items()
+        if key in {"port_telemetry", "port_telemetry_status", "port_telemetry_reason",
+                   "port_telemetry_columns", "port_telemetry_count"}
+    }
+    stamp = observed_at if fresh else saved.get("port_telemetry_observed_at") or saved.get("last_run")
+    for key in list(record):
+        if key == "port_telemetry" or key.startswith("port_telemetry_"):
+            record.pop(key)
+    record.update(saved_values)
+    if saved_values and stamp:
+        record["port_telemetry_observed_at"] = stamp
+    if "port_telemetry_status" in attempt:
+        status = attempt["port_telemetry_status"]
+        if status == "ok" and not fresh:
+            status = "incomplete"
+        record["port_telemetry_attempt_status"] = status
+        record["port_telemetry_attempt_at"] = observed_at
+        if attempt.get("port_telemetry_reason"):
+            record["port_telemetry_attempt_reason"] = attempt["port_telemetry_reason"]
+        if not saved_values:
+            record["port_telemetry_status"] = status
+    elif previous.get("port_telemetry_attempt_status"):
+        for key in ("port_telemetry_attempt_status", "port_telemetry_attempt_at",
+                    "port_telemetry_attempt_reason"):
+            if key in previous:
+                record[key] = previous[key]
+    return fresh

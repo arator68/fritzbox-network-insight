@@ -1,0 +1,225 @@
+"""Read registry metadata without treating shared records as independent evidence."""
+import re
+
+DOMAIN = "fritzbox_network_insight"
+FIELDS = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
+
+
+def normalize_mac(value):
+    value = re.sub(r"[:-]", "", str(value)).lower()
+    return value if re.fullmatch(r"[0-9a-f]{12}", value) else None
+
+
+def registry_observations(devices, entry_domains):
+    matches = {}
+    for device in devices:
+        domains = {entry_domains.get(entry) for entry in device.config_entries}
+        external = sorted(d for d in domains if d and d != DOMAIN)
+        own = DOMAIN in domains or any(domain == DOMAIN for domain, _ in device.identifiers)
+        for kind, value in device.connections:
+            mac = normalize_mac(value) if kind == "mac" else None
+            if mac:
+                matches.setdefault(mac, []).append((device, external, own))
+    result = {}
+    for mac, candidates in matches.items():
+        external = [item for item in candidates if item[1]]
+        if not external:
+            continue
+        if len(candidates) != 1:
+            result[mac] = {"status": "ambiguous", "candidates": [
+                {"integrations": domains, "own_registry": own,
+                 "metadata": {field: value for field in FIELDS
+                              if isinstance(value := getattr(device, field, None), str) and value.strip()}}
+                for device, domains, own in candidates
+            ]}
+            continue
+        device, domains, own = external[0]
+        result[mac] = {
+            "status": "shared_registry" if own else "external_registry",
+            "integrations": domains,
+            "metadata": {field: value for field in FIELDS
+                         if isinstance(value := getattr(device, field, None), str) and value.strip()},
+        }
+    return result
+
+
+def read_registry(hass):
+    from homeassistant.helpers import device_registry as dr
+    domains = {entry.entry_id: entry.domain for entry in hass.config_entries.async_entries()}
+    return registry_observations(dr.async_get(hass).devices.values(), domains)
+
+
+def _normalized_identity(value):
+    """Compare registry identity strings without guessing missing properties."""
+    return " ".join(str(value or "").strip().casefold().split())
+
+
+def _normalized_model(value):
+    return _normalized_identity(value).removesuffix(" series")
+
+
+def resolve_registry_software(observation, identification):
+    """Accept software only from independent, corroborated registry records.
+
+    A MAC match alone cannot distinguish a tracker from the actual device.
+    Require matching manufacturer, model and serial from protocol identity.
+    Multiple integrations sharing one record cannot establish provenance.
+    """
+    if not isinstance(observation, dict):
+        return {}
+    manufacturer = _normalized_identity(identification.get("device_manufacturer"))
+    model = _normalized_model(identification.get("device_model"))
+    serial = _normalized_identity(identification.get("device_serial_number"))
+    if not manufacturer or not model or serial in {"", "unknown", "none", "n/a", "not available"}:
+        return {}
+    status = observation.get("status")
+    if status == "external_registry":
+        candidates = [observation]
+    elif status == "ambiguous":
+        candidates = observation.get("candidates", [])
+    else:
+        return {}
+    versions = {}
+    for candidate in candidates:
+        domains = candidate.get("integrations", [])
+        if candidate.get("own_registry") or len(domains) != 1 or DOMAIN in domains:
+            continue
+        metadata = candidate.get("metadata", {})
+        if (_normalized_identity(metadata.get("manufacturer")) != manufacturer
+                or model not in {_normalized_model(metadata.get("model")),
+                                 _normalized_model(metadata.get("model_id"))}
+                or _normalized_identity(metadata.get("serial_number")) != serial):
+            continue
+        version = metadata.get("sw_version")
+        if not isinstance(version, str) or version.strip().casefold() in {"", "unknown", "none", "n/a", "not available"}:
+            continue
+        versions.setdefault(version.strip(), set()).update(domains)
+    if len(versions) != 1:
+        return {}
+    version, domains = next(iter(versions.items()))
+    return {"registry_software_version": version,
+            "registry_software_integrations": sorted(domains)}
+
+
+# Explicit source policy, not a list of device models or MAC addresses.
+# Add another domain only after verifying its registry metadata provenance.
+DEVICE_IDENTITY_DOMAINS = frozenset({
+    "shelly", "meross_lan", "reolink", "tapo_control", "tplink",
+    "synology_dsm", "hue", "brother", "sonos", "esphome", "wled",
+    "androidtv_remote", "samsungtv",
+})
+IDENTITY_FIELDS = {
+    "manufacturer": "device_manufacturer",
+    "model": "device_model",
+    "model_id": "device_model_id",
+    "hw_version": "device_hardware_version",
+    "sw_version": "device_software_version",
+    "serial_number": "device_serial_number",
+}
+
+
+def _usable_value(value):
+    return (isinstance(value, str) and 0 < len(value.strip()) <= 256
+            and value.strip().casefold() not in {"unknown", "none", "n/a", "not available", "unbekannt"})
+
+
+def resolve_registry_identity(observation, authoritative):
+    """Supplement identity from independent, explicitly trusted device integrations.
+
+    A MAC match selects candidates, never hostnames or IP addresses. Generic
+    trackers, own/shared records, and conflicting trusted records cannot supply
+    identity. Existing protocol metadata takes precedence.
+    """
+    if not isinstance(observation, dict):
+        return {}, {}
+    if observation.get("status") == "external_registry":
+        candidates = [observation]
+    elif observation.get("status") == "ambiguous":
+        candidates = observation.get("candidates", [])
+    else:
+        return {}, {}
+    trusted = []
+    for candidate in candidates:
+        domains = candidate.get("integrations", [])
+        if candidate.get("own_registry") or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS:
+            continue
+        metadata = candidate.get("metadata", {})
+        if not _usable_value(metadata.get("manufacturer")) or not any(
+            _usable_value(metadata.get(key)) for key in ("model", "model_id")
+        ):
+            continue
+        trusted.append((domains[0], metadata))
+    if not trusted:
+        return {}, {}
+    # A conflicting core identity invalidates the entire candidate set.
+    for key, normalize in (("manufacturer", _normalized_identity), ("model", _normalized_model),
+                           ("model_id", _normalized_identity), ("serial_number", _normalized_identity)):
+        values = {normalize(meta[key]) for _, meta in trusted if _usable_value(meta.get(key))}
+        existing = authoritative.get(IDENTITY_FIELDS[key])
+        if _usable_value(existing):
+            values.add(normalize(existing))
+        if len(values) > 1:
+            return {}, {}
+    # A model-ID-only source is valid on its own. If another source has only
+    # a model name, require a matching normalized token before combining
+    # them. Never assume that arbitrary names and IDs denote the same model.
+    # A source reporting both fields can corroborate either independently.
+    identities = [meta for _, meta in trusted]
+    identities.append({
+        "model": authoritative.get("device_model"),
+        "model_id": authoritative.get("device_model_id"),
+    })
+    model_only = {
+        _normalized_model(meta["model"]) for meta in identities
+        if _usable_value(meta.get("model")) and not _usable_value(meta.get("model_id"))
+    }
+    id_only = {
+        _normalized_model(meta["model_id"]) for meta in identities
+        if _usable_value(meta.get("model_id")) and not _usable_value(meta.get("model"))
+    }
+    bridged = any(_usable_value(meta.get("model")) and _usable_value(meta.get("model_id"))
+                  for meta in identities)
+    if model_only and id_only and not bridged and model_only != id_only:
+        return {}, {}
+    values, sources = {}, {}
+    for key, field in IDENTITY_FIELDS.items():
+        if authoritative.get(field) or (key == "sw_version" and authoritative.get("device_firmware_version")):
+            continue
+        observations = {}
+        for domain, metadata in trusted:
+            if _usable_value(metadata.get(key)):
+                observations.setdefault(metadata[key].strip(), set()).add(domain)
+        if len(observations) == 1:
+            value, domains = next(iter(observations.items()))
+            values[field] = value
+            sources[field] = {"source": "ha_registry", "integrations": sorted(domains)}
+    return values, sources
+
+
+def registry_projection_changes(device, markers, values, authoritative, mac_vendor=None):
+    """Project only our own fields; retract only values we previously wrote.
+
+    Markers are stored separately from protocol identity and survive restart.
+    The caller must verify exclusive ownership of the target registry record.
+    """
+    changes = {}
+    next_markers = dict(markers)
+    for registry_key, field in IDENTITY_FIELDS.items():
+        marker = "registry_identity_projected_" + registry_key
+        previous = markers.get(marker)
+        current = getattr(device, registry_key, None)
+        desired = values.get(field)
+        baseline = authoritative.get(field)
+        if registry_key == "sw_version":
+            baseline = baseline or authoritative.get("device_firmware_version")
+        if registry_key == "manufacturer":
+            baseline = baseline or mac_vendor
+        if desired:
+            if current != desired:
+                changes[registry_key] = desired
+            next_markers[marker] = desired
+        elif previous is not None:
+            if current == previous and current != baseline:
+                changes[registry_key] = baseline
+            next_markers.pop(marker, None)
+    return changes, next_markers

@@ -38,7 +38,7 @@ class WlanConnectionMetadataTests(unittest.TestCase):
         mesh = {"aliases": {self.PEER: self.PEER},
                 "nodes": [{"mac": self.PEER, "name": "Repeater-Flur.koch.local"}]}
         observed = module.connection_metadata(self.MAC, host, details, {}, mesh)
-        self.assertEqual(observed["role"]["value"], "WLAN-Client")
+        self.assertEqual(observed["role"]["value"], "Endgerät")
         self.assertEqual(observed["band"]["value"], "5 GHz")
         self.assertEqual(observed["peer"]["value"], "Repeater-Flur.koch.local")
         self.assertEqual(observed["peer"]["connection_scope"], "avm_reported_wlan_link")
@@ -111,6 +111,52 @@ class WlanConnectionMetadataTests(unittest.TestCase):
             self.assertEqual(
                 module.connection_metadata(self.MAC, host, details, {}, {}), {}
             )
+
+
+    def _repeater_metadata(self, links, aliases=None):
+        router = "04:B4:FE:18:79:65"
+        client = self.MAC
+        details = details_module.DeviceDetails(self.PEER)
+        for peer in (router, client):
+            details.add("mesh_reported_link", {
+                "peer_mac": peer, "link_type": "WLAN", "link_state": "CONNECTED",
+            }, source="avm_mesh")
+        hosts = {
+            router: {"name": "Router"},
+            client: {"name": "Client"},
+        }
+        return module.connection_metadata(
+            self.PEER, {"active": True, "interface_type": "802.11", "device_type": "repeater"},
+            details, hosts, {"links": links, "aliases": aliases or {}},
+        )
+
+    def _link(self, source, target, source_interface, target_interface, state="CONNECTED"):
+        return {"source_mac": source, "target_mac": target,
+                "source_interface": source_interface, "target_interface": target_interface,
+                "link_type": "WLAN", "link_state": state}
+
+    def test_repeater_dual_band_uplink_not_downstream_clients(self):
+        router = "04:B4:FE:18:79:65"
+        radio = "04:B4:FE:18:79:67"
+        links = [
+            self._link(self.PEER, router, "UPLINK:2G:0", "AP:2G:0"),
+            self._link(radio, self.PEER, "AP:5G:0", "UPLINK:5G:0"),
+            self._link(self.PEER, self.MAC, "AP:2G:0", None),
+        ]
+        observed = self._repeater_metadata(links, {radio: router})
+        self.assertEqual(observed["peer"]["peer_mac"], router)
+        self.assertEqual(observed["peer"]["value"], "Router")
+
+    def test_repeater_without_explicit_uplink_does_not_select_client(self):
+        links = [self._link(self.PEER, self.MAC, "AP:2G:0", None),
+                 self._link(self.PEER, "04:B4:FE:18:79:65",
+                            "UPLINK:2G:0", "AP:2G:0", "DISCONNECTED")]
+        self.assertNotIn("peer", self._repeater_metadata(links))
+
+    def test_repeater_with_conflicting_upstream_macs_remains_unassigned(self):
+        links = [self._link(self.PEER, "04:B4:FE:18:79:65", "UPLINK:2G:0", "AP:2G:0"),
+                 self._link(self.PEER, self.MAC, "UPLINK:5G:0", "AP:5G:0")]
+        self.assertNotIn("peer", self._repeater_metadata(links))
 
 
 if __name__ == "__main__":

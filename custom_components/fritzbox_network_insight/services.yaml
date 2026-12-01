@@ -25,3 +25,7 @@ topology_view:
       required: false
       selector:
         text:
+
+network_center_entries:
+  name: Network Center instances
+  description: Return the IDs and display names of loaded Network Insight instances for the card editor. Read-only.
