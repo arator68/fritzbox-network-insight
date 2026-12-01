@@ -1,3 +1,12 @@
+# Arbeitsstand – ICMP-Prüfmodi (01.12.2026)
+
+- Branch `feature/icmp-presence-modes` auf Basis von develop nach PR #60.
+- Neue Optionen: deaktiviert, alle bekannten Geräte automatisch prüfen, nur ausgewählte Geräte. Neue Konfigurationen starten mit automatisch; vorhandene Installationen ohne Modus behalten ihre bisherige MAC-Auswahl (ohne Auswahl deaktiviert). Gespeicherte Einzelauswahl bleibt beim Moduswechsel erhalten. Automatischer Modus verwendet die aktuelle Hostliste, nicht IP-Bereichsscans.
+- Unveränderte Probegrenzen (8 Ziele/Zyklus, 4 gleichzeitig, mindestens 60 s zwischen Versuchen pro Gerät), lokale IPv4, eindeutige IP/MAC-Zuordnung und ARP-Nachweis. Kein Offline-Nachweis bei fehlender Antwort. Separate LAN-Port-Wiederherstellungsprüfung bleibt auch bei deaktiviertem allgemeinem ICMP-Modus erhalten.
+- DE/EN-Optionsdialoge und Regressionstests ergänzt. CI und HA-Praxistest offen. DNS-/IP-Wiederverwendung weiterhin zurückgestellt.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #60)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #60](https://github.com/arator68/fritzbox-network-insight/pull/60), Merge-Commit `69b37080e41a98dd983153024106a6e2acc10d9b`. Technischer PR-Head `45064cf562ab8120352cb484d8f60bf2ea8ad5f7`. Main unverändert.

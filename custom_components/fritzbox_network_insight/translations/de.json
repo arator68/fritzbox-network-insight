@@ -247,9 +247,9 @@
       },
       "icmp": {
         "title": "ICMP-Statusprüfung",
-        "description": "Wähle Geräte für zusätzliche Ping-Abfragen. Nur Geräte ohne Online-Nachweis von FRITZ!Box oder SNMP werden geprüft. Eine fehlende Antwort gilt nicht als Offline-Nachweis.",
+        "description": "Wähle, welche bekannten Geräte zusätzlich per Ping geprüft werden. Nur bei fehlendem Online-Nachweis durch FRITZ!Box oder SNMP wird geprüft. Eine fehlende Antwort gilt nicht als Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre ICMP-Wiederherstellungsprüfung.",
         "data": {
-          "devices": "Geräte"
+          "mode": "Prüfmodus"
         }
       },
       "port_status": {
@@ -257,6 +257,13 @@
         "description": "Nur direkt kabelgebundene Endgeräte ohne weiteren Netzwerkzugang auswählen. Der Port wird automatisch ermittelt, nicht fest zugeordnet. Ein beobachteter Portverlust kann Offline auslösen; zusätzliche Ping-Abfragen prüfen die Erreichbarkeit.",
         "data": {
           "devices": "Direkt kabelgebundene Endgeräte"
+        }
+      },
+      "icmp_devices": {
+        "title": "Geräte für ICMP auswählen",
+        "description": "Die Auswahl wird anhand der MAC-Adresse gespeichert und bei einem Moduswechsel beibehalten.",
+        "data": {
+          "devices": "Geräte"
         }
       }
     },

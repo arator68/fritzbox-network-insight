@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .icmp_policy import ICMP_MODES, icmp_configured_devices, icmp_mode
 from .discovery.snmp import async_test_connection
 from .wlan_details import fetch_wlan_devices
 from .fritzbox_client import (
@@ -78,6 +79,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title=host,
                     data=data,
+                    options={"icmp_mode": "all"},
                 )
             errors["base"] = error
 
@@ -126,21 +128,45 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_icmp(self, user_input=None):
-        """Opt in to ICMP presence checks by stable MAC, never an IP range."""
-        hosts = self._snmp_hosts()
-        current = self.config_entry.options.get("icmp_devices", [])
-        current = current if isinstance(current, list) else []
-        choices = sorted(set(hosts) | set(current))
+        """Configure the general ICMP presence-check policy."""
         if user_input is not None:
-            devices = sorted(set(user_input.get("devices", [])) & set(choices))
-            if devices == sorted(set(current)):
-                return self.async_create_entry(title="", data=dict(self.config_entry.options))
-            return self.async_create_entry(
-                title="", data={**self.config_entry.options, "icmp_devices": devices})
+            mode = user_input["mode"]
+            if mode == "selected":
+                return await self.async_step_icmp_devices()
+            if mode in ICMP_MODES:
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, "icmp_mode": mode})
+        labels = {
+            "off": self._label("Deaktiviert", "Disabled"),
+            "all": self._label("Alle bekannten Geräte automatisch prüfen",
+                               "Automatically check all known devices"),
+            "selected": self._label("Nur ausgewählte Geräte prüfen",
+                                    "Check selected devices only"),
+        }
         return self.async_show_form(
             step_id="icmp",
             data_schema=vol.Schema({
-                vol.Required("devices", default=current): selector.SelectSelector(
+                vol.Required("mode", default=icmp_mode(self.config_entry.options)):
+                    selector.SelectSelector(selector.SelectSelectorConfig(
+                        options=[{"value": mode, "label": labels[mode]} for mode in ICMP_MODES],
+                        mode=selector.SelectSelectorMode.LIST)),
+            }),
+        )
+
+    async def async_step_icmp_devices(self, user_input=None):
+        """Edit the saved selection without changing the general mode until saved."""
+        hosts = self._snmp_hosts()
+        current = icmp_configured_devices(self.config_entry.options)
+        choices = sorted(set(hosts) | current)
+        if user_input is not None:
+            devices = sorted(set(user_input.get("devices", [])) & set(choices))
+            return self.async_create_entry(title="", data={
+                **self.config_entry.options, "icmp_mode": "selected", "icmp_devices": devices,
+            })
+        return self.async_show_form(
+            step_id="icmp_devices",
+            data_schema=vol.Schema({
+                vol.Required("devices", default=sorted(current)): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[{"value": mac, "label": f"{hosts.get(mac, {}).get('name') or mac} ({mac})"}
                                  for mac in choices],

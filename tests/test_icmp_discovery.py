@@ -112,3 +112,71 @@ class IcmpProbeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
             icmplib.async_ping.side_effect = icmplib.SocketPermissionError()
             self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
+
+
+policy = load(PACKAGE + ".icmp_policy", ROOT / "icmp_policy.py")
+
+
+class IcmpPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.hosts = {MAC: {"mac": MAC, "ip_address": IP, "active": False}}
+
+    def test_existing_installations_retain_previous_selection(self):
+        self.assertEqual(policy.icmp_mode({}), "off")
+        self.assertEqual(policy.icmp_selected_devices({}, self.hosts), set())
+        opts = {"icmp_devices": [MAC]}
+        self.assertEqual(policy.icmp_mode(opts), "selected")
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC})
+
+    def test_automatic_mode_includes_new_hosts_and_excludes_removed_hosts(self):
+        opts = {"icmp_mode": "all", "icmp_devices": [OTHER]}
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC})
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": "192.168.1.11", "active": False}
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC, OTHER})
+        self.hosts.pop(MAC)
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {OTHER})
+
+    def test_switch_modes_preserves_saved_devices(self):
+        for mode, expected in (("off", set()), ("all", {MAC}), ("selected", {OTHER})):
+            opts = {"icmp_mode": mode, "icmp_devices": [OTHER]}
+            self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), expected)
+            self.assertEqual(policy.icmp_configured_devices(opts), {OTHER})
+
+    def test_automatic_selection_does_not_bypass_probe_filters(self):
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": IP, "active": False}
+        opts = {"icmp_mode": "all"}
+        self.assertEqual(module.select_targets(self.hosts, policy.icmp_selected_devices(opts, self.hosts),
+                                               NETWORKS, {}, 1000), [])
+        self.hosts[OTHER].update(ip_address="192.168.1.11", active=True)
+        self.assertEqual(module.select_targets(self.hosts, policy.icmp_selected_devices(opts, self.hosts),
+                                               NETWORKS, {}, 1000), [(MAC, IP, "eth0")])
+
+    def test_malformed_options_fall_back_to_legacy_behavior(self):
+        self.assertEqual(policy.icmp_mode({"icmp_mode": "bad", "icmp_devices": [MAC]}), "selected")
+        self.assertEqual(policy.icmp_mode({"icmp_devices": None}), "off")
+        self.assertEqual(policy.icmp_mode({"icmp_devices": [None, 42, ""]}), "off")
+
+    def test_coordinator_uses_same_policy_for_discovery_and_status_resolution(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)
+                   and n.name in {"_icmp_selected", "_port_selected", "_apply_device_status"}]
+        ns = {"icmp_selected_devices": policy.icmp_selected_devices, "monotonic": lambda: 1000}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<coordinator policy>", "exec"), ns)
+        coordinator = type("Coordinator", (), {n.name: ns[n.name] for n in methods})()
+        coordinator.entry = SimpleNamespace(options={"icmp_mode": "all", "port_status_devices": [OTHER]})
+        coordinator._device_status = Mock()
+        coordinator._apply_device_status(self.hosts)
+        self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {MAC, OTHER})
+        coordinator.entry.options["icmp_mode"] = "off"
+        coordinator._apply_device_status(self.hosts)
+        self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {OTHER})
+        scan = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_update_data")
+        self.assertTrue(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                            and n.func.attr == "_icmp_selected" and len(n.args) == 1
+                            and isinstance(n.args[0], ast.Name) and n.args[0].id == "indexed"
+                            for n in ast.walk(scan)))

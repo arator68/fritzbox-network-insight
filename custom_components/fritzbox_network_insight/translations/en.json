@@ -247,9 +247,9 @@
       },
       "icmp": {
         "title": "ICMP presence checks",
-        "description": "Select devices for additional ping checks. Only devices without current FRITZ!Box or SNMP online evidence are probed. A missing reply is not proof of being offline.",
+        "description": "Choose which known devices to check for additional positive ping evidence. Devices with current FRITZ!Box or SNMP online evidence are normally skipped. A missing reply is not proof of being offline. Separately enabled LAN port presence checks retain their ICMP recovery checks.",
         "data": {
-          "devices": "Devices"
+          "mode": "Check mode"
         }
       },
       "port_status": {
@@ -257,6 +257,13 @@
         "description": "Select only directly wired endpoints without an alternate network connection. Ports are discovered automatically, not assigned manually. An observed link loss may mark the device offline; additional ping checks verify reachability.",
         "data": {
           "devices": "Directly wired endpoints"
+        }
+      },
+      "icmp_devices": {
+        "title": "Select devices for ICMP",
+        "description": "The selection is saved by MAC address and retained when switching modes.",
+        "data": {
+          "devices": "Devices"
         }
       }
     },

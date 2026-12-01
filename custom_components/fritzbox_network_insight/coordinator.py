@@ -19,6 +19,7 @@ from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .router_device import router_mac
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
+from .icmp_policy import icmp_selected_devices
 from .discovery.port_status import PortStatusMonitor
 from .topology_refresh import TopologyRefresh
 from .refresh_diagnostics import RefreshDiagnostics
@@ -432,9 +433,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 _LOGGER.exception("Could not persist device identification")
 
-    def _icmp_selected(self):
-        values = self.entry.options.get("icmp_devices", [])
-        return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
+    def _icmp_selected(self, hosts):
+        return icmp_selected_devices(self.entry.options, hosts)
 
     def _port_selected(self):
         values = self.entry.options.get("port_status_devices", [])
@@ -443,7 +443,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def _apply_device_status(self, hosts) -> None:
         configured = self.entry.options.get("snmp_devices", {})
         self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic(),
-                                  icmp_selected=self._icmp_selected() | self._port_selected(),
+                                  icmp_selected=self._icmp_selected(hosts) | self._port_selected(),
                                   port_selected=self._port_selected())
 
     async def async_record_manual_discovery(
@@ -1004,7 +1004,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         except Exception:
             _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
-        selected = self._icmp_selected() | self._port_selected()
+        selected = self._icmp_selected(indexed) | self._port_selected()
         if selected:
             try:
                 responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
