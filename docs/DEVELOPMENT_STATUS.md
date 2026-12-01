@@ -1,9 +1,18 @@
-# Arbeitsstand – Marketplace-Entwicklungs-Releases (01.12.2026)
+# Aktueller Entwicklungsstand – Marketplace-Releases (01.12.2026)
 
-- Automatische GitHub-Pre-Releases für erfolgreich validierte aktuelle develop-Pushes, manuelle Test-Releases über Validate → Run workflow für feature/fix-Branches und develop. Kein Release bei regulärem Feature-Push, PR, Tag oder main; Release-Job separat mit contents:write, Validierung nur lesend.
-- Marketplace-Metadaten `hacs.json`, vollständiges Integrations-ZIP mit automatisch generierter Manifest-Version aus Validate-Laufnummer (Retry-Suffix), unveränderter Source-Manifest-Version und Tag auf exakt geprüftem Commit. Kein stabiler Release, keine Änderung des Integrationscodes, der Entity-IDs oder der Karte.
-- Neue Paket-Regressionstests; alle bisherigen 394 Tests bleiben unverändert. Separate main-Metadaten-Änderung für Repository-Erkennung; keine Übernahme des Entwicklungs-Runtimes. CI, erste tatsächliche Veröffentlichung, Marketplace-Übernahme bestehender Installation und Update-Test noch offen.
+- [PR #65](https://github.com/arator68/fritzbox-network-insight/pull/65) nach develop gemergt (`53d6f1bc689cc4c6733452be284e8636606c3c74`), [PR #66](https://github.com/arator68/fritzbox-network-insight/pull/66) nach main gemergt (ausschließlich `hacs.json`, keine Runtime-Änderung). Beide CI-Validierungen erfolgreich; develop 398 Tests, davon vier neue Paket-/Versionierungstests.
+- [Validate #1515](https://github.com/arator68/fritzbox-network-insight/actions/runs/46710701058) hat auf develop das erste [Pre-Release 0.2.0-dev.1515](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.2.0-dev.1515) erfolgreich veröffentlicht; Tag zeigt auf den exakt validierten Merge-Commit, Installationsasset `fritzbox_network_insight.zip` vorhanden.
+- Automatische Veröffentlichung nach erfolgreicher Validierung des aktuellen develop-Heads; manuelle Validierung/Veröffentlichung für aktualisierte feature/fix-Branches per Actions → Validate → Run workflow. Reguläre PRs und Feature-Pushes, Tags sowie main veröffentlichen nicht. Kein stabiler Release. Separater Release-Job mit contents:write; Validierung lesend.
+- Installations-ZIP enthält die gesamte Integration einschließlich Netzwerk-Karte und Übersetzungen; Version im Paket aus CI-Laufnummer (Retry-Suffix), Source-Manifest unverändert. Kein Eingriff in Integrationskonfiguration, Entity-IDs oder Runtime.
+- Automatischer Release praktisch auf GitHub bestätigt. Manueller Feature-Dispatch, Marketplace-Übernahme bestehender Installation, Aktualisierungsverhalten und HA-Praxistest weiterhin offen. Jeder weitere validierte develop-Push, auch ein Dokumentationscommit, kann einen neueren Pre-Release erzeugen.
 - Anleitung: [MARKETPLACE_RELEASES.md](MARKETPLACE_RELEASES.md).
+
+## Weitere offene Arbeiten
+
+- Marketplace-Installation und manuelles Feature-Release praktisch verifizieren.
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
 
 ---
 
