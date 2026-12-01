@@ -284,3 +284,399 @@ class RegistryHostNameTests(unittest.TestCase):
         self.router_mac.return_value = self.mac
         self.run_refresh()
         self.registry.async_update_device.assert_not_called()
+
+
+class MerossRegistryIdentityTests(unittest.TestCase):
+    def candidate(self, **metadata):
+        return {"integrations": ["meross_lan"], "own_registry": False,
+                "metadata": {"manufacturer": "Meross", "model": "MSS310",
+                             "hw_version": "2.0.0", "sw_version": "2.1.0", **metadata}}
+
+    def resolve(self, *candidates, authoritative=None):
+        return module.resolve_registry_identity(
+            {"status": "ambiguous", "candidates": list(candidates)}, authoritative or {})
+
+    def test_meross_registry_metadata_is_matched_by_network_mac(self):
+        candidate = self.candidate()
+        device = SimpleNamespace(config_entries={"meross-entry"},
+                                 identifiers={("meross_lan", "test-device")},
+                                 connections={("mac", "AA:BB:CC:DD:EE:FF")},
+                                 **candidate["metadata"])
+        tracker = SimpleNamespace(config_entries={"fritz-entry"}, identifiers=set(),
+                                  connections={("mac", "aa-bb-cc-dd-ee-ff")},
+                                  manufacturer="FRITZ!", model="FRITZ!Box Tracked device",
+                                  sw_version="old")
+        child = SimpleNamespace(config_entries={"meross-entry"},
+                                identifiers={("meross_lan", "test-child")}, connections=set(),
+                                manufacturer="Meross", model="Unrelated child")
+        observation = module.registry_observations(
+            [device, tracker, child], {"meross-entry": "meross_lan", "fritz-entry": "fritz"})
+        self.assertEqual(set(observation), {"aabbccddeeff"})
+        values, sources = module.resolve_registry_identity(observation["aabbccddeeff"], {})
+        self.assertEqual(values, {"device_manufacturer": "Meross", "device_model": "MSS310",
+                                  "device_hardware_version": "2.0.0",
+                                  "device_software_version": "2.1.0"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(source == {"source": "ha_registry", "integrations": ["meross_lan"]}
+                            for source in sources.values()))
+
+    def test_single_external_record_and_missing_optional_fields(self):
+        record = {"status": "external_registry", **self.candidate(hw_version=None, sw_version="")}
+        values, sources = module.resolve_registry_identity(record, {})
+        self.assertEqual(values, {"device_manufacturer": "Meross", "device_model": "MSS310"})
+        self.assertNotIn("device_model_id", values)
+        self.assertNotIn("device_serial_number", values)
+        self.assertEqual(set(sources), set(values))
+
+    def test_shared_own_and_unverified_domains_are_not_trusted(self):
+        own = {**self.candidate(), "own_registry": True}
+        shared = {**self.candidate(), "integrations": ["meross_lan", "fritz"]}
+        cloud = {**self.candidate(), "integrations": ["meross_cloud"]}
+        self.assertEqual(self.resolve(own, shared, cloud), ({}, {}))
+        self.assertEqual(module.resolve_registry_identity(
+            {"status": "shared_registry", **self.candidate()}, {}), ({}, {}))
+
+    def test_conflicting_identity_rejected_without_order_dependence(self):
+        meross = self.candidate()
+        shelly = RegistryIdentityTests().candidate()
+        for candidates in ((meross, shelly), (shelly, meross),
+                           (meross, self.candidate(model="Other"))):
+            self.assertEqual(self.resolve(*candidates), ({}, {}))
+        self.assertEqual(self.resolve(meross, authoritative={"device_manufacturer": "Other"}),
+                         ({}, {}))
+
+    def test_existing_protocol_metadata_wins_and_firmware_conflict_is_omitted(self):
+        values, _ = self.resolve(self.candidate(), authoritative={
+            "device_model": "MSS310", "device_firmware_version": "3.0.0"})
+        self.assertNotIn("device_model", values)
+        self.assertNotIn("device_software_version", values)
+        values, sources = self.resolve(self.candidate(), self.candidate(sw_version="2.2.0"))
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        self.assertEqual(values["device_model"], "MSS310")
+
+    def test_firmware_updates_and_withdrawal_use_existing_projection_policy(self):
+        device = SimpleNamespace(manufacturer="Vendor", model=None, sw_version=None, hw_version=None)
+        values, _ = self.resolve(self.candidate())
+        changes, markers = module.registry_projection_changes(device, {}, values, {}, "Vendor")
+        for field, value in changes.items():
+            setattr(device, field, value)
+        newer, _ = self.resolve(self.candidate(sw_version="2.2.0"))
+        changes, markers = module.registry_projection_changes(device, markers, newer, {})
+        self.assertEqual(changes, {"sw_version": "2.2.0"})
+        device.sw_version = "2.2.0"
+        changes, markers = module.registry_projection_changes(device, markers, {}, {}, "Vendor")
+        self.assertEqual(changes, {"manufacturer": "Vendor", "model": None,
+                                   "sw_version": None, "hw_version": None})
+        self.assertEqual(markers, {})
+
+
+class CameraRegistryIdentityTests(unittest.TestCase):
+    hub_mac = "AA:BB:CC:DD:EE:01"
+    camera_mac = "AA:BB:CC:DD:EE:02"
+    tapo_mac = "AA:BB:CC:DD:EE:03"
+
+    def device(self, domain, name, mac, **metadata):
+        return SimpleNamespace(
+            config_entries={domain + "-entry"},
+            identifiers={(domain, name)},
+            connections={("mac", mac)} if mac else set(),
+            **metadata,
+        )
+
+    def observations(self, *devices):
+        return module.registry_observations(devices, {
+            domain + "-entry": domain for domain in
+            ("reolink", "tapo_control", "fritz", "shelly", "tplink", "unverified", module.DOMAIN)
+        })
+
+    def reolink(self, name="hub", mac=hub_mac, **metadata):
+        fields = {"manufacturer": "Reolink", "model": "Home Hub",
+                  "model_id": "test-item", "hw_version": "test-hardware",
+                  "sw_version": "v1.2.3", "serial_number": "TEST-UID"}
+        fields.update(metadata)
+        return self.device("reolink", name, mac, **fields)
+
+    def tapo(self, **metadata):
+        fields = {"manufacturer": "TP-Link", "model": "C200",
+                  "hw_version": "3.0", "sw_version": "1.3.0"}
+        fields.update(metadata)
+        return self.device("tapo_control", "camera", self.tapo_mac, **fields)
+
+    def resolve(self, observations, mac, authoritative=None):
+        return module.resolve_registry_identity(
+            observations.get(module.normalize_mac(mac)), authoritative or {})
+
+    def test_reolink_hub_and_camera_with_distinct_macs(self):
+        hub = self.reolink()
+        camera = self.reolink("camera", self.camera_mac, model="RLC-810A",
+                              model_id="camera-item", serial_number="CAMERA-UID")
+        observations = self.observations(hub, camera)
+        values, sources = self.resolve(observations, self.hub_mac)
+        self.assertEqual(values["device_model"], "Home Hub")
+        self.assertEqual(values["device_serial_number"], "TEST-UID")
+        self.assertEqual(values["device_model_id"], "test-item")
+        self.assertEqual(values["device_hardware_version"], "test-hardware")
+        self.assertEqual(values["device_software_version"], "v1.2.3")
+        self.assertEqual(values["device_manufacturer"], "Reolink")
+        self.assertTrue(all(s == {"source": "ha_registry", "integrations": ["reolink"]}
+                            for s in sources.values()))
+        camera_values, _ = self.resolve(observations, self.camera_mac)
+        self.assertEqual(camera_values["device_model"], "RLC-810A")
+        self.assertEqual(camera_values["device_serial_number"], "CAMERA-UID")
+
+    def test_child_without_network_mac_does_not_inherit_hub_identity(self):
+        child = self.reolink("camera-channel", None, model="Camera",
+                             serial_number="CHILD-UID")
+        child.via_device_id = "hub"
+        child.connections = {("bluetooth", self.camera_mac)}
+        observations = self.observations(self.reolink(), child)
+        self.assertEqual(set(observations), {module.normalize_mac(self.hub_mac)})
+        self.assertEqual(self.resolve(observations, self.camera_mac), ({}, {}))
+        self.assertEqual(self.resolve(observations, self.hub_mac)[0]["device_model"],
+                         "Home Hub")
+
+    def test_conflicting_hub_and_camera_mac_is_rejected(self):
+        hub = self.reolink()
+        child = self.reolink("camera-channel", self.hub_mac, model="Camera",
+                             serial_number="CHILD-UID")
+        for devices in ((hub, child), (child, hub)):
+            self.assertEqual(self.resolve(self.observations(*devices), self.hub_mac), ({}, {}))
+
+    def test_tapo_metadata_and_provenance_without_invented_fields(self):
+        camera = self.tapo()
+        tracker = self.device("fritz", "tracker", self.tapo_mac.lower().replace(":", "-"),
+                              manufacturer="FRITZ!", model="Tracked device")
+        values, sources = self.resolve(self.observations(camera, tracker), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "C200",
+                                  "device_hardware_version": "3.0",
+                                  "device_software_version": "1.3.0"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(s == {"source": "ha_registry", "integrations": ["tapo_control"]}
+                            for s in sources.values()))
+
+    def test_camera_sources_do_not_override_authoritative_protocol_metadata(self):
+        observations = self.observations(self.tapo())
+        values, sources = self.resolve(observations, self.tapo_mac, {
+            "device_model": "C200", "device_firmware_version": "2.0"})
+        self.assertNotIn("device_model", values)
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        self.assertEqual(self.resolve(observations, self.tapo_mac, {
+            "device_model": "different"}), ({}, {}))
+
+    def test_shared_camera_records_and_unapproved_domain_rejected(self):
+        for camera in (self.reolink(), self.tapo()):
+            mac = next(iter(camera.connections))[1]
+            camera.config_entries.add(module.DOMAIN + "-entry")
+            self.assertEqual(self.resolve(self.observations(camera), mac), ({}, {}))
+        other = self.device("unverified", "device", self.tapo_mac,
+                            manufacturer="TP-Link", model="C200")
+        self.assertEqual(self.resolve(self.observations(other), self.tapo_mac), ({}, {}))
+
+    def test_conflicting_tapo_and_reolink_records_rejected(self):
+        camera = self.tapo()
+        other = self.reolink("other-camera", self.tapo_mac)
+        self.assertEqual(self.resolve(self.observations(camera, other), self.tapo_mac), ({}, {}))
+
+    def test_camera_firmware_conflict_and_missing_optional_fields(self):
+        first = self.tapo(hw_version=None)
+        second = self.tapo(sw_version="1.4.0", hw_version=None)
+        values, sources = self.resolve(self.observations(first, second), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "C200"})
+        self.assertEqual(set(sources), set(values))
+
+
+class OfficialTPLinkRegistryIdentityTests(unittest.TestCase):
+    hub_mac = CameraRegistryIdentityTests.hub_mac
+    camera_mac = CameraRegistryIdentityTests.camera_mac
+    tapo_mac = CameraRegistryIdentityTests.tapo_mac
+    device = CameraRegistryIdentityTests.device
+    observations = CameraRegistryIdentityTests.observations
+    tapo = CameraRegistryIdentityTests.tapo
+    resolve = CameraRegistryIdentityTests.resolve
+
+    def tplink(self, name="plug", mac=CameraRegistryIdentityTests.tapo_mac, **metadata):
+        fields = {"manufacturer": "TP-Link", "model": "P110",
+                  "hw_version": "1.0", "sw_version": "1.2.3"}
+        fields.update(metadata)
+        return self.device("tplink", name, mac, **fields)
+
+    def test_tplink_metadata_and_provenance(self):
+        plug = self.tplink()
+        values, sources = self.resolve(self.observations(plug), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "P110",
+                                  "device_hardware_version": "1.0",
+                                  "device_software_version": "1.2.3"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(source == {"source": "ha_registry", "integrations": ["tplink"]}
+                            for source in sources.values()))
+
+    def test_tplink_hub_child_without_network_mac_is_not_assigned(self):
+        hub = self.tplink("hub", self.hub_mac, model="H100")
+        child = self.tplink("child", None, model="T100")
+        child.via_device_id = "hub"
+        observations = self.observations(hub, child)
+        self.assertEqual(set(observations), {module.normalize_mac(self.hub_mac)})
+        self.assertEqual(self.resolve(observations, self.camera_mac), ({}, {}))
+        self.assertEqual(self.resolve(observations, self.hub_mac)[0]["device_model"], "H100")
+
+    def test_independent_tplink_and_tapo_agreement_retains_both_sources(self):
+        camera = self.tapo()
+        other = self.tplink(model="C200", hw_version="3.0", sw_version="1.3.0")
+        values, sources = self.resolve(self.observations(camera, other), self.tapo_mac)
+        self.assertEqual(values["device_model"], "C200")
+        self.assertEqual(values["device_software_version"], "1.3.0")
+        self.assertTrue(all(source["integrations"] == ["tapo_control", "tplink"]
+                            for source in sources.values()))
+
+    def test_conflicting_tplink_and_tapo_models_are_rejected(self):
+        camera = self.tapo()
+        other = self.tplink()
+        for devices in ((camera, other), (other, camera)):
+            self.assertEqual(self.resolve(self.observations(*devices), self.tapo_mac), ({}, {}))
+
+    def test_shared_tplink_tapo_record_is_not_independent(self):
+        device = self.tplink(model="C200")
+        device.config_entries.add("tapo_control-entry")
+        self.assertEqual(self.resolve(self.observations(device), self.tapo_mac), ({}, {}))
+
+    def test_tplink_firmware_conflict_and_authoritative_metadata(self):
+        camera = self.tapo()
+        other = self.tplink(model="C200", hw_version="3.0", sw_version="2.0")
+        values, sources = self.resolve(self.observations(camera, other), self.tapo_mac)
+        self.assertEqual(values["device_model"], "C200")
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        values, _ = self.resolve(self.observations(other), self.tapo_mac,
+                                 {"device_firmware_version": "3.0"})
+        self.assertNotIn("device_software_version", values)
+
+
+class AdditionalNetworkRegistryIdentityTests(unittest.TestCase):
+    mac = "AA:BB:CC:DD:EE:04"
+    fixtures = {
+        "synology_dsm": {"manufacturer": "Synology", "model": "DS920+",
+                         "sw_version": "7.2.2"},
+        "hue": {"manufacturer": "Signify", "model_id": "BSB002",
+                "sw_version": "1968096020"},
+        "brother": {"manufacturer": "Brother", "model_id": "HL-3040CN",
+                    "serial_number": "TEST-SERIAL", "sw_version": "1.18"},
+        "sonos": {"manufacturer": "Sonos", "model": "One",
+                  "model_id": "S13", "sw_version": "test-version"},
+        "esphome": {"manufacturer": "Example project", "model": "Network node",
+                    "sw_version": "2026.11.0"},
+        "wled": {"manufacturer": "WLED", "model": "FOSS",
+                 "hw_version": "esp32", "sw_version": "0.15.0"},
+        "androidtv_remote": {"manufacturer": "Example TV", "model": "TV"},
+        "samsungtv": {"manufacturer": "Samsung", "model_id": "TEST-TV"},
+    }
+
+    def device(self, domain, mac=None, **metadata):
+        return SimpleNamespace(
+            config_entries={domain + "-entry"},
+            identifiers={(domain, "test-identifier")},
+            connections={("mac", mac)} if mac else set(),
+            **metadata,
+        )
+
+    def resolve(self, devices, authoritative=None):
+        domains = {entry: entry.removesuffix("-entry")
+                   for device in devices for entry in device.config_entries}
+        observations = module.registry_observations(devices, domains)
+        return module.resolve_registry_identity(
+            observations.get(module.normalize_mac(self.mac)), authoritative or {})
+
+    def test_all_eight_sources_supply_only_their_actual_fields(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                values, sources = self.resolve([self.device(domain, self.mac, **metadata)])
+                expected = {module.IDENTITY_FIELDS[field]: value
+                            for field, value in metadata.items()}
+                self.assertEqual(values, expected)
+                self.assertEqual(set(sources), set(expected))
+                self.assertTrue(all(source == {"source": "ha_registry",
+                                               "integrations": [domain]}
+                                    for source in sources.values()))
+
+    def test_network_mac_required_for_every_source(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                device = self.device(domain, **metadata)
+                device.via_device_id = "hub"
+                device.connections = {("bluetooth", self.mac)}
+                self.assertEqual(self.resolve([device]), ({}, {}))
+                device.connections = {("mac", "AA:BB:CC:DD:EE:05")}
+                self.assertEqual(self.resolve([device]), ({}, {}))
+
+    def test_synology_multiple_reported_macs_do_not_merge_hosts(self):
+        nas = self.device("synology_dsm", self.mac, **self.fixtures["synology_dsm"])
+        second_mac = "AA:BB:CC:DD:EE:05"
+        nas.connections.add(("mac", second_mac))
+        observations = module.registry_observations([nas], {"synology_dsm-entry": "synology_dsm"})
+        self.assertEqual(set(observations), {module.normalize_mac(self.mac),
+                                             module.normalize_mac(second_mac)})
+        for observation in observations.values():
+            values, _ = module.resolve_registry_identity(observation, {})
+            self.assertEqual(values["device_model"], "DS920+")
+
+    def test_hue_bridge_does_not_inherit_zigbee_child_identity(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        bulb = self.device("hue", manufacturer="Signify", model="Zigbee lamp")
+        bulb.connections = {("zigbee", self.mac)}
+        bulb.via_device_id = "bridge"
+        values, _ = self.resolve([bridge, bulb])
+        self.assertEqual(values["device_model_id"], "BSB002")
+        self.assertNotIn("device_model", values)
+
+    def test_model_id_only_source_requires_manufacturer_and_real_id(self):
+        for metadata in ({"model_id": "BSB002"},
+                         {"manufacturer": "Signify", "model_id": "unknown"},
+                         {"manufacturer": "Signify", "model_id": ""},
+                         {"manufacturer": "Signify", "sw_version": "1.0"}):
+            self.assertEqual(self.resolve([self.device("hue", self.mac, **metadata)]),
+                             ({}, {}))
+
+    def test_brother_model_id_corroborates_existing_protocol_model(self):
+        printer = self.device("brother", self.mac, **self.fixtures["brother"])
+        values, sources = self.resolve([printer], {
+            "device_manufacturer": "Brother", "device_model": "HL-3040CN series",
+            "device_serial_number": "TEST-SERIAL",
+        })
+        self.assertEqual(values, {"device_model_id": "HL-3040CN",
+                                  "device_software_version": "1.18"})
+        self.assertEqual(sources["device_software_version"]["integrations"], ["brother"])
+        self.assertEqual(self.resolve([printer], {
+            "device_manufacturer": "Brother", "device_model": "Different model",
+        }), ({}, {}))
+
+    def test_matching_explicit_model_id_allows_different_model_name(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        values, _ = self.resolve([bridge], {
+            "device_manufacturer": "Signify", "device_model": "Hue Bridge",
+            "device_model_id": "BSB002",
+        })
+        self.assertEqual(values, {"device_software_version": "1968096020"})
+
+    def test_disagreeing_model_ids_are_rejected(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        other = self.device("hue", self.mac, manufacturer="Signify", model_id="OTHER")
+        self.assertEqual(self.resolve([bridge, other]), ({}, {}))
+        self.assertEqual(self.resolve([bridge], {"device_model_id": "OTHER"}), ({}, {}))
+
+    def test_model_id_and_model_name_without_corroboration_are_not_combined(self):
+        tv = self.device("samsungtv", self.mac, **self.fixtures["samsungtv"])
+        remote = self.device("androidtv_remote", self.mac, manufacturer="Samsung",
+                             model="Different model")
+        self.assertEqual(self.resolve([tv, remote]), ({}, {}))
+        remote.model = "TEST-TV"
+        values, _ = self.resolve([tv, remote])
+        self.assertEqual(values["device_model_id"], "TEST-TV")
+        self.assertEqual(values["device_model"], "TEST-TV")
+
+    def test_shared_registry_records_remain_untrusted(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                device = self.device(domain, self.mac, **metadata)
+                device.config_entries.add(module.DOMAIN + "-entry")
+                self.assertEqual(self.resolve([device]), ({}, {}))

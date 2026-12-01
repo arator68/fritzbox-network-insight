@@ -1,9 +1,68 @@
 # Arbeitsstand – ICMP-Prüfmodi (01.12.2026)
 
-- Branch `feature/icmp-presence-modes` auf Basis von develop nach PR #60.
+- Branch `feature/icmp-presence-modes` synchronisiert mit develop nach PR #63 (`ce807799828fa8a32cf91a0df9d1302fba1ad6eb`). Alle 13 Registry-Quellen und die erweiterten Diagnoseinformationen bleiben erhalten.
 - Neue Optionen: deaktiviert, alle bekannten Geräte automatisch prüfen, nur ausgewählte Geräte. Neue Konfigurationen starten mit automatisch; vorhandene Installationen ohne Modus behalten ihre bisherige MAC-Auswahl (ohne Auswahl deaktiviert). Gespeicherte Einzelauswahl bleibt beim Moduswechsel erhalten. Automatischer Modus verwendet die aktuelle Hostliste, nicht IP-Bereichsscans.
 - Unveränderte Probegrenzen (8 Ziele/Zyklus, 4 gleichzeitig, mindestens 60 s zwischen Versuchen pro Gerät), lokale IPv4, eindeutige IP/MAC-Zuordnung und ARP-Nachweis. Kein Offline-Nachweis bei fehlender Antwort. Separate LAN-Port-Wiederherstellungsprüfung bleibt auch bei deaktiviertem allgemeinem ICMP-Modus erhalten.
-- DE/EN-Optionsdialoge und Regressionstests ergänzt. CI und HA-Praxistest offen. DNS-/IP-Wiederverwendung weiterhin zurückgestellt.
+- DE/EN-Optionsdialoge und Regressionstests ergänzt. Ursprünglicher Feature-Head `a9dda439` hat [Validate #1469](https://github.com/arator68/fritzbox-network-insight/actions/runs/46641771160) bestanden. Erneute CI für den synchronisierten Stand und HA-Praxistest offen. DNS-/IP-Wiederverwendung weiterhin zurückgestellt.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #63)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #63](https://github.com/arator68/fritzbox-network-insight/pull/63), Merge-Commit `7811d2f0746b2418031639610a8c3d58a2900c78`. Geprüfter Feature-Head `b069185958a714650dd3e031f6127af417a85ca0`. Main unverändert.
+
+## Abgeschlossen: Erweiterte Registry-Geräteidentifikation
+
+- 13 explizit freigegebene Quellen für Geräteidentifikation: `shelly`, `meross_lan`, `reolink`, `tapo_control`, `tplink`, `synology_dsm`, `hue`, `brother`, `sonos`, `esphome`, `wled`, `androidtv_remote`, `samsungtv`.
+- Hersteller und Modell oder Modell-ID erforderlich; fehlende Modellnamen werden nicht erfunden. Bei reinen Modell-ID- und Modellnamen-Datensätzen ohne gemeinsamen Nachweis keine widersprüchliche Kombination. Protokollinformationen haben Vorrang. Unabhängige übereinstimmende Quellen werden feldweise ausgewiesen; geteilte oder widersprüchliche Registry-Identitäten bleiben ausgeschlossen.
+- Ausschließlich Anreicherung bereits erfasster Netzwerkgeräte anhand einer expliziten übereinstimmenden Netzwerk-MAC. Keine Hostanlage aus Registry-Datensätzen, keine Zuordnung über Namen/IP/Hub-Identifier/Bluetooth-MAC, keine Übernahme MAC-loser Child-Geräte. Hue-Bridge statt Zigbee-Kinder; mehrere vom NAS gemeldete MACs führen nicht zur Zusammenführung der Netzwerkhosts. ESPHome-Metadaten können die konfigurierte Projektidentität bezeichnen.
+- Quellenanzeige durch das vorhandene zentrale Modell und die bestehende Karte. Keine zusätzliche Netzwerkabfrage, keine Topologie- oder Kartenänderung.
+- 24 neue Testmethoden in PR #63 einschließlich MAC-Zuordnung, Hub-/Child-Trennung, Modell-ID ohne Modellnamen, Konfliktprüfung, Protokollvorrang und Quellenzuordnung. [Validate #1483](https://github.com/arator68/fritzbox-network-insight/actions/runs/46659096085) für den letzten Feature-Head erfolgreich.
+
+## HA-Praxistests – 01.12.2026
+
+Sieben der 13 Quellen sind anhand von Nutzer-Screenshots praktisch bestätigt:
+
+| Quelle | Gerät | Nachgewiesene Registry-Angaben |
+|---|---|---|
+| shelly | Shelly-Gerät (PR #62) | Hersteller, Modell, Modell-ID, Hardware, Firmware |
+| meross_lan | MSS305-UN (PR #62) | Hersteller, Modell, Hardware, Firmware |
+| reolink | Video Doorbell WiFi | Hersteller, Modell, Hardware, Firmware |
+| tapo_control | TP-Link C200 | Hersteller, Modell, Hardware, Firmware |
+| synology_dsm | DS224+ | Hersteller, Modell, DSM 7.4.1-90080 Update 2 |
+| hue | Hue Bridge BSB002 | Hersteller, Modell, Modell-ID, Firmware |
+| brother | HL-3040CN series | Modell-ID HL-3040CN, Firmware 1.18; vorhandene Hersteller-/Modellinformationen bleiben erhalten |
+
+Alle neuen Praxistest-Screenshots zeigen die jeweilige `ha_registry · <domain>`-Quelle für die tatsächlich ergänzten Identitätsfelder. MAC-Hersteller bleibt separat; Verbindungs- und Statusdiagnosen werden unverändert dargestellt. Die sechs weiteren Quellen `tplink`, `sonos`, `esphome`, `wled`, `androidtv_remote` und `samsungtv` sind durch automatisierte Regressionstests abgedeckt; ein praktischer HA-Nachweis steht dafür noch aus.
+
+## Weitere offene Arbeiten
+
+- [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61): globale ICMP-Prüfmodi bleiben unabhängig; vor Merge aktuellen develop-Stand sowie CI und Praxistest prüfen.
+- DNS-/IP-Wiederverwendungsfehler: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #62)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #62](https://github.com/arator68/fritzbox-network-insight/pull/62), Merge-Commit `35f76f6461a243af2c9b7e2e833b25da41e49094`. Technischer PR-Head `f5c6ea7a90dce4d449015c12b4851ff19aff364c`. Main unverändert.
+
+## Abgeschlossen: Meross-LAN-Geräteidentifikation und Identitätsdiagnosen
+
+- `meross_lan` ist neben Shelly eine explizit vertrauenswürdige Registry-Quelle. Netzwerk-MAC und Hersteller/Modell/Hardware/Firmware stammen aus dem Geräte-Descriptor der [Meross-LAN-Geräteverwaltung](https://github.com/krahabb/meross_lan/blob/master/custom_components/meross_lan/helpers/device.py). Keine Erweiterung auf Meross Cloud. Fehlende Modell-ID und Seriennummer werden nicht erfunden.
+- Bestehende MAC-basierte Zuordnung, Ausschluss eigener/geteilter Registry-Datensätze, Konfliktprüfung, Vorrang vorhandener Protokolldaten, feldweise Quellenangaben und kontrollierte Projektion bleiben unverändert. Keine zusätzlichen Netzwerk- oder Cloud-Abfragen, keine Topologieänderung.
+- Das zentrale `network_center`-Modell liefert feldbezogene `identity_sources` für tatsächlich dargestellte Werte mit expliziter Quellenangabe (Registry samt Integrationsname, explizite Protokollquellen, IEEE MAC-Präfix). Vorhandene Firmware wird angezeigt, falls keine Softwareversion vorliegt. Keine Quellenableitung aus bloßer Geräteklassifizierung. Die Karte rendert nur die gelieferten Quellen mit DE/EN-Beschriftung; keine eigene Quellenauflösung.
+- Zehn neue Regressionstests (sechs Registry-Tests, drei Modelltests, ein Frontend-Test). [Validate #1474](https://github.com/arator68/fritzbox-network-insight/actions/runs/46654429237) für den letzten Feature-Head erfolgreich.
+- HA-Praxistest am 01.12.2026: Meross-Steckdose zeigt Modell mss305-un, Hardware 8.0.0, Firmware 8.3.15. Screenshots bestätigen Hersteller, Modell, Hardware und Firmware mit `ha_registry · meross_lan`; Shelly zeigt diese vier Quellen und zusätzlich Modell-ID mit `ha_registry · shelly`. MAC-Hersteller bleibt `ieee_prefix`, Status und Verbindungsdiagnosen behalten ihre separaten Quellen. Beide Registry-Quellen praktisch bestätigt.
+
+## Weitere offene Arbeiten
+
+- ICMP-Prüfmodi bleiben ein unabhängiger Arbeitsstand in [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61); nicht Bestandteil von PR #62. Vor dessen Merge den aktuellen develop-Stand und die Tests prüfen.
+- DNS-/IP-Wiederverwendungsfehler weiterhin offen, zentrale Zuordnung absichern; keine Frontend-Korrektur.
+- Weitere offene Punkte einschließlich physischem Tablet-Praxistest siehe vorherige Entwicklungsstände.
+
 
 ---
 

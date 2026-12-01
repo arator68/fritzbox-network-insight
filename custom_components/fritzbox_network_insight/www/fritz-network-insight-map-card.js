@@ -292,6 +292,11 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const identity=row(t("manufacturer"),n.device_manufacturer)+row(t("model"),n.device_model)+row(t("model_id"),n.device_model_id)+row(t("hardware"),n.device_hardware_version)+row(t("firmware"),n.device_software_version)+row(t("mac_vendor"),n.mac_vendor);
     const peer=n.peer;
     const connection=row(t("connection_type"),({lan:t("lan"),wlan:t("wlan")})[n.connection_type])+row(t("peer"),peer?.name)+row(t("peer_mac"),peer?.mac);
+    // The backend owns identity provenance; the card only labels and renders it.
+    const identityFields=[["manufacturer","device_manufacturer"],["model","device_model"],["model_id","device_model_id"],["hardware","device_hardware_version"],["firmware","device_software_version"],["mac_vendor","mac_vendor"]];
+    for(const [label,field] of identityFields){
+      if(valid(n[field]))note(t("source",{label:t(label)}),n.identity_sources?.[field]);
+    }
     note(t("source",{label:t("status")}),n.status_source);
     note(t("evidence",{label:t("peer_short")}),peer?.evidence);
     const sources=(label,key)=>{
