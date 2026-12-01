@@ -10,7 +10,6 @@ def connection_details(
     mac: str,
     host: Mapping[str, Any],
     snapshot: Mapping[str, Any],
-    manual_links: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Project combined topology evidence onto one MAC without rescanning."""
     interface = str(host.get("interface_type") or "").strip().lower()
@@ -66,7 +65,6 @@ def connection_details(
             "observed_at": link.get("observed_at"),
         }
 
-    # Legacy manual links are deliberately ignored as topology evidence.
 
     connections = sorted(
         direct.values(),

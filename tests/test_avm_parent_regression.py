@@ -65,10 +65,15 @@ class AvmParentTests(unittest.TestCase):
         self.assertIsNone(result["connected_to_mac"])
 
     def test_legacy_manual_link_is_not_evidence(self):
-        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, {},
-            [dict(source_mac=SWITCH, target_mac=CLIENT, bridge_port="8",
-                  confirmation="user_confirmed")])
-        self.assertIsNone(result["connected_to_mac"])
+        snapshot = dict(nodes=[dict(mac=ROUTER, mesh_role="master")],
+                        mesh_links=[mesh(ROUTER, CLIENT, "LAN:4")],
+                        manual_links=[dict(source_mac=SWITCH, target_mac=CLIENT,
+                                           bridge_port="8", confirmation="user_confirmed")])
+        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+        self.assertEqual(result["connected_to_mac"], ROUTER)
+        self.assertEqual(result["connection_evidence"], "avm_mesh")
+        self.assertEqual(result["connected_to_port"], None)
+        self.assertEqual(result["selected_connection"]["peer_port"], "LAN:4")
 
     def test_conflicting_single_lldp_does_not_replace_avm_master(self):
         snapshot = dict(nodes=[dict(mac=ROUTER, mesh_role="master")],

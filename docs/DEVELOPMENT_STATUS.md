@@ -1,3 +1,13 @@
+# Arbeitsstand – Entfernung manueller Topologieverbindungen (01.12.2026)
+
+- PR #44 (`remove-manual-topology-links`) auf Basis des aktuellen develop nach PR #61 (`cf916dd25ad4a61223e1223d55c1da0eef073111`) neu aufgebaut; alter Branch-Verlauf erhalten, keine Rücknahme neuerer Funktionen. PR #37 und #49 als überholt geschlossen; PR #47 (LLDP/FDB-Refresh) bleibt unabhängig.
+- Entfernt: `ManualTopologyStore`, Laden/Speichern/Aktualisieren manueller Links, HA-Dienste `confirm_topology_link` und `remove_topology_link`, entsprechende Diagnosefelder, zusätzlicher Parameter der Statusprojektion, Graph-Auswertung und manuell abgeleitete Downstream-Zweige. Alte manuelle Speicherdateien werden nicht geladen, ausgewertet oder automatisch gelöscht.
+- Interner Graph Modellversion 13 (entfernte manuelle Diagnosefelder); generische Branch-Schlüssel bleiben aus Kompatibilitätsgründen leer. FDB-Kandidaten bleiben ausschließlich lesende Diagnosen mit Status `unverified`, niemals ein direkter Link. Legacy-Graph-Projektion akzeptiert nur LLDP als bestätigten LAN-Link, keine manuell bestätigten Transitnachbarn oder Zweige.
+- AVM-Mesh, automatische LLDP-/FDB-Erfassung, bestehende Elternauflösung, Port-Historie, Statussensoren, ICMP, Registry-Identifikation und Network Center unverändert. Keine Änderung an der Karte oder an gespeicherten Router-/SNMP-/Repeater-Optionen. Vollständige Installation und Neustart von HA erforderlich, damit die alten Dienste nicht mehr registriert sind.
+- Regressionstests für alte manuelle Snapshots, widersprüchliche Ports/VLAN, unveränderte AVM-/LLDP-/FDB-Auswertung, Historie, Legacy-Projektionen und Abwesenheit manueller Verwaltung im Produktionscode. CI und praktischer HA-Test ausstehend.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #61)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61), Merge-Commit `e3b20bf7737029ee95be3a9c43c1efff300e87ab`. Geprüfter Feature-Head `b36faea2f0e4838ee499f0d3bd73f4fbe46a0124`. Main unverändert.
