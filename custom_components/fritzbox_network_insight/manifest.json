@@ -9,7 +9,7 @@
     "http",
     "network"
   ],
-  "documentation": "https://github.com/arator68/fritzbox-network-insight",
+  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/arator68/fritzbox-network-insight/issues",

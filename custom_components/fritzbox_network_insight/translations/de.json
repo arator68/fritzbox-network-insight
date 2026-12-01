@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "FRITZ!Box verbinden",
-        "description": "Gib die lokale Adresse und die Zugangsdaten deiner FRITZ!Box ein. Die Verbindung wird mit einer echten TR-064-Abfrage geprüft.",
+        "description": "Gib die lokale Adresse und die Zugangsdaten deiner FRITZ!Box ein. Die Verbindung wird mit einer echten TR-064-Abfrage geprüft.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
         "data": {
           "host": "FRITZ!Box-Adresse",
           "username": "Benutzername",
@@ -180,14 +180,14 @@
         "data": {
           "section": "Bereich"
         },
-        "description": "Wähle einen Bereich. Die FRITZ!Box-Erkennung funktioniert auch ohne zusätzliche Optionen.\n\n- **Repeater:** zusätzliche WLAN-Daten abrufen.\n- **SNMP:** Switch-Ports, LLDP, FDB und Portmesswerte erfassen.\n- **ICMP:** Erreichbarkeit bei fehlendem Online-Nachweis prüfen.\n- **LAN-Port:** Verbindungsverluste direkt kabelgebundener Endgeräte überwachen.\n- **FRITZ!Box:** Hinweise zu den Router-Zugangsdaten.",
+        "description": "Wähle einen Bereich. Die FRITZ!Box-Erkennung funktioniert auch ohne zusätzliche Optionen.\n\n- **Repeater:** zusätzliche WLAN-Daten abrufen.\n- **SNMP:** Switch-Ports, LLDP, FDB und Portmesswerte erfassen.\n- **ICMP:** Erreichbarkeit bei fehlendem Online-Nachweis prüfen.\n- **LAN-Port:** Verbindungsverluste direkt kabelgebundener Endgeräte überwachen.\n- **FRITZ!Box:** Hinweise zu den Router-Zugangsdaten.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md)",
         "data_description": {
           "section": "Wähle den Bereich und bestätige mit OK."
         }
       },
       "fritzbox": {
         "title": "FRITZ!Box-Verbindung",
-        "description": "Die Zugangsdaten dieser FRITZ!Box gehören zum Integrationseintrag. Dieses Menü verändert sie nicht. Die grundlegende TR-064-Geräteerkennung und die optionalen Repeater-, SNMP- und Statusprüfungen sind voneinander getrennt.",
+        "description": "Die Zugangsdaten dieser FRITZ!Box gehören zum Integrationseintrag. Dieses Menü verändert sie nicht. Die grundlegende TR-064-Geräteerkennung und die optionalen Repeater-, SNMP- und Statusprüfungen sind voneinander getrennt.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
         "data": {
           "back": "Zurück"
         }
@@ -197,11 +197,11 @@
         "data": {
           "action": "Aktion auswählen"
         },
-        "description": "Ergänzt die Mesh-Daten durch direkte TR-064-Abfragen an kompatiblen Repeatern. WLAN-Geräte werden anhand ihrer MAC-Adresse zugeordnet.\n\n- **Erkannte Repeater übernehmen / Hinzufügen:** Zugangsdaten einrichten.\n- **Bearbeiten:** Adresse oder Zugangsdaten ändern.\n- **Verbindung testen:** WLAN-Geräteliste mit den gespeicherten Zugangsdaten abrufen.\n- **Aktivieren / Deaktivieren:** Zusätzliche Abfragen ein- oder ausschalten.\n- **Entfernen:** Nur die zusätzliche Repeater-Konfiguration entfernen.\n- **Zurück:** Zum Hauptmenü wechseln."
+        "description": "Ergänzt die Mesh-Daten durch direkte TR-064-Abfragen an kompatiblen Repeatern. WLAN-Geräte werden anhand ihrer MAC-Adresse zugeordnet.\n\n- **Erkannte Repeater übernehmen / Hinzufügen:** Zugangsdaten einrichten.\n- **Bearbeiten:** Adresse oder Zugangsdaten ändern.\n- **Verbindung testen:** WLAN-Geräteliste mit den gespeicherten Zugangsdaten abrufen.\n- **Aktivieren / Deaktivieren:** Zusätzliche Abfragen ein- oder ausschalten.\n- **Entfernen:** Nur die zusätzliche Repeater-Konfiguration entfernen.\n- **Zurück:** Zum Hauptmenü wechseln.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#repeater-verwalten)"
       },
       "repeater_edit": {
         "title": "Repeater hinzufügen oder bearbeiten",
-        "description": "Gib die lokale Adresse und die für TR-064 gültigen Zugangsdaten des Repeaters ein. Beim Bearbeiten bleibt ein gespeichertes Passwort erhalten, wenn das Passwortfeld leer bleibt.",
+        "description": "Gib die lokale Adresse und die für TR-064 gültigen Zugangsdaten des Repeaters ein. Beim Bearbeiten bleibt ein gespeichertes Passwort erhalten, wenn das Passwortfeld leer bleibt.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#repeater-verwalten)",
         "data": {
           "host": "Repeater-Adresse",
           "username": "Benutzername",
@@ -220,18 +220,18 @@
         "data": {
           "action": "Aktion auswählen"
         },
-        "description": "SNMPv3 ermöglicht das Auslesen kompatibler Netzwerkgeräte, insbesondere verwaltbarer Switches. Je nach Gerät stehen Identität, LLDP-Nachbarn, FDB-Einträge und IF-MIB-Portmesswerte zur Verfügung.\n\n- **Hinzufügen / Bearbeiten:** SNMPv3-Zugangsdaten verwalten.\n- **Verbindung testen:** SNMP-Zugriff überprüfen.\n- **Aktivieren / Deaktivieren:** Abfragen ein- oder ausschalten.\n- **Entfernen:** Nur die SNMP-Konfiguration des Geräts löschen.\n- **Zurück:** Zum Hauptmenü wechseln.\n\nSNMPv3 muss zuvor auf dem Netzwerkgerät eingerichtet sein."
+        "description": "SNMPv3 ermöglicht das Auslesen kompatibler Netzwerkgeräte, insbesondere verwaltbarer Switches. Je nach Gerät stehen Identität, LLDP-Nachbarn, FDB-Einträge und IF-MIB-Portmesswerte zur Verfügung.\n\n- **Hinzufügen / Bearbeiten:** SNMPv3-Zugangsdaten verwalten.\n- **Verbindung testen:** SNMP-Zugriff überprüfen.\n- **Aktivieren / Deaktivieren:** Abfragen ein- oder ausschalten.\n- **Entfernen:** Nur die SNMP-Konfiguration des Geräts löschen.\n- **Zurück:** Zum Hauptmenü wechseln.\n\nSNMPv3 muss zuvor auf dem Netzwerkgerät eingerichtet sein.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)"
       },
       "repeater_test": {
         "title": "Repeater-Verbindung testen",
-        "description": "Verbindung zu {host} erfolgreich. {count} WLAN-Geräte in der Geräteliste gefunden.",
+        "description": "Verbindung zu {host} erfolgreich. {count} WLAN-Geräte in der Geräteliste gefunden.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#repeater-verwalten)",
         "data": {
           "back": "Zurück"
         }
       },
       "repeater_discovery": {
         "title": "Erkannte Repeater einrichten",
-        "description": "Wähle einen automatisch erkannten, noch nicht eingerichteten Repeater. Ergänze danach seine Zugangsdaten. Falls kein Gerät angeboten wird, kannst du zur Repeater-Verwaltung zurückkehren und es manuell hinzufügen.",
+        "description": "Wähle einen automatisch erkannten, noch nicht eingerichteten Repeater. Ergänze danach seine Zugangsdaten. Falls kein Gerät angeboten wird, kannst du zur Repeater-Verwaltung zurückkehren und es manuell hinzufügen.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#repeater-verwalten)",
         "data": {
           "host": "Erkannter Repeater",
           "back": "Zurück"
@@ -251,7 +251,7 @@
           "priv_password": "Verschlüsselungspasswort",
           "enabled": "Aktiviert"
         },
-        "description": "Verwende einen auf dem Gerät eingerichteten SNMPv3-Benutzer mit Lesezugriff und Authentifizierung sowie Verschlüsselung (authPriv). Beide Protokolle müssen zu den Geräteeinstellungen passen. Beim Bearbeiten bleiben nicht neu eingegebene Passwörter erhalten.",
+        "description": "Verwende einen auf dem Gerät eingerichteten SNMPv3-Benutzer mit Lesezugriff und Authentifizierung sowie Verschlüsselung (authPriv). Beide Protokolle müssen zu den Geräteeinstellungen passen. Beim Bearbeiten bleiben nicht neu eingegebene Passwörter erhalten.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)",
         "data_description": {
           "mac": "Bekanntes Netzwerkgerät auswählen. Die Zuordnung wird anhand seiner MAC-Adresse gespeichert.",
           "snmp_username": "SNMPv3-Benutzername wie auf dem Netzwerkgerät eingerichtet.",
@@ -264,21 +264,21 @@
       },
       "snmp_test": {
         "title": "SNMP-Verbindung testen",
-        "description": "Verbindung zu {device} erfolgreich.",
+        "description": "Verbindung zu {device} erfolgreich.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)",
         "data": {
           "back": "Zurück"
         }
       },
       "icmp": {
         "title": "ICMP-Statusprüfung",
-        "description": "Ping-Abfragen ergänzen den Online-Status. Geräte mit aktuellem Online-Nachweis durch FRITZ!Box oder SNMP werden normalerweise übersprungen.\n\n- **Deaktiviert:** Keine allgemeinen ICMP-Statusprüfungen.\n- **Alle bekannten Geräte:** Geeignete bekannte Geräte bei Bedarf automatisch prüfen, auch neu erkannte Geräte.\n- **Nur ausgewählte Geräte:** Die Prüfung auf die gespeicherte MAC-Auswahl beschränken.\n\nEine fehlende Ping-Antwort ist kein Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre eigene ICMP-Wiederherstellungsprüfung.",
+        "description": "Ping-Abfragen ergänzen den Online-Status. Geräte mit aktuellem Online-Nachweis durch FRITZ!Box oder SNMP werden normalerweise übersprungen.\n\n- **Deaktiviert:** Keine allgemeinen ICMP-Statusprüfungen.\n- **Alle bekannten Geräte:** Geeignete bekannte Geräte bei Bedarf automatisch prüfen, auch neu erkannte Geräte.\n- **Nur ausgewählte Geräte:** Die Prüfung auf die gespeicherte MAC-Auswahl beschränken.\n\nEine fehlende Ping-Antwort ist kein Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre eigene ICMP-Wiederherstellungsprüfung.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#icmp-statuspr%C3%BCfung)",
         "data": {
           "mode": "Prüfmodus"
         }
       },
       "port_status": {
         "title": "LAN-Port-Statusprüfung",
-        "description": "Diese optionale Überwachung ist nur für direkt kabelgebundene Endgeräte ohne alternativen Netzwerkzugang gedacht. Der Switch muss konfiguriert sein und verwertbare SNMP-Portdaten liefern.\n\n- Ports werden automatisch aus Beobachtungen ermittelt, nicht fest zugewiesen.\n- Ein beobachteter Portverlust kann den Offline-Status auslösen. Zusätzliche Ping-Abfragen helfen bei der Prüfung der Wiederherstellung.\n- Ein FDB-Eintrag allein bestätigt kein direktes Kabel. Wähle keine Geräte hinter weiteren Switches, keine WLAN-Geräte und keine Geräte mit Ersatzverbindung.\n\nOhne Auswahl ist die zusätzliche Statusüberwachung per LAN-Port nicht aktiv.",
+        "description": "Diese optionale Überwachung ist nur für direkt kabelgebundene Endgeräte ohne alternativen Netzwerkzugang gedacht. Der Switch muss konfiguriert sein und verwertbare SNMP-Portdaten liefern.\n\n- Ports werden automatisch aus Beobachtungen ermittelt, nicht fest zugewiesen.\n- Ein beobachteter Portverlust kann den Offline-Status auslösen. Zusätzliche Ping-Abfragen helfen bei der Prüfung der Wiederherstellung.\n- Ein FDB-Eintrag allein bestätigt kein direktes Kabel. Wähle keine Geräte hinter weiteren Switches, keine WLAN-Geräte und keine Geräte mit Ersatzverbindung.\n\nOhne Auswahl ist die zusätzliche Statusüberwachung per LAN-Port nicht aktiv.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#lan-port-statuspr%C3%BCfung)",
         "data": {
           "devices": "Direkt kabelgebundene Endgeräte"
         },
@@ -288,35 +288,35 @@
       },
       "icmp_devices": {
         "title": "Geräte für ICMP auswählen",
-        "description": "Wähle die Geräte für den Modus „Nur ausgewählte Geräte“. Die Auswahl wird anhand der MAC-Adresse gespeichert und bleibt beim Wechsel auf einen anderen Modus erhalten. Eine leere Auswahl bedeutet, dass in diesem Modus keine Geräte geprüft werden.",
+        "description": "Wähle die Geräte für den Modus „Nur ausgewählte Geräte“. Die Auswahl wird anhand der MAC-Adresse gespeichert und bleibt beim Wechsel auf einen anderen Modus erhalten. Eine leere Auswahl bedeutet, dass in diesem Modus keine Geräte geprüft werden.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#icmp-statuspr%C3%BCfung)",
         "data": {
           "devices": "Geräte"
         }
       },
       "repeater_target": {
         "title": "Repeater auswählen",
-        "description": "Wähle den eingerichteten Repeater für die zuvor ausgewählte Aktion. Beim Entfernen wird nur dessen zusätzliche Abfragekonfiguration gelöscht, nicht die FRITZ!Box-Geräteerkennung.",
+        "description": "Wähle den eingerichteten Repeater für die zuvor ausgewählte Aktion. Beim Entfernen wird nur dessen zusätzliche Abfragekonfiguration gelöscht, nicht die FRITZ!Box-Geräteerkennung.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#repeater-verwalten)",
         "data": {
           "host": "Repeater"
         }
       },
       "snmp_target": {
         "title": "SNMP-Gerät auswählen",
-        "description": "Wähle das eingerichtete SNMP-Gerät für die zuvor ausgewählte Aktion. Die gespeicherten Zugangsdaten gelten nur für dieses Gerät.",
+        "description": "Wähle das eingerichtete SNMP-Gerät für die zuvor ausgewählte Aktion. Die gespeicherten Zugangsdaten gelten nur für dieses Gerät.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)",
         "data": {
           "mac": "Gerät"
         }
       },
       "snmp_test_failed": {
         "title": "SNMP-Verbindung testen",
-        "description": "Verbindung zu {device} fehlgeschlagen.",
+        "description": "Verbindung zu {device} fehlgeschlagen.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fehlerbehebung)",
         "data": {
           "back": "Zurück"
         }
       },
       "repeater_test_failed": {
         "title": "Repeater-Verbindung testen",
-        "description": "Verbindung zu {host} fehlgeschlagen.",
+        "description": "Verbindung zu {host} fehlgeschlagen.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fehlerbehebung)",
         "data": {
           "back": "Zurück"
         }

@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .configuration_help import show_help_form
 from .icmp_policy import ICMP_MODES, icmp_configured_devices, icmp_mode
 from .discovery.snmp import async_test_connection
 from .wlan_details import fetch_wlan_devices
@@ -90,7 +91,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_PASSWORD): str,
             }
         )
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="user",
             data_schema=schema,
             errors=errors,
@@ -111,7 +112,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             return await getattr(self, "async_step_" + user_input["section"])()
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="init",
             data_schema=vol.Schema({
                 vol.Required("section"): selector.SelectSelector(selector.SelectSelectorConfig(
@@ -131,7 +132,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if mode in ICMP_MODES:
                 return self.async_create_entry(
                     title="", data={**self.config_entry.options, "icmp_mode": mode})
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="icmp",
             data_schema=vol.Schema({
                 vol.Required("mode", default=icmp_mode(self.config_entry.options)):
@@ -152,7 +153,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(title="", data={
                 **self.config_entry.options, "icmp_mode": "selected", "icmp_devices": devices,
             })
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="icmp_devices",
             data_schema=vol.Schema({
                 vol.Required("devices", default=sorted(current)): selector.SelectSelector(
@@ -178,7 +179,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                 return self.async_create_entry(title="", data=dict(self.config_entry.options))
             return self.async_create_entry(
                 title="", data={**self.config_entry.options, "port_status_devices": devices})
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="port_status",
             data_schema=vol.Schema({
                 vol.Required("devices", default=current): selector.SelectSelector(
@@ -193,7 +194,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         """Existing FRITZ!Box credentials remain managed per integration entry."""
         if user_input is not None:
             return await self.async_step_init()
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="fritzbox",
             data_schema=vol.Schema({vol.Required("back", default=True): bool}),
         )
@@ -242,7 +243,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         if not candidates:
             if user_input is not None:
                 return await self.async_step_repeaters()
-            return self.async_show_form(
+            return show_help_form(self,
                 step_id="repeater_discovery",
                 data_schema=vol.Schema({vol.Required("back", default=True): bool}),
                 errors={"base": "no_repeaters_found"},
@@ -251,7 +252,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             self._editing_repeater_host = None
             self._discovered_repeater_address = user_input["host"]
             return await self.async_step_repeater_edit()
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="repeater_discovery",
             data_schema=vol.Schema({
                 vol.Required("host"): vol.In({
@@ -284,7 +285,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if action in actions:
                 self._repeater_action = action
                 return await self.async_step_repeater_target()
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="repeaters",
             data_schema=vol.Schema({
                 vol.Required("action"): selector.SelectSelector(selector.SelectSelectorConfig(
@@ -325,7 +326,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                     "repeater_wlan_diagnostics": {},
                 },
             )
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="repeater_target",
             data_schema=vol.Schema({
                 vol.Required("host"): selector.SelectSelector(selector.SelectSelectorConfig(
@@ -343,7 +344,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return await self.async_step_repeaters()
         if not all(config.get(k) for k in ("host", "username", "password")):
-            return self.async_show_form(
+            return show_help_form(self,
                 step_id="repeater_test_failed", data_schema=schema,
                 errors={"base": "required"}, description_placeholders={"host": host or ""})
         try:
@@ -353,10 +354,10 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             )
         except Exception:
             _LOGGER.warning("Repeater connection test failed for %s", host, exc_info=True)
-            return self.async_show_form(
+            return show_help_form(self,
                 step_id="repeater_test_failed", data_schema=schema,
                 errors={"base": "cannot_connect"}, description_placeholders={"host": host or ""})
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="repeater_test", data_schema=schema,
             description_placeholders={"host": host, "count": str(len(clients))},
         )
@@ -374,14 +375,14 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             address = user_input["host"].strip()
             username = user_input["username"].strip()
             if not address or not username:
-                return self.async_show_form(
+                return show_help_form(self,
                     step_id="repeater_edit",
                     data_schema=self._repeater_schema(current, host or getattr(self, "_discovered_repeater_address", None)),
                     errors={"base": "required"},
                 )
             password = user_input.get("password") or current.get("password", "")
             if not password:
-                return self.async_show_form(
+                return show_help_form(self,
                     step_id="repeater_edit",
                     data_schema=self._repeater_schema(current, host or getattr(self, "_discovered_repeater_address", None)),
                     errors={"base": "required"},
@@ -402,7 +403,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                     "repeater_wlan_diagnostics": {},
                 },
             )
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="repeater_edit",
             data_schema=self._repeater_schema(current, host or getattr(self, "_discovered_repeater_address", None)),
         )
@@ -456,7 +457,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if action in actions:
                 self._snmp_action = action
                 return await self.async_step_snmp_target()
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="snmp",
             data_schema=vol.Schema({
                 vol.Required("action"): selector.SelectSelector(selector.SelectSelectorConfig(
@@ -493,7 +494,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             elif action == "remove":
                 devices.pop(mac)
             return self._save_snmp(devices)
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="snmp_target",
             data_schema=vol.Schema({
                 vol.Required("mac"): selector.SelectSelector(selector.SelectSelectorConfig(
@@ -544,7 +545,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("priv_password"): password,
             vol.Required("enabled", default=current.get("enabled", True)): bool,
         })
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="snmp_edit", data_schema=vol.Schema(fields), errors=errors,
         )
 
@@ -555,7 +556,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         host = self._snmp_hosts().get(mac, {})
         config = self._snmp_configs().get(mac, {})
         result = await async_test_connection(host, config)
-        return self.async_show_form(
+        return show_help_form(self,
             step_id="snmp_test" if result == "ok" else "snmp_test_failed",
             data_schema=vol.Schema({vol.Required("back", default=True): bool}),
             errors={} if result == "ok" else {"base": "snmp_" + result},

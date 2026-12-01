@@ -1,3 +1,14 @@
+# Arbeitsstand – Kontextbezogene Hilfelinks (01.12.2026)
+
+- Zweisprachige [Hilfeseite](HELP.md) bereits als reine Dokumentationsänderung auf develop veröffentlicht, damit die Links auch während des Feature-Praxistests erreichbar sind und nach Löschen des Feature-Branches gültig bleiben.
+- Native Hilfe-Schaltfläche verwendet bei Custom-Integrationen `manifest.json.documentation`: verweist nun auf die zentrale Hilfeseite mit Deutsch/English und Kapitelübersicht. Keine Änderung der HA-Oberfläche oder automatische Spracherkennung am Fragezeichen.
+- Alle 16 Optionsdialoge und der initiale Einrichtungsdialog erhalten sprachabhängige Markdown-Links zum passenden Kapitel; bei fehlgeschlagenen Verbindungstests zur Fehlerbehebung. Vorhandene Beschreibungstexte, Platzhalter und Selektorwerte bleiben erhalten. Englische Übersetzung und `strings.json` identisch.
+- HA-Praxistest nach grünem Validate #1539 (407 Tests, Hassfest erfolgreich): Fragezeichen öffnet die zweisprachige Hilfeseite. Deutscher SNMP-Dialog zeigte jedoch englische Beschreibung. Ursache im HA-Quellcode `homeassistant/helpers/translation.py` bestätigt: `_validate_placeholders` verwirft lokalisierte Texte mit abweichenden Platzhalternamen. Korrektur: ein gemeinsamer `help_base_url`-Platzhalter in beiden Sprachen, sprachabhängiger Dateiname und Kapitelanker in der Übersetzung; zusätzlicher Test vergleicht die Platzhaltermengen aller 17 Beschreibungen nach der HA-Formatter-Regel. 408 Tests vorgesehen. CI und erneuter Praxistest offen.
+- Validate #1537: sieben Fehler in bestehenden AST-basierten Management-Tests, da die isoliert ausgeführten Methoden ihre neue Hilfsfunktion nicht importierten. Testumgebungen laden nun die tatsächliche Funktion; SNMP-Erfolg und -Fehler prüfen die kombinierten Platzhalter. Keine Regressionstests entfernt oder abgeschwächt. Erneute CI ausstehend.
+- Validate #1535: 405 Regressionstests erfolgreich; Hassfest beanstandete direkte URLs in Übersetzungen. Korrektur: zentrale URL-Erzeugung in `configuration_help.py`, native `description_placeholders` für beide Sprachen, alle Formaufrufe über eine kleine Hilfsfunktion; bestehende Formargumente und Ergebnisplatzhalter bleiben erhalten. Vier zusätzliche Regressionstests prüfen Ziel der Hilfe-Schaltfläche, Sprachzuordnung, Kapitelanker, Platzhalterweitergabe und Abdeckung aller Formaufrufe. README aktualisiert. Keine Änderung an Konfigurationslogik, Topologie, gespeicherten Einstellungen oder Entitäten. CI, Feature-Release und HA-Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
 
 - [PR #71](https://github.com/arator68/fritzbox-network-insight/pull/71) nach develop gemergt (`5aad258a1808001ff887915e9ec3aab94696cafb`), geprüfter Feature-Head `74a4c46a7f9f0adce301064f360561415347b442`.

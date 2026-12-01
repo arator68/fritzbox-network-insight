@@ -115,6 +115,7 @@ class IcmpProbeTests(unittest.IsolatedAsyncioTestCase):
 
 
 policy = load(PACKAGE + ".icmp_policy", ROOT / "icmp_policy.py")
+help_module = load(PACKAGE + ".configuration_help", ROOT / "configuration_help.py")
 
 
 class IcmpPolicyTests(unittest.TestCase):
@@ -245,6 +246,7 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
                 SelectSelector=lambda value: value, SelectSelectorConfig=lambda **kwargs: kwargs,
                 SelectSelectorMode=SimpleNamespace(LIST="list", DROPDOWN="dropdown")),
             "async_test_connection": AsyncMock(return_value="ok"),
+            "show_help_form": help_module.show_help_form,
         }
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<management flow>", "exec"), ns)
         self.flow = type("Flow", (), {node.name: ns[node.name] for node in methods})()
@@ -325,11 +327,14 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
         await self.flow.async_step_snmp({"action": "test"})
         success = await self.flow.async_step_snmp_target({"mac": MAC})
         self.assertEqual(success["step_id"], "snmp_test")
-        self.assertEqual(success["description_placeholders"], {"device": "Switch"})
+        self.assertEqual(success["description_placeholders"],
+                         {"device": "Switch", **help_module.help_placeholders()})
         self.probe.return_value = "timeout"
         failure = await self.flow.async_step_snmp_test()
         self.assertEqual(failure["step_id"], "snmp_test_failed")
         self.assertEqual(failure["errors"], {"base": "snmp_timeout"})
+        self.assertEqual(failure["description_placeholders"],
+                         {"device": "Switch", **help_module.help_placeholders()})
         for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
                      ROOT / "translations" / "de.json"):
             steps = json.loads(path.read_text(encoding="utf-8"))["options"]["step"]

@@ -8,7 +8,7 @@
 
 A Home Assistant custom integration for FRITZ!Box networks, combining device discovery, network status, AVM Mesh topology and switch observations in one Network Center.
 
-> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, initial adoption of an existing installation, and a subsequent update have been verified in one Home Assistant installation. The manual feature-release flow remains to be tested.
+> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, initial adoption of an existing installation, and a subsequent update have been verified in one Home Assistant installation. The manual feature-release flow has also been verified in one Home Assistant installation.
 
 ## Features
 
@@ -55,7 +55,7 @@ Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
 
 ## Configuration help
 
-The options dialogs include localized explanations in German and English. Read the configuration guide for repeater and SNMP setup, presence checks, topology sources and troubleshooting: [English](docs/CONFIGURATION.md) · [Deutsch](docs/CONFIGURATION.de.md).
+The options dialogs include localized explanations and direct chapter links in German and English. The help icon in the dialog header opens the [bilingual help page](docs/HELP.md). Read the configuration guide for repeater and SNMP setup, presence checks, topology sources and troubleshooting: [English](docs/CONFIGURATION.md) · [Deutsch](docs/CONFIGURATION.de.md).
 
 ## Network Center and network map
 
