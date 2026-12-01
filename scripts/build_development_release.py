@@ -17,6 +17,7 @@ ASSET = f"{DOMAIN}.zip"
 REQUIRED = {
     "__init__.py", "manifest.json", "strings.json", "services.yaml",
     "mac_vendors.csv", "translations/de.json", "translations/en.json",
+    "brand/icon.png", "brand/icon@2x.png",
     "www/fritz-network-insight-map-card.js",
     "www/fritz-network-insight-topology-dialog.js",
     "www/translations/de.js", "www/translations/en.js",

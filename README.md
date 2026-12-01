@@ -8,7 +8,7 @@
 
 A Home Assistant custom integration for FRITZ!Box networks, combining device discovery, network status, AVM Mesh topology and switch observations in one Network Center.
 
-> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution is configured and GitHub release publication is verified; installation and updates through Marketplace still require a Home Assistant practical test.
+> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, initial adoption of an existing installation, and a subsequent update have been verified in one Home Assistant installation. The manual feature-release flow remains to be tested.
 
 ## Features
 
