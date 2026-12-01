@@ -100,9 +100,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class SnmpOptionsFlow(config_entries.OptionsFlow):
     """Separate management screens for repeater and SNMP settings."""
 
-    def _label(self, de, en):
-        return de if self.hass.config.language.lower().startswith("de") else en
-
     def _repeater_name(self, address):
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         if coordinator is not None:
@@ -243,6 +240,8 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if address not in configured
         }
         if not candidates:
+            if user_input is not None:
+                return await self.async_step_repeaters()
             return self.async_show_form(
                 step_id="repeater_discovery",
                 data_schema=vol.Schema({vol.Required("back", default=True): bool}),
@@ -263,6 +262,15 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_repeaters(self, user_input=None):
         configs = self._repeater_configs()
+        actions = ["__discover__", "__add__"]
+        if configs:
+            actions.extend(["edit", "test"])
+            if any(not config.get("enabled", True) for config in configs.values()):
+                actions.append("enable")
+            if any(config.get("enabled", True) for config in configs.values()):
+                actions.append("disable")
+            actions.append("remove")
+        actions.append("__back__")
         if user_input is not None:
             action = user_input["action"]
             if action == "__discover__":
@@ -273,16 +281,43 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                 return await self.async_step_repeater_edit()
             if action == "__back__":
                 return await self.async_step_init()
-            if action.startswith("edit:"):
+            if action in actions:
+                self._repeater_action = action
+                return await self.async_step_repeater_target()
+        return self.async_show_form(
+            step_id="repeaters",
+            data_schema=vol.Schema({
+                vol.Required("action"): selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=actions, translation_key="repeater_action",
+                    mode=selector.SelectSelectorMode.LIST)),
+            }),
+        )
+
+    async def async_step_repeater_target(self, user_input=None):
+        configs = self._repeater_configs()
+        action = getattr(self, "_repeater_action", None)
+        if action not in {"edit", "test", "enable", "disable", "remove"}:
+            return await self.async_step_repeaters()
+        choices = []
+        for host, config in sorted(configs.items()):
+            enabled = config.get("enabled", True)
+            if (action == "enable" and enabled) or (action == "disable" and not enabled):
+                continue
+            name = self._repeater_name(host)
+            choices.append({"value": host, "label": f"{name} ({host})" if name != host else host})
+        if not choices:
+            return await self.async_step_repeaters()
+        if user_input is not None and user_input["host"] in {item["value"] for item in choices}:
+            host = user_input["host"]
+            if action == "edit":
                 self._discovered_repeater_address = None
-                return await self.async_step_repeater_edit(host=action[5:])
-            if action.startswith("test:"):
-                return await self.async_step_repeater_test(host=action[5:])
-            if action.startswith("toggle:"):
-                host = action[7:]
-                configs[host] = {**configs[host], "enabled": not configs[host].get("enabled", True)}
-            elif action.startswith("remove:"):
-                configs.pop(action[7:], None)
+                return await self.async_step_repeater_edit(host=host)
+            if action == "test":
+                return await self.async_step_repeater_test(host=host)
+            if action in {"enable", "disable"}:
+                configs[host] = {**configs[host], "enabled": action == "enable"}
+            elif action == "remove":
+                configs.pop(host)
             return self.async_create_entry(
                 title="", data={
                     **self.config_entry.options,
@@ -290,21 +325,12 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                     "repeater_wlan_diagnostics": {},
                 },
             )
-        actions = {"__discover__": self._label("Erkannte Repeater übernehmen", "Set up discovered repeaters"),
-                   "__add__": self._label("Repeater hinzufügen", "Add repeater"),
-                   "__back__": self._label("Zurück", "Back")}
-        for host, config in sorted(configs.items()):
-            enabled = config.get("enabled", True)
-            state = self._label("aktiviert", "enabled") if enabled else self._label("deaktiviert", "disabled")
-            name = self._repeater_name(host)
-            display = f"{name} ({host})" if name != host else host
-            actions[f"edit:{host}"] = f"{self._label('Bearbeiten', 'Edit')}: {display} ({state})"
-            actions[f"test:{host}"] = f"{self._label('Verbindung testen', 'Test connection')}: {display}"
-            actions[f"toggle:{host}"] = f"{self._label('Deaktivieren', 'Disable') if enabled else self._label('Aktivieren', 'Enable')}: {display}"
-            actions[f"remove:{host}"] = f"{self._label('Entfernen', 'Remove')}: {display}"
         return self.async_show_form(
-            step_id="repeaters",
-            data_schema=vol.Schema({vol.Required("action"): vol.In(actions)}),
+            step_id="repeater_target",
+            data_schema=vol.Schema({
+                vol.Required("host"): selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=choices, mode=selector.SelectSelectorMode.DROPDOWN)),
+            }),
         )
 
     async def async_step_repeater_test(self, user_input=None, host=None):
@@ -317,8 +343,9 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return await self.async_step_repeaters()
         if not all(config.get(k) for k in ("host", "username", "password")):
-            return self.async_show_form(step_id="repeater_test",
-                                        data_schema=schema, errors={"base": "required"})
+            return self.async_show_form(
+                step_id="repeater_test_failed", data_schema=schema,
+                errors={"base": "required"}, description_placeholders={"host": host or ""})
         try:
             clients = await self.hass.async_add_executor_job(
                 fetch_wlan_devices, config["host"], config["username"],
@@ -326,12 +353,16 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             )
         except Exception:
             _LOGGER.warning("Repeater connection test failed for %s", host, exc_info=True)
-            return self.async_show_form(step_id="repeater_test",
-                                        data_schema=schema, errors={"base": "cannot_connect"})
+            return self.async_show_form(
+                step_id="repeater_test_failed", data_schema=schema,
+                errors={"base": "cannot_connect"}, description_placeholders={"host": host or ""})
         return self.async_show_form(
             step_id="repeater_test", data_schema=schema,
             description_placeholders={"host": host, "count": str(len(clients))},
         )
+
+    async def async_step_repeater_test_failed(self, user_input=None):
+        return await self.async_step_repeater_test(user_input)
 
     async def async_step_repeater_edit(self, user_input=None, host=None):
         if host is not None:
@@ -406,7 +437,15 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_snmp(self, user_input=None):
         devices = self._snmp_configs()
-        hosts = self._snmp_hosts()
+        actions = ["__add__"]
+        if devices:
+            actions.extend(["edit", "test"])
+            if any(not config.get("enabled", True) for config in devices.values()):
+                actions.append("enable")
+            if any(config.get("enabled", True) for config in devices.values()):
+                actions.append("disable")
+            actions.append("remove")
+        actions.append("__back__")
         if user_input is not None:
             action = user_input["action"]
             if action == "__back__":
@@ -414,36 +453,52 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if action == "__add__":
                 self._editing_snmp_mac = None
                 return await self.async_step_snmp_edit()
-            operation, mac = action.split(":", 1)
-            if mac in devices:
-                if operation == "edit":
-                    self._editing_snmp_mac = mac
-                    return await self.async_step_snmp_edit()
-                if operation == "test":
-                    self._testing_snmp_mac = mac
-                    return await self.async_step_snmp_test()
-                if operation == "toggle":
-                    devices[mac] = {**devices[mac], "enabled": not devices[mac].get("enabled", True)}
-                elif operation == "remove":
-                    devices.pop(mac)
-                else:
-                    return await self.async_step_snmp()
-                return self._save_snmp(devices)
-        actions = {
-            "__add__": self._label("SNMP-Gerät hinzufügen", "Add SNMP device"),
-            "__back__": self._label("Zurück", "Back"),
-        }
-        for mac, config in sorted(devices.items()):
-            name = hosts.get(mac, {}).get("name") or mac
-            enabled = config.get("enabled", True)
-            state = self._label("aktiviert", "enabled") if enabled else self._label("deaktiviert", "disabled")
-            display = f"{name} ({mac})"
-            actions[f"edit:{mac}"] = f"{self._label('Bearbeiten', 'Edit')}: {display} ({state})"
-            actions[f"toggle:{mac}"] = f"{self._label('Deaktivieren', 'Disable') if enabled else self._label('Aktivieren', 'Enable')}: {display}"
-            actions[f"test:{mac}"] = f"{self._label('Verbindung testen', 'Test connection')}: {display}"
-            actions[f"remove:{mac}"] = f"{self._label('Entfernen', 'Remove')}: {display}"
+            if action in actions:
+                self._snmp_action = action
+                return await self.async_step_snmp_target()
         return self.async_show_form(
-            step_id="snmp", data_schema=vol.Schema({vol.Required("action"): vol.In(actions)}),
+            step_id="snmp",
+            data_schema=vol.Schema({
+                vol.Required("action"): selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=actions, translation_key="snmp_action",
+                    mode=selector.SelectSelectorMode.LIST)),
+            }),
+        )
+
+    async def async_step_snmp_target(self, user_input=None):
+        devices = self._snmp_configs()
+        hosts = self._snmp_hosts()
+        action = getattr(self, "_snmp_action", None)
+        if action not in {"edit", "test", "enable", "disable", "remove"}:
+            return await self.async_step_snmp()
+        choices = []
+        for mac, config in sorted(devices.items()):
+            enabled = config.get("enabled", True)
+            if (action == "enable" and enabled) or (action == "disable" and not enabled):
+                continue
+            name = hosts.get(mac, {}).get("name") or mac
+            choices.append({"value": mac, "label": f"{name} ({mac})" if name != mac else mac})
+        if not choices:
+            return await self.async_step_snmp()
+        if user_input is not None and user_input["mac"] in {item["value"] for item in choices}:
+            mac = user_input["mac"]
+            if action == "edit":
+                self._editing_snmp_mac = mac
+                return await self.async_step_snmp_edit()
+            if action == "test":
+                self._testing_snmp_mac = mac
+                return await self.async_step_snmp_test()
+            if action in {"enable", "disable"}:
+                devices[mac] = {**devices[mac], "enabled": action == "enable"}
+            elif action == "remove":
+                devices.pop(mac)
+            return self._save_snmp(devices)
+        return self.async_show_form(
+            step_id="snmp_target",
+            data_schema=vol.Schema({
+                vol.Required("mac"): selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=choices, mode=selector.SelectSelectorMode.DROPDOWN)),
+            }),
         )
 
     async def async_step_snmp_edit(self, user_input=None):
@@ -501,11 +556,11 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         config = self._snmp_configs().get(mac, {})
         result = await async_test_connection(host, config)
         return self.async_show_form(
-            step_id="snmp_test",
+            step_id="snmp_test" if result == "ok" else "snmp_test_failed",
             data_schema=vol.Schema({vol.Required("back", default=True): bool}),
             errors={} if result == "ok" else {"base": "snmp_" + result},
-            description_placeholders={
-                "device": str(host.get("name") or mac),
-                "result": self._label("Erfolgreich", "Successful") if result == "ok" else self._label("Fehlgeschlagen", "Failed"),
-            },
+            description_placeholders={"device": str(host.get("name") or mac)},
         )
+
+    async def async_step_snmp_test_failed(self, user_input=None):
+        return await self.async_step_snmp_test(user_input)

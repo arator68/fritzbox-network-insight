@@ -240,7 +240,7 @@
       },
       "snmp_test": {
         "title": "SNMP-Verbindung testen",
-        "description": "{device}: {result}",
+        "description": "Verbindung zu {device} erfolgreich.",
         "data": {
           "back": "Zurück"
         }
@@ -264,6 +264,34 @@
         "description": "Die Auswahl wird anhand der MAC-Adresse gespeichert und bei einem Moduswechsel beibehalten.",
         "data": {
           "devices": "Geräte"
+        }
+      },
+      "repeater_target": {
+        "title": "Repeater auswählen",
+        "description": "Wähle den Repeater für die zuvor ausgewählte Aktion.",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "SNMP-Gerät auswählen",
+        "description": "Wähle das Gerät für die zuvor ausgewählte Aktion.",
+        "data": {
+          "mac": "Gerät"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "SNMP-Verbindung testen",
+        "description": "Verbindung zu {device} fehlgeschlagen.",
+        "data": {
+          "back": "Zurück"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Repeater-Verbindung testen",
+        "description": "Verbindung zu {host} fehlgeschlagen.",
+        "data": {
+          "back": "Zurück"
         }
       }
     },
@@ -297,6 +325,29 @@
         "off": "Deaktiviert",
         "all": "Alle bekannten Geräte automatisch prüfen",
         "selected": "Nur ausgewählte Geräte prüfen"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "__discover__": "Erkannte Repeater übernehmen",
+        "__add__": "Repeater hinzufügen",
+        "edit": "Bearbeiten",
+        "test": "Verbindung testen",
+        "enable": "Aktivieren",
+        "disable": "Deaktivieren",
+        "remove": "Entfernen",
+        "__back__": "Zurück"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "__add__": "SNMP-Gerät hinzufügen",
+        "edit": "Bearbeiten",
+        "test": "Verbindung testen",
+        "enable": "Aktivieren",
+        "disable": "Deaktivieren",
+        "remove": "Entfernen",
+        "__back__": "Zurück"
       }
     }
   }

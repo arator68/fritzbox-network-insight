@@ -240,7 +240,7 @@
       },
       "snmp_test": {
         "title": "Test SNMP connection",
-        "description": "{device}: {result}",
+        "description": "Connection to {device} successful.",
         "data": {
           "back": "Back"
         }
@@ -264,6 +264,34 @@
         "description": "The selection is saved by MAC address and retained when switching modes.",
         "data": {
           "devices": "Devices"
+        }
+      },
+      "repeater_target": {
+        "title": "Select repeater",
+        "description": "Select the repeater for the action you chose.",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "Select SNMP device",
+        "description": "Select the device for the action you chose.",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "Test SNMP connection",
+        "description": "Connection to {device} failed.",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Test repeater connection",
+        "description": "Connection to {host} failed.",
+        "data": {
+          "back": "Back"
         }
       }
     },
@@ -297,6 +325,29 @@
         "off": "Disabled",
         "all": "Automatically check all known devices",
         "selected": "Check selected devices only"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "__discover__": "Set up discovered repeaters",
+        "__add__": "Add repeater",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "__back__": "Back"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "__add__": "Add SNMP device",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "__back__": "Back"
       }
     }
   }
