@@ -328,13 +328,13 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
         success = await self.flow.async_step_snmp_target({"mac": MAC})
         self.assertEqual(success["step_id"], "snmp_test")
         self.assertEqual(success["description_placeholders"],
-                         {"device": "Switch", **help_module.help_placeholders("snmp_test")})
+                         {"device": "Switch", **help_module.help_placeholders()})
         self.probe.return_value = "timeout"
         failure = await self.flow.async_step_snmp_test()
         self.assertEqual(failure["step_id"], "snmp_test_failed")
         self.assertEqual(failure["errors"], {"base": "snmp_timeout"})
         self.assertEqual(failure["description_placeholders"],
-                         {"device": "Switch", **help_module.help_placeholders("snmp_test_failed")})
+                         {"device": "Switch", **help_module.help_placeholders()})
         for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
                      ROOT / "translations" / "de.json"):
             steps = json.loads(path.read_text(encoding="utf-8"))["options"]["step"]

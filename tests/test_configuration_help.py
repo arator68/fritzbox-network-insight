@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import unittest
 from urllib.parse import unquote
+from string import Formatter
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "custom_components" / "fritzbox_network_insight"
@@ -57,8 +58,7 @@ class ConfigurationHelpTests(unittest.TestCase):
                 "snmp_test": {"device"}, "snmp_test_failed": {"device"},
             }.items():
                 actual = set(re.findall(r"\{(\w+)\}", language["options"]["step"][key]["description"]))
-                url_key = "help_url_de" if language is self.de else "help_url_en"
-                self.assertEqual(actual, expected | {url_key})
+                self.assertEqual(actual, expected | {"help_base_url"})
 
     def test_selector_values_unchanged(self):
         expected = {
@@ -131,19 +131,34 @@ class ConfigurationHelpTests(unittest.TestCase):
             descriptions["user"] = language["config"]["step"]["user"]["description"]
             for key, description in descriptions.items():
                 with self.subTest(language=filename, step=key):
-                    url_key = "help_url_de" if idx == 0 else "help_url_en"
                     self.assertNotRegex(description, r"https?://")
-                    self.assertEqual(re.findall(r"\]\(\{(help_url_\w+)\}\)", description), [url_key])
-                    placeholders = HELP["help_placeholders"](key)
+                    self.assertEqual(len(re.findall(r"\]\(\{help_base_url\}[^)]+\)", description)), 1)
+                    placeholders = HELP["help_placeholders"]()
+                    self.assertEqual(placeholders, {"help_base_url": prefix})
                     anchor = chapters["fritzbox" if key == "user" else key][idx]
                     expected = prefix + filename + ("#" + anchor if anchor else "")
-                    self.assertEqual(unquote(placeholders[url_key]), expected)
                     rendered = description.format(
                         host="repeater.example", count="3", device="Switch",
                         **placeholders,
                     )
-                    self.assertIn("](" + placeholders[url_key] + ")", rendered)
+                    self.assertIn("](" + expected + ")", unquote(rendered))
                     self.assert_manual_anchor(filename, anchor)
+
+    def test_localized_descriptions_match_english_placeholder_contract(self):
+        # Home Assistant's translation cache discards localized strings whose
+        # Formatter placeholder sets differ from the English resources.
+        def fields(value):
+            return {field for _, field, _, _ in Formatter().parse(value)
+                    if field is not None}
+
+        for category in ("config", "options"):
+            for key, english in self.en[category]["step"].items():
+                with self.subTest(category=category, step=key):
+                    german = self.de[category]["step"][key]
+                    self.assertEqual(fields(german["description"]),
+                                     fields(english["description"]))
+                    self.assertIn("help_base_url", fields(german["description"]))
+                    self.assertNotEqual(german["description"], english["description"])
 
     def test_native_form_preserves_all_arguments_and_existing_placeholders(self):
         class FakeFlow:
@@ -169,7 +184,7 @@ class ConfigurationHelpTests(unittest.TestCase):
                 self.assertEqual(result["step_id"], step_id)
                 self.assertEqual(existing, before)
                 self.assertEqual(result["description_placeholders"],
-                                 {**before, **HELP["help_placeholders"](step_id)})
+                                 {**before, **HELP["help_placeholders"]()})
 
     def test_every_configuration_form_uses_help_wrapper(self):
         tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
