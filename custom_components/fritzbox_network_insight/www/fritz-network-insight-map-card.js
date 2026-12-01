@@ -735,7 +735,7 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
   }
   _entryOptions(){
     const t=(k,p)=>networkCenterText(this._hass,k,p);
-    const options=[{value:"",label:t("entry_auto")}];
+    const options=[{value:"__automatic__",label:t("entry_auto")}];
     for(const entry of this._entries||[])options.push({value:entry.entry_id,label:entry.label});
     const selected=this._config?.entry_id;
     if(selected&&!options.some(e=>e.value===selected))options.push({value:selected,label:t("entry_missing",{id:selected})});
@@ -753,7 +753,7 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
         // An empty selection means automatic selection. Keep the saved ID
         // on unrelated edits, including while the list is still loading.
         const config={...this._config,...value};
-        if(config.entry_id==="")delete config.entry_id;
+        if(config.entry_id==="__automatic__"||config.entry_id===""||config.entry_id==null)delete config.entry_id;
         this._config=config;
         this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
         this._render();
@@ -768,7 +768,7 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
     const retry=this.querySelector(".fnc-editor-retry");
     retry.hidden=!this._entryError;retry.textContent=t("entry_retry");
     const form=this._form;form.hass=this._hass;
-    form.data={entry_id:this._config.entry_id||"",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
+    form.data={entry_id:this._config.entry_id||"__automatic__",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
     const labels={entry_id:"entry",title:"title",theme:"theme",design:"design",animate_connections:"animate",heading_color:"heading_color",background_color:"background_color"};
     form.computeLabel=schema=>t(labels[schema.name]||schema.name);
     form.schema=[
