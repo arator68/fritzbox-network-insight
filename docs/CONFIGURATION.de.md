@@ -1,0 +1,77 @@
+# Konfiguration – FRITZ!Box Network Insight
+
+[English](CONFIGURATION.md)
+
+Öffne **Einstellungen → Geräte & Dienste → FRITZ!Box Network Insight → Konfigurieren**. Wähle den gewünschten Bereich und bestätige. Die grundlegende Erkennung über TR-064 funktioniert ohne zusätzliche Optionen. Die folgenden Bereiche erweitern sie; keine Option legt manuell eine Topologieverbindung fest.
+
+## FRITZ!Box-Verbindung
+
+Für die Einrichtung werden die lokale Adresse und ein für TR-064 berechtigter Benutzer der FRITZ!Box benötigt. Die Verbindung wird bei der Einrichtung geprüft. Die Zugangsdaten gehören zum jeweiligen Integrationseintrag. Das Optionsmenü „FRITZ!Box-Verbindung“ ist derzeit ein Hinweisdialog und ändert die Zugangsdaten nicht. Entferne den Integrationseintrag nicht allein zum Testen der Optionen.
+
+## Repeater verwalten
+
+Direkte TR-064-Abfragen an kompatible Repeater ergänzen die WLAN-Informationen aus der Mesh-Übersicht. Voraussetzung sind eine erreichbare lokale Adresse, eine nutzbare TR-064-Schnittstelle und gültige Zugangsdaten für den jeweiligen Repeater.
+
+| Aktion | Bedeutung |
+| --- | --- |
+| Erkannte Repeater übernehmen | Erkannten, noch nicht eingerichteten Repeater auswählen und Zugangsdaten ergänzen. |
+| Repeater hinzufügen | Adresse, Benutzername und Passwort manuell eingeben. |
+| Bearbeiten | Gespeicherte Einstellungen ändern; leeres Passwortfeld behält das bisherige Passwort. |
+| Verbindung testen | WLAN-Geräteliste abrufen und Erfolg bzw. Fehler anzeigen. |
+| Aktivieren / Deaktivieren | Zusätzliche Abfragen ein- oder ausschalten, ohne die Zugangsdaten zu löschen. |
+| Entfernen | Nur die zusätzliche Repeater-Konfiguration entfernen. |
+| Zurück | Hauptmenü öffnen. |
+
+WLAN-Geräte werden anhand ihrer MAC-Adresse zugeordnet. Die FRITZ!Box-Erkennung bleibt unabhängig von der zusätzlichen Repeater-Konfiguration. Falls keine Repeater gefunden werden, manuell hinzufügen oder die Mesh-Erkennung prüfen.
+
+## SNMP-Geräte verwalten
+
+Für einen verwaltbaren Switch oder ein anderes kompatibles Netzwerkgerät zuerst SNMPv3 auf dem Gerät einrichten. Verwende einen Benutzer mit Lesezugriff und Authentifizierung sowie Verschlüsselung (authPriv). Der Switch muss für Home Assistant lokal erreichbar sein.
+
+- **Hinzufügen:** Bekanntes Gerät wählen. Die Konfiguration wird seiner MAC-Adresse zugeordnet. Benutzername, Authentifizierungsprotokoll (SHA-1, SHA256 oder MD5), Authentifizierungspasswort, Verschlüsselungsprotokoll (AES-128 oder DES) und Verschlüsselungspasswort passend zum Gerät angeben. Wenn unterstützt, sind SHA256 und AES-128 den älteren Verfahren vorzuziehen.
+- **Bearbeiten:** Einstellungen ändern; leere Passwortfelder behalten die gespeicherten Passwörter.
+- **Verbindung testen:** SNMP-Zugriff prüfen. Ein erfolgreicher Verbindungstest garantiert nicht, dass alle MIBs verfügbar sind.
+- **Aktivieren / Deaktivieren:** Abfragen ein- oder ausschalten; Zugangsdaten bleiben erhalten.
+- **Entfernen:** Zusätzliche SNMP-Konfiguration löschen, nicht das bekannte Netzwerkgerät.
+- **Zurück:** Zum Hauptmenü wechseln.
+
+Je nach Gerät werden Identität, LLDP-Nachbarn, FDB-Erreichbarkeit und IF-MIB-Portdaten ausgelesen. Ein nicht verwaltbarer Switch muss nicht als SNMP-Gerät eingerichtet werden. SNMPv1/v2c wird in diesem Dialog nicht konfiguriert.
+
+## ICMP-Statusprüfung
+
+Die allgemeine Ping-Prüfung ergänzt die Statusmeldung der FRITZ!Box. Geräte mit aktuellem positivem FRITZ!Box- oder SNMP-Nachweis werden normalerweise übersprungen. Geeignete bekannte Geräte ohne solchen Nachweis können zusätzlich geprüft werden. Eine Antwort mit geprüfter Gerätezuordnung kann Online bestätigen; fehlende Antworten beweisen nicht Offline.
+
+| Modus | Verwendung |
+| --- | --- |
+| Deaktiviert | Keine allgemeinen ICMP-Statusprüfungen. |
+| Alle bekannten Geräte automatisch prüfen | Geeignete bekannte Geräte bei Bedarf prüfen, einschließlich neuer Geräte. |
+| Nur ausgewählte Geräte prüfen | Prüfung auf explizit ausgewählte Geräte beschränken. |
+
+Die Auswahl bleibt beim Moduswechsel gespeichert. Eine leere Auswahl im ausgewählten Modus prüft keine Geräte. Neue Integrationseinträge starten mit dem Modus „Alle bekannten Geräte“; bestehende Einträge ohne expliziten Modus behalten ihr bisheriges Opt-in-Verhalten. Die ICMP-Wiederherstellungsprüfung der separat eingerichteten LAN-Port-Überwachung bleibt unabhängig.
+
+## LAN-Port-Statusprüfung
+
+Nur für Endgeräte, die direkt per Kabel an einem konfigurierten, per SNMP auslesbaren Switch angeschlossen sind und keinen alternativen Netzwerkzugang haben. Beispiele: ein fest verkabelter Rechner oder ein NAS mit einem einzigen Netzwerkanschluss.
+
+- Die direkte Verkabelung muss dem Anwender bekannt sein. FDB-Erreichbarkeit allein beweist sie nicht.
+- Keine WLAN-Geräte, Router, Repeater, Geräte hinter weiteren Switches oder Geräte mit mehreren möglichen Netzwerkpfaden auswählen.
+- Die Integration ermittelt Portzuordnungen automatisch und überwacht nur geeignete aktuelle, eindeutige Beobachtungen für die ausgewählten Geräte.
+- Ein beobachteter Portverlust kann Offline auslösen; zusätzliche Ping-Abfragen dienen der Wiederherstellungsprüfung. Ein fehlgeschlagener Abruf ist nicht automatisch ein Portverlust.
+- Eine leere Auswahl deaktiviert die zusätzliche LAN-Port-Statusüberwachung. Die normale Geräteerkennung bleibt aktiv.
+
+## Zusammenspiel der Topologiequellen
+
+AVM Mesh liefert die Grundlage. LLDP kann einen direkten Nachbarn nachweisen; FDB zeigt, über welchen Switch-Port eine MAC-Adresse erreichbar ist, nicht zwingend einen direkten Kabelanschluss. IF-MIB liefert Portmesswerte. Die zentrale Integration wertet diese Daten aus und unterscheidet bestätigte Verbindungen von Erreichbarkeit. WLAN-Geräte erhalten keine LAN-Portgeschwindigkeit. Die Karte stellt die Ergebnisse dar, ohne eine eigene Topologie zu berechnen.
+
+## Fehlerbehebung
+
+| Symptom | Prüfung |
+| --- | --- |
+| Repeater-Test fehlgeschlagen | Lokale Adresse, Erreichbarkeit und TR-064-Zugangsdaten prüfen. |
+| SNMP-Authentifizierung oder Verschlüsselung fehlgeschlagen | SNMPv3-Benutzer, beide Protokolle und Passwörter mit den Geräteeinstellungen vergleichen. |
+| SNMP-Timeout | Lokale Erreichbarkeit und aktivierten SNMP-Zugriff prüfen. |
+| Gerät antwortet nicht auf Ping | ICMP-Unterstützung, Firewall und weitere Statusquellen prüfen; fehlender Ping allein ist kein Offline-Nachweis. |
+| Port oder WLAN-Wert fehlt | Unterstützte MIBs bzw. Mesh-/Repeater-Daten prüfen. Fehlende Werte werden nicht erfunden. |
+| Topologie unklar | Network Center, Geräteinformationen und Diagnoseinformationen öffnen. Unter Entwicklerwerkzeuge → Aktionen stehen lesende Diagnoseaktionen bereit, darunter `fritzbox_network_insight.topology_diagnostics` und `fritzbox_network_insight.device_details_diagnostics`. |
+
+Keine Passwörter oder unbereinigten Diagnosedaten öffentlich teilen. Installations- und Update-Anleitung: [Marketplace-Releases](MARKETPLACE_RELEASES.md).
