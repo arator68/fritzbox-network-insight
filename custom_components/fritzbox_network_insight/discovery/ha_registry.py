@@ -103,7 +103,11 @@ def resolve_registry_software(observation, identification):
 
 # Explicit source policy, not a list of device models or MAC addresses.
 # Add another domain only after verifying its registry metadata provenance.
-DEVICE_IDENTITY_DOMAINS = frozenset({"shelly", "meross_lan", "reolink", "tapo_control", "tplink"})
+DEVICE_IDENTITY_DOMAINS = frozenset({
+    "shelly", "meross_lan", "reolink", "tapo_control", "tplink",
+    "synology_dsm", "hue", "brother", "sonos", "esphome", "wled",
+    "androidtv_remote", "samsungtv",
+})
 IDENTITY_FIELDS = {
     "manufacturer": "device_manufacturer",
     "model": "device_model",
@@ -140,7 +144,9 @@ def resolve_registry_identity(observation, authoritative):
         if candidate.get("own_registry") or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS:
             continue
         metadata = candidate.get("metadata", {})
-        if not all(_usable_value(metadata.get(key)) for key in ("manufacturer", "model")):
+        if not _usable_value(metadata.get("manufacturer")) or not any(
+            _usable_value(metadata.get(key)) for key in ("model", "model_id")
+        ):
             continue
         trusted.append((domains[0], metadata))
     if not trusted:
@@ -154,6 +160,27 @@ def resolve_registry_identity(observation, authoritative):
             values.add(normalize(existing))
         if len(values) > 1:
             return {}, {}
+    # A model-ID-only source is valid on its own. If another source has only
+    # a model name, require a matching normalized token before combining
+    # them. Never assume that arbitrary names and IDs denote the same model.
+    # A source reporting both fields can corroborate either independently.
+    identities = [meta for _, meta in trusted]
+    identities.append({
+        "model": authoritative.get("device_model"),
+        "model_id": authoritative.get("device_model_id"),
+    })
+    model_only = {
+        _normalized_model(meta["model"]) for meta in identities
+        if _usable_value(meta.get("model")) and not _usable_value(meta.get("model_id"))
+    }
+    id_only = {
+        _normalized_model(meta["model_id"]) for meta in identities
+        if _usable_value(meta.get("model_id")) and not _usable_value(meta.get("model"))
+    }
+    bridged = any(_usable_value(meta.get("model")) and _usable_value(meta.get("model_id"))
+                  for meta in identities)
+    if model_only and id_only and not bridged and model_only != id_only:
+        return {}, {}
     values, sources = {}, {}
     for key, field in IDENTITY_FIELDS.items():
         if authoritative.get(field) or (key == "sw_version" and authoritative.get("device_firmware_version")):

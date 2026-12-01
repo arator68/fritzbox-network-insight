@@ -551,3 +551,132 @@ class OfficialTPLinkRegistryIdentityTests(unittest.TestCase):
         values, _ = self.resolve(self.observations(other), self.tapo_mac,
                                  {"device_firmware_version": "3.0"})
         self.assertNotIn("device_software_version", values)
+
+
+class AdditionalNetworkRegistryIdentityTests(unittest.TestCase):
+    mac = "AA:BB:CC:DD:EE:04"
+    fixtures = {
+        "synology_dsm": {"manufacturer": "Synology", "model": "DS920+",
+                         "sw_version": "7.2.2"},
+        "hue": {"manufacturer": "Signify", "model_id": "BSB002",
+                "sw_version": "1968096020"},
+        "brother": {"manufacturer": "Brother", "model_id": "HL-3040CN",
+                    "serial_number": "TEST-SERIAL", "sw_version": "1.18"},
+        "sonos": {"manufacturer": "Sonos", "model": "One",
+                  "model_id": "S13", "sw_version": "test-version"},
+        "esphome": {"manufacturer": "Example project", "model": "Network node",
+                    "sw_version": "2026.11.0"},
+        "wled": {"manufacturer": "WLED", "model": "FOSS",
+                 "hw_version": "esp32", "sw_version": "0.15.0"},
+        "androidtv_remote": {"manufacturer": "Example TV", "model": "TV"},
+        "samsungtv": {"manufacturer": "Samsung", "model_id": "TEST-TV"},
+    }
+
+    def device(self, domain, mac=None, **metadata):
+        return SimpleNamespace(
+            config_entries={domain + "-entry"},
+            identifiers={(domain, "test-identifier")},
+            connections={("mac", mac)} if mac else set(),
+            **metadata,
+        )
+
+    def resolve(self, devices, authoritative=None):
+        domains = {entry: entry.removesuffix("-entry")
+                   for device in devices for entry in device.config_entries}
+        observations = module.registry_observations(devices, domains)
+        return module.resolve_registry_identity(
+            observations.get(module.normalize_mac(self.mac)), authoritative or {})
+
+    def test_all_eight_sources_supply_only_their_actual_fields(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                values, sources = self.resolve([self.device(domain, self.mac, **metadata)])
+                expected = {module.IDENTITY_FIELDS[field]: value
+                            for field, value in metadata.items()}
+                self.assertEqual(values, expected)
+                self.assertEqual(set(sources), set(expected))
+                self.assertTrue(all(source == {"source": "ha_registry",
+                                               "integrations": [domain]}
+                                    for source in sources.values()))
+
+    def test_network_mac_required_for_every_source(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                device = self.device(domain, **metadata)
+                device.via_device_id = "hub"
+                device.connections = {("bluetooth", self.mac)}
+                self.assertEqual(self.resolve([device]), ({}, {}))
+                device.connections = {("mac", "AA:BB:CC:DD:EE:05")}
+                self.assertEqual(self.resolve([device]), ({}, {}))
+
+    def test_synology_multiple_reported_macs_do_not_merge_hosts(self):
+        nas = self.device("synology_dsm", self.mac, **self.fixtures["synology_dsm"])
+        second_mac = "AA:BB:CC:DD:EE:05"
+        nas.connections.add(("mac", second_mac))
+        observations = module.registry_observations([nas], {"synology_dsm-entry": "synology_dsm"})
+        self.assertEqual(set(observations), {module.normalize_mac(self.mac),
+                                             module.normalize_mac(second_mac)})
+        for observation in observations.values():
+            values, _ = module.resolve_registry_identity(observation, {})
+            self.assertEqual(values["device_model"], "DS920+")
+
+    def test_hue_bridge_does_not_inherit_zigbee_child_identity(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        bulb = self.device("hue", manufacturer="Signify", model="Zigbee lamp")
+        bulb.connections = {("zigbee", self.mac)}
+        bulb.via_device_id = "bridge"
+        values, _ = self.resolve([bridge, bulb])
+        self.assertEqual(values["device_model_id"], "BSB002")
+        self.assertNotIn("device_model", values)
+
+    def test_model_id_only_source_requires_manufacturer_and_real_id(self):
+        for metadata in ({"model_id": "BSB002"},
+                         {"manufacturer": "Signify", "model_id": "unknown"},
+                         {"manufacturer": "Signify", "model_id": ""},
+                         {"manufacturer": "Signify", "sw_version": "1.0"}):
+            self.assertEqual(self.resolve([self.device("hue", self.mac, **metadata)]),
+                             ({}, {}))
+
+    def test_brother_model_id_corroborates_existing_protocol_model(self):
+        printer = self.device("brother", self.mac, **self.fixtures["brother"])
+        values, sources = self.resolve([printer], {
+            "device_manufacturer": "Brother", "device_model": "HL-3040CN series",
+            "device_serial_number": "TEST-SERIAL",
+        })
+        self.assertEqual(values, {"device_model_id": "HL-3040CN",
+                                  "device_software_version": "1.18"})
+        self.assertEqual(sources["device_software_version"]["integrations"], ["brother"])
+        self.assertEqual(self.resolve([printer], {
+            "device_manufacturer": "Brother", "device_model": "Different model",
+        }), ({}, {}))
+
+    def test_matching_explicit_model_id_allows_different_model_name(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        values, _ = self.resolve([bridge], {
+            "device_manufacturer": "Signify", "device_model": "Hue Bridge",
+            "device_model_id": "BSB002",
+        })
+        self.assertEqual(values, {"device_software_version": "1968096020"})
+
+    def test_disagreeing_model_ids_are_rejected(self):
+        bridge = self.device("hue", self.mac, **self.fixtures["hue"])
+        other = self.device("hue", self.mac, manufacturer="Signify", model_id="OTHER")
+        self.assertEqual(self.resolve([bridge, other]), ({}, {}))
+        self.assertEqual(self.resolve([bridge], {"device_model_id": "OTHER"}), ({}, {}))
+
+    def test_model_id_and_model_name_without_corroboration_are_not_combined(self):
+        tv = self.device("samsungtv", self.mac, **self.fixtures["samsungtv"])
+        remote = self.device("androidtv_remote", self.mac, manufacturer="Samsung",
+                             model="Different model")
+        self.assertEqual(self.resolve([tv, remote]), ({}, {}))
+        remote.model = "TEST-TV"
+        values, _ = self.resolve([tv, remote])
+        self.assertEqual(values["device_model_id"], "TEST-TV")
+        self.assertEqual(values["device_model"], "TEST-TV")
+
+    def test_shared_registry_records_remain_untrusted(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                device = self.device(domain, self.mac, **metadata)
+                device.config_entries.add(module.DOMAIN + "-entry")
+                self.assertEqual(self.resolve([device]), ({}, {}))
