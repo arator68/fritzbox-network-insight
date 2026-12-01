@@ -1,17 +1,30 @@
-# Arbeitsstand – Unabhängige LLDP-/FDB-/IF-MIB-Aktualisierung (01.12.2026)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #47)
 
-- PR #47 auf aktuellem develop nach PR #44 (`9fb17f9c59bf68cf9ec6ca971ff1da93c3cd0459`) neu aufgebaut; alte Branch-Historie bleibt erhalten. Keine Änderung der Topologieregeln, MAC-Identitäten, Entity-IDs, Karte oder Abfrageintervalle.
-- LLDP meldet explizit ok/empty/timeout/snmp_error/incomplete. Begrenzte Walks und fehlende Chassis-Felder gelten nicht als vollständiger Snapshot; nur vollständig erfolgreiche Beobachtungen dürfen alte LLDP-Links ersetzen. Erfolgreich leere Tabelle darf Links entfernen.
-- Regulärer SNMP-Refresh verarbeitet LLDP, FDB, Geräteidentität und IF-MIB unabhängig; FDB-Ausfall verwirft nicht länger gültige LLDP-Daten. FDB-Events werden nur nach akzeptiertem FDB-Snapshot aufgelöst. Bestehende automatische Schutzregel gegen leere FDB-Walks bleibt erhalten.
-- Verwertbare IF-MIB-Snapshots werden auch bei FDB-Ausfall gespeichert. Fehlgeschlagene, begrenzte, leere oder strukturell ungültige Port-Reads behalten letzte verwertbare Messwerte mit unverändertem Beobachtungszeitpunkt. Aktueller Versuch und historische Messung sind getrennt; keine alten Werte als neuer Online-Nachweis. Fehlende Einzelmesswerte in einem verwertbaren neuen Snapshot werden nicht aus alten Werten ergänzt. Aktuelle FDB und aktuelle gültige IF-MIB-Daten sind für frische Port-Bindungen erforderlich. Ereignisgetriggerter FDB-/IF-MIB-Refresh bleibt unabhängig von der Geräteidentität.
-- Automatische Abfragen veröffentlichen weiterhin erst den finalen Host-Snapshot; manuelle Abfrage veröffentlicht unmittelbar nach Verarbeitung. Tests für LLDP Port 16, Timeouts, Begrenzungen, gültig leere Tabelle, unabhängige Aktualisierung, historische Zeitstempel und Publikation. CI und HA-Praxistest ausstehend.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #47](https://github.com/arator68/fritzbox-network-insight/pull/47), Merge-Commit `170ddcbcd4c59dd2a3e56cf096c84f54b6b3060b`. Geprüfter Feature-Head `a944e6fb16bb64f20cca4114323a8f4f2a4b8653`. Main unverändert.
 
-## HA-Praxistest und Folgekorrektur
+## Abgeschlossen: Unabhängige LLDP-/FDB-/IF-MIB-Aktualisierung
 
-- Erster Feature-Head `517e9a12af0b6c9e909bde5afa0c72a2ec713444`: Validate #1502 erfolgreich. Installation und HA-Neustart erfolgreich.
-- SG3428 lieferte in zwei automatischen Zyklen (17:09:33 und 17:15:16 UTC) jeweils vier eindeutig per MAC zugeordnete LLDP-Nachbarn, darunter Server-3 am Port 16. FDB 54/53 Einträge, IF-MIB 29 Schnittstellen, Port 16 up/1000 Mbit/s. Sensor und Network Center zeigten dennoch FDB als ausgewählten Nachweis.
-- Ursache im zentralen Resolver: Bei akzeptierter AVM/FDB-Korrektur des Upstream-Pfads wurde die stärkere, bereits vorhandene LLDP-Beobachtung nicht erneut berücksichtigt. Jetzt wird für genau denselben ermittelten Switch und exakt denselben Port ein eindeutiger LLDP-Nachweis ausgewählt, sofern nur eine direkte LLDP-Verbindung vorliegt. Keine Änderung der Elternauswahl, keine Umgehung der AVM-Pfadprüfung, keine Beförderung von FDB allein oder bei widersprüchlichen/mehrdeutigen LLDP-Nachweisen. WLAN bleibt ausgeschlossen.
-- Vier zusätzliche Regressionstests für passenden, widersprüchlichen, fehlenden bzw. mehrdeutigen LLDP-Nachweis, unveränderte AVM-Pfadprüfung und WLAN. Erneute CI und HA-Praxistest ausstehend.
+- PR #47 auf aktuellem develop nach PR #44 neu aufgebaut; alte Branch-Historie erhalten. Keine Änderung der MAC-Identitäten, Entity-IDs, Karte oder Abfrageintervalle.
+- LLDP unterscheidet ok/empty/timeout/snmp_error/incomplete. Fehlgeschlagene, begrenzte oder unvollständige Abfragen erhalten bisherige LLDP-Beobachtungen mit ursprünglichen Zeitstempeln. Vollständig erfolgreiche leere LLDP-Tabelle darf Links entfernen.
+- Regulärer SNMP-Refresh verarbeitet LLDP, FDB, Geräteidentität und IF-MIB unabhängig. FDB-Ausfall verwirft keine gültigen LLDP-Daten; FDB-Ereignisse werden nur nach akzeptiertem Snapshot aufgelöst. Automatischer Schutz gegen leere FDB-Walks bleibt erhalten.
+- Verwertbare IF-MIB-Snapshots werden unabhängig von FDB gespeichert. Fehlerhafte Portabfragen erhalten letzte brauchbare Messwerte mit unverändertem Beobachtungszeitpunkt. Versuch und historische Messung getrennt; keine alten Werte als neuer Online-Nachweis. Fehlende Einzelwerte eines verwertbaren neuen Snapshots werden nicht aus alten Werten ergänzt. Frische Port-Bindungen benötigen akzeptierte FDB- und gültige aktuelle IF-MIB-Daten.
+- Automatische Abfragen veröffentlichen erst den finalen Host-Snapshot; manuelle Abfrage veröffentlicht nach Verarbeitung.
+- Zentrale Verbindungsauflösung berücksichtigt nach einer bereits zulässigen AVM/FDB-Elternkorrektur den stärkeren LLDP-Nachweis, wenn Switch-MAC und exakter Port übereinstimmen und nur eine direkte LLDP-Verbindung vorliegt. Keine Änderung der Elternauswahl, keine Umgehung der AVM-Pfadprüfung, keine Aufwertung bei mehrdeutigen oder widersprüchlichen LLDP-Nachweisen. WLAN bleibt ausgeschlossen.
+- [Validate #1502](https://github.com/arator68/fritzbox-network-insight/actions/runs/46699206185) und abschließender [Validate #1504](https://github.com/arator68/fritzbox-network-insight/actions/runs/46701713245) erfolgreich (Python, JavaScript, Regressionstests, Hassfest). Regressionstests für fehlgeschlagene, begrenzte und leere LLDP-Abfragen, unabhängige Aktualisierung, historische Zeitstempel, Publikation und LLDP-Nachweis nach AVM/FDB-Elternkorrektur.
+
+## HA-Praxistests – 01.12.2026
+
+- Installation und Neustarts erfolgreich. Erster Feature-Head `517e9a1`: SG3428 meldete in zwei automatischen Zyklen (17:09:33 und 17:15:16 UTC) jeweils vier eindeutig per MAC zugeordnete LLDP-Nachbarn, darunter Server-3 an Port 16. FDB 54/53 Einträge, IF-MIB 29 Schnittstellen, Port 16 up/1000 Mbit/s. Sensor und Network Center zeigten zunächst nur FDB als ausgewählten Nachweis.
+- Folgekorrektur `a944e6f` praktisch bestätigt: Server-3 (MAC 2C:CF:67:EF:3B:60) mit SG3428 als Netzwerkpartner, LAN, Endgerät, Port 16, 1000 Mbit/s und `lldp_last_observed`. Portattribute: `direct_connection: confirmed`, `interface_name: gigabitEthernet 1/0/16`, `speed_source: ifHighSpeed`, `oper_status: up`.
+- HA-Verlauf am 01.12.2026 von ca. 18:23 bis 18:45 MEZ: Port 16, 1000 Mbit/s und LLDP-Nachweis rund 22 Minuten stabil; keine sichtbaren Wechsel auf unbekannt oder FDB. Portgeschwindigkeit im gesamten dargestellten Zeitraum 17:00–18:45 MEZ stabil. Keine absichtlich provozierten SNMP-Ausfälle im laufenden Netz; Fehlerfälle automatisiert abgedeckt. Kein separater vollständiger Verkabelungs- oder Tablet-Test.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+PR #37 und #49 als überholt geschlossen, PR #44 und #47 erfolgreich übernommen.
+
 
 ---
 
