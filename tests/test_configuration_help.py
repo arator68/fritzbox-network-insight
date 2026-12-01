@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import unittest
+from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "custom_components" / "fritzbox_network_insight"
@@ -73,6 +74,65 @@ class ConfigurationHelpTests(unittest.TestCase):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         for path in ("docs/CONFIGURATION.md", "docs/CONFIGURATION.de.md"):
             self.assertIn(path, readme)
+
+    def test_manifest_documentation_opens_bilingual_help_page(self):
+        manifest = read(ROOT / "manifest.json")
+        self.assertEqual(
+            manifest["documentation"],
+            "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
+        )
+        help_page = (REPO / "docs" / "HELP.md").read_text(encoding="utf-8")
+        for heading, filename in (("Deutsch", "CONFIGURATION.de.md"),
+                                  ("English", "CONFIGURATION.md")):
+            self.assertIn(f"## {heading}", help_page)
+            self.assertIn(f"]({filename})", help_page)
+        links = re.findall(r"\]\((CONFIGURATION(?:\.de)?\.md)(?:#([^)]*))?\)", help_page)
+        self.assertEqual(len(links), 16)
+        for filename, anchor in links:
+            self.assert_manual_anchor(filename, anchor)
+
+    def assert_manual_anchor(self, filename, anchor):
+        text = (REPO / "docs" / filename).read_text(encoding="utf-8")
+        if anchor:
+            headings = re.findall(r"^## (.+)$", text, re.MULTILINE)
+            slugs = {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+                     for heading in headings}
+            self.assertIn(unquote(anchor), slugs, (filename, anchor))
+
+    def test_contextual_links_use_correct_language_and_chapter(self):
+        chapters = {
+            "init": ("", ""),
+            "fritzbox": ("fritzbox-verbindung", "fritzbox-connection"),
+            "repeaters": ("repeater-verwalten", "manage-repeaters"),
+            "repeater_edit": ("repeater-verwalten", "manage-repeaters"),
+            "repeater_discovery": ("repeater-verwalten", "manage-repeaters"),
+            "repeater_target": ("repeater-verwalten", "manage-repeaters"),
+            "repeater_test": ("repeater-verwalten", "manage-repeaters"),
+            "repeater_test_failed": ("fehlerbehebung", "troubleshooting"),
+            "snmp": ("snmp-geräte-verwalten", "manage-snmp-devices"),
+            "snmp_edit": ("snmp-geräte-verwalten", "manage-snmp-devices"),
+            "snmp_target": ("snmp-geräte-verwalten", "manage-snmp-devices"),
+            "snmp_test": ("snmp-geräte-verwalten", "manage-snmp-devices"),
+            "snmp_test_failed": ("fehlerbehebung", "troubleshooting"),
+            "icmp": ("icmp-statusprüfung", "icmp-presence-checks"),
+            "icmp_devices": ("icmp-statusprüfung", "icmp-presence-checks"),
+            "port_status": ("lan-port-statusprüfung", "lan-port-presence-checks"),
+        }
+        prefix = "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/"
+        for idx, language, filename in ((0, self.de, "CONFIGURATION.de.md"),
+                                         (1, self.en, "CONFIGURATION.md")):
+            steps = language["options"]["step"]
+            self.assertEqual(set(steps), set(chapters))
+            descriptions = {key: step["description"] for key, step in steps.items()}
+            descriptions["user"] = language["config"]["step"]["user"]["description"]
+            for key, description in descriptions.items():
+                with self.subTest(language=filename, step=key):
+                    links = re.findall(r"\]\((https://[^)]+)\)", description)
+                    self.assertEqual(len(links), 1)
+                    anchor = chapters["fritzbox" if key == "user" else key][idx]
+                    expected = prefix + filename + ("#" + anchor if anchor else "")
+                    self.assertEqual(unquote(links[0]), expected)
+                    self.assert_manual_anchor(filename, anchor)
 
 
 if __name__ == "__main__":

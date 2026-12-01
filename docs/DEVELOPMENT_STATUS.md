@@ -1,3 +1,12 @@
+# Arbeitsstand – Kontextbezogene Hilfelinks (01.12.2026)
+
+- Zweisprachige [Hilfeseite](HELP.md) bereits als reine Dokumentationsänderung auf develop veröffentlicht, damit die Links auch während des Feature-Praxistests erreichbar sind und nach Löschen des Feature-Branches gültig bleiben.
+- Native Hilfe-Schaltfläche verwendet bei Custom-Integrationen `manifest.json.documentation`: verweist nun auf die zentrale Hilfeseite mit Deutsch/English und Kapitelübersicht. Keine Änderung der HA-Oberfläche oder automatische Spracherkennung am Fragezeichen.
+- Alle 16 Optionsdialoge und der initiale Einrichtungsdialog erhalten sprachabhängige Markdown-Links zum passenden Kapitel; bei fehlgeschlagenen Verbindungstests zur Fehlerbehebung. Vorhandene Beschreibungstexte, Platzhalter und Selektorwerte bleiben erhalten. Englische Übersetzung und `strings.json` identisch.
+- Zwei zusätzliche Regressionstests prüfen Ziel der Hilfe-Schaltfläche, Sprachzuordnung und Existenz der Kapitelanker. README aktualisiert. Keine Änderung an Konfigurationslogik, Topologie, gespeicherten Einstellungen oder Entitäten. CI, Feature-Release und HA-Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
 
 - [PR #71](https://github.com/arator68/fritzbox-network-insight/pull/71) nach develop gemergt (`5aad258a1808001ff887915e9ec3aab94696cafb`), geprüfter Feature-Head `74a4c46a7f9f0adce301064f360561415347b442`.
