@@ -28,6 +28,19 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BUTTON]
 
 
+def _network_center_entries(coordinators):
+    """List loaded instances without exposing credentials or scanning the network."""
+    entries = []
+    for entry_id, coordinator in coordinators.items():
+        entry = coordinator.entry
+        mac = router_mac(coordinator, entry)
+        model = router_display_name(coordinator, entry, mac) if mac else None
+        title = entry.title or str(entry.data.get(CONF_HOST) or entry_id)
+        label = f"{model} ({title})" if model and model != title else model or title
+        entries.append({"entry_id": entry_id, "label": label})
+    return sorted(entries, key=lambda item: (item["label"].casefold(), item["entry_id"]))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the FRITZ!Box connection and its sensor platform."""
     client = FritzBoxClient(
@@ -71,7 +84,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "/fritzbox_network_insight/fritz-network-insight-map-card.js",
                 str(card_path),
                 cache_headers=False,
-            )
+            ),
+            *[StaticPathConfig(
+                f"/fritzbox_network_insight/translations/{language}.js",
+                str(card_path.parent / "translations" / f"{language}.js"),
+                cache_headers=False,
+            ) for language in ("de", "en")],
         ])
         hass.data["_fritzbox_network_insight_map_registered"] = True
 
@@ -199,6 +217,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN, "topology_diagnostics", async_topology_diagnostics,
             supports_response=SupportsResponse.ONLY,
         )
+    if not hass.services.has_service(DOMAIN, "network_center_entries"):
+        async def async_network_center_entries(call):
+            return {"entries": _network_center_entries(hass.data.get(DOMAIN, {}))}
+
+        hass.services.async_register(
+            DOMAIN, "network_center_entries", async_network_center_entries,
+            schema=vol.Schema({}),
+            supports_response=SupportsResponse.ONLY,
+        )
+
     if not hass.services.has_service(DOMAIN, "topology_view"):
         async def async_topology_view(call):
             """Return map-ready nodes and evidence-labeled relations."""
@@ -329,6 +357,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")
                 hass.services.async_remove(DOMAIN, "repeater_client_raw_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_view")
+                hass.services.async_remove(DOMAIN, "network_center_entries")
                 hass.services.async_remove(DOMAIN, "confirm_topology_link")
                 hass.services.async_remove(DOMAIN, "remove_topology_link")
     return unload_ok

@@ -21,11 +21,17 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 const a={id:'a',kind:'router',name:'A',online:true},b={id:'b',kind:'switch',name:'B',online:true},
       c={id:'c',kind:'access_point',name:'C',online:true},d={id:'d',kind:'device',name:'A',online:null,peer:{mac:'b'}};
-card._hass={get states(){throw Error('sensor states must not be accessed');}};
+card._hass={language:'de',get states(){throw Error('sensor states must not be accessed');}};
 card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a','b','c'],
  groups:[{component_id:'a',device_ids:['d'],device_count:1,component_neighbor_count:2},
  {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
@@ -107,6 +113,27 @@ assert(card._overviewRoot.innerHTML.includes('.fnc-direct-device-dialog .fnc-map
 assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
 assert(html.includes('data-map-zoom="fit"'));
 assert(html.includes('data-edge-index="0"'));
+card._hass={language:'en-US'};
+card.render();
+const englishOverview=card._overviewRoot.innerHTML;
+assert(englishOverview.includes('Total devices'));
+assert(englishOverview.includes('Open network map'));
+assert(englishOverview.includes('Network components and assigned devices'));
+assert(!englishOverview.includes('Geräte gesamt'));
+const englishMap=card._mapHtml(card._view());
+assert(englishMap.includes('Network topology'));
+assert(englishMap.includes('aria-label="Zoom out"'));
+assert(englishMap.includes('0 devices'));
+assert(!englishMap.includes('Einpassen'));
+assert.equal(card._metricValue('2,4 GHz'), '2.4 GHz');
+assert.equal(card._metricValue(286.8), '286.8');
+card._hass={language:'de-DE'};
+assert.equal(card._metricValue(286.8), '286,8');
+assert.equal(card._metricValue('2,4 GHz'), '2,4 GHz');
+card._hass={locale:{language:'en'}};
+assert.equal(card._t('details'), 'Device information');
+card._hass={language:'it'};
+assert.equal(card._t('details'), 'Device information');
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
 
@@ -116,8 +143,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 card._data={network_center:{schema_version:1,nodes:[],component_ids:[],groups:[],
  offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:0,components:0,online:0,offline:0},
@@ -170,8 +203,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const rows=[['router'],['flur','kueche','switch'],['7560','small-switch']];
 const original=JSON.stringify(rows);
@@ -234,8 +273,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const rows=[['switch'],['printer','desktop','server','notebook'],['nas','hue']];
 const saved=JSON.stringify(rows);
@@ -307,8 +352,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const ids=Array.from({length:23},(_,i)=>'n'+i);
 const rows=[['switch'],...Array.from({length:6},(_,i)=>ids.slice(i*4,i*4+4))];
@@ -367,8 +418,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const n={id:'d',name:'<Test>',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
  connection_metrics:{rx_rate:{value:0,unit:'Mbit/s',source:'test-radio'},signal_strength:{value:-43,unit:'dBm',source:'test-radio'}},dns_name:'<Test>',device_model:null};
@@ -405,6 +462,17 @@ assert(lan.includes('fnc-info-status offline'));
 assert(lan.includes('DNS-Name</dt>'));
 assert(lan.includes('Gigabit Ethernet 1/0/13'));
 assert(lan.includes('1000 Mbit/s'));
+card._hass={language:'en-US'};
+const english=card._mapHtml(card._view());
+assert(english.includes('Device information'));
+assert(english.includes('Switch port (reachability)'));
+assert(english.includes('Reported switch port speed (reachability)'));
+assert(english.includes('1000 Mbit/s'));
+assert(!english.includes('Geräteinformationen'));
+assert(!english.includes('Erreichbarkeit'));
+card._hass={language:'fr'};
+assert(card._mapHtml(card._view()).includes('Diagnostic information'));
+card._hass={language:'de'};
 assert(lan.includes('Erreichbarkeit'));
 assert(!lan.split('<details')[0].includes('fdb_reachable_via_port'));
 assert(lan.split('<details')[1].includes('ifHighSpeed'));
@@ -435,8 +503,14 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
    disconnect(){this.disconnected=true;}
  }};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 card._active=true;
 const writes={},widths=[146,202,183];
@@ -480,8 +554,14 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const path=require('path');
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
 const card=new (registry.get('fritz-network-insight-map-card'))();
+card._hass={language:'de'};
 card.setConfig({});
 const d={id:'d',name:'Device',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
  connection_metrics:{rx_rate:{value:0,unit:'Mbit/s'},signal_strength:{value:-60,unit:'dBm'}}};
@@ -520,6 +600,18 @@ assert(card._expanded.has('switch'));
 d.connection_metrics.signal_strength.value=-62;
 card._syncMapDialog(card._view());
 assert(content.innerHTML.includes('-62 dBm'));
+card._active=true;
+const originalRender=card.render;
+card.render=()=>card._syncMapDialog(card._view());
+card.hass={language:'en-GB'};
+assert(dialog.open);
+assert.equal(header.textContent,'Device information');
+assert(content.innerHTML.includes('Signal strength'));
+assert(!content.innerHTML.includes('Signalstärke'));
+card.hass={language:'de-DE'};
+assert.equal(header.textContent,'Geräteinformationen');
+card._active=false;
+card.render=originalRender;
 listeners['button:click']();
 listeners.close();
 assert(!dialog.open);
@@ -539,3 +631,97 @@ card._closeMap();
 assert.equal(mapFocus,1);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_network_center_translation_keys_are_complete(self):
+        import json
+        translations = []
+        for lang in ("de", "en"):
+            raw = (WWW / "translations" / f"{lang}.js").read_text()
+            translations.append(json.loads(raw[raw.index("{"):raw.rindex("}")+1]))
+        self.assertEqual(set(translations[0]), set(translations[1]))
+        self.assertTrue(all(v for d in translations for k, v in d.items() if k.startswith("nc.")))
+        self.assertGreater(len([k for k in translations[0] if k.startswith("nc.")]), 60)
+
+    def test_editor_instance_dropdown_and_localized_form_labels(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{},
+ CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+(async()=>{
+ const editor=new (registry.get('fritz-network-insight-map-card-editor'))();
+ let handler, retry, calls=0, events=[], pending;
+ const form={addEventListener:(name,fn)=>{handler=fn;}};
+ const notes={};
+ const retryButton={addEventListener:(name,fn)=>{retry=fn;}};
+ editor.querySelector=s=>s==='ha-form'?form:s==='.fnc-editor-retry'?retryButton:(notes[s]||={});
+ editor.dispatchEvent=e=>events.push(e.detail.config);
+ editor.setConfig({entry_id:'saved'});
+ const connection={};
+ const hass={language:'en',connection,callWS:msg=>{
+  calls++;assert.equal(msg.service,'network_center_entries');
+  return new Promise((resolve,reject)=>{pending={resolve,reject};});
+ }};
+ editor.hass=hass;editor.hass=hass;
+ assert.equal(calls,1);
+ assert.equal(form.data.entry_id,'saved');
+ assert.equal(form.schema[0].selector.select.options[0].label,'Automatic selection');
+ assert(form.schema[0].selector.select.options[1].label.includes('saved'));
+ assert.equal(form.computeLabel({name:'entry_id'}),'Network instance');
+ assert.equal(form.computeLabel({name:'animate_connections'}),'Animate connection lines');
+ pending.resolve({response:{entries:[{entry_id:'saved',label:'FRITZ!Box 7590 AX'},{entry_id:'second',label:'FRITZ!Box 7530'}]}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(form.schema[0].selector.select.options.length,3);
+ assert.equal(form.schema[0].selector.select.options[1].label,'FRITZ!Box 7590 AX');
+ assert.equal(events.length,0);
+ handler({stopPropagation(){},detail:{value:{title:'Test'}}});
+ assert.equal(events.at(-1).entry_id,'saved');
+ handler({stopPropagation(){},detail:{value:{entry_id:'__automatic__'}}});
+ assert(!Object.hasOwn(events.at(-1),'entry_id'));
+ assert.equal(form.data.entry_id,'__automatic__');
+ assert(notes['.fnc-editor-entry-note'].textContent.includes('multiple'));
+ handler({stopPropagation(){},detail:{value:{entry_id:'second'}}});
+ assert.equal(events.at(-1).entry_id,'second');
+ editor.hass={...hass,language:'de'};
+ assert.equal(calls,1);
+ assert.equal(form.computeLabel({name:'entry_id'}),'Netzwerkinstanz');
+ assert.equal(form.schema[0].selector.select.options[0].label,'Automatische Auswahl');
+ editor.hass={...hass,connection:{}};
+ pending.reject(Error('offline'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(!retryButton.hidden);
+ assert.equal(form.data.entry_id,'second');
+ assert(form.schema[0].selector.select.options.some(o=>o.value==='second'));
+ retry();
+ pending.resolve({response:{entries:[]}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(retryButton.hidden);
+ assert.equal(form.data.entry_id,'second');
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_instance_list_uses_authoritative_router_names_and_excludes_secrets(self):
+        import ast
+        from types import SimpleNamespace
+        source = (WWW.parent / "__init__.py").read_text()
+        tree = ast.parse(source)
+        helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_network_center_entries")
+        ns = {"CONF_HOST": "host", "router_mac": lambda c, e: c.mac,
+              "router_display_name": lambda c, e, m: c.model}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "<entry helper>", "exec"), ns)
+        entry = lambda title: SimpleNamespace(title=title, data={"host": "fritz.box", "password": "secret", "username": "admin"})
+        rows = ns["_network_center_entries"]({
+            "a": SimpleNamespace(entry=entry("fritz.box"), mac="AA", model="FRITZ!Box 7590 AX"),
+            "b": SimpleNamespace(entry=entry("Backup"), mac=None, model="must not use"),
+        })
+        self.assertEqual(rows, [{"entry_id": "b", "label": "Backup"},
+                                {"entry_id": "a", "label": "FRITZ!Box 7590 AX (fritz.box)"}])
+        self.assertEqual(ns["_network_center_entries"]({}), [])
+        self.assertNotIn("secret", str(rows))

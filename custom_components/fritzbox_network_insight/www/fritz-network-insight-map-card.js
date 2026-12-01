@@ -1,3 +1,13 @@
+import networkCenterDe from "./translations/de.js";
+import networkCenterEn from "./translations/en.js";
+
+function networkCenterLanguage(hass){
+  return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
+}
+function networkCenterText(hass,key,params={}){
+  const translations=networkCenterLanguage(hass)==="de"?networkCenterDe:networkCenterEn;
+  return String(translations["nc."+key]??networkCenterEn["nc."+key]??key).replace(/\{(\w+)\}/g,(match,name)=>Object.hasOwn(params,name)?String(params[name]):match);
+}
 /* Network Insight – Network Center view. Read-only; no topology inference. */
 class FritzNetworkInsightMapCard extends HTMLElement {
   static getConfigElement(){return document.createElement("fritz-network-insight-map-card-editor");}
@@ -5,7 +15,20 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   setConfig(config){const previousEntry=this.config?.entry_id;this.config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",height:620,refresh_seconds:60,animate_connections:true,...config};if(!this._stateInitialized){this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();this._selectedComponent=null;this._mapZoom=1;this._mapAutoFit=false;this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;}else if(previousEntry!==this.config.entry_id){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();this._closeMap(false);this._selectedComponent=null;this._selectedDevice=null;this._deviceReturn=null;if(this._active){this.render();this._load();}}}
   connectedCallback(){this._active=true;this._fontListener=()=>this._scheduleGroupMeasure();document.fonts?.addEventListener("loadingdone",this._fontListener);this._observeGroupWidths();this._load();this._timer=setInterval(()=>this._load(),Math.max(15,Number(this.config?.refresh_seconds)||60)*1000);}
   disconnectedCallback(){this._active=false;clearInterval(this._timer);document.fonts?.removeEventListener("loadingdone",this._fontListener);this._closeMap(false);this._mapDialog?.remove();this._mapDialog=null;this._mapMarkup=null;this._stopMapResize();this._stopGroupResize();}
-  set hass(hass){this._hass=hass;if(this._active&&!this._data&&!this._loading)this._load();}
+  set hass(hass){
+    const changed=networkCenterLanguage(this._hass)!==networkCenterLanguage(hass);
+    this._hass=hass;
+    if(this._active&&changed&&this.config){this._groupMinWidth=null;this.render();}
+    if(this._active&&!this._data&&!this._loading)this._load();
+  }
+  _t(key,params){return networkCenterText(this._hass,key,params);}
+  _metricValue(v,unit){
+    const lang=networkCenterLanguage(this._hass);
+    if(typeof v==="number")return new Intl.NumberFormat(lang,{useGrouping:false,maximumFractionDigits:20}).format(v);
+    // The backend already provides the observed band. Localize its decimal separator only.
+    if(v==="2,4 GHz"||v==="2.4 GHz")return lang==="de"?"2,4 GHz":"2.4 GHz";
+    return v;
+  }
   getCardSize(){return 8;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
   async _load(){
@@ -16,7 +39,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const response=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"topology_view",service_data:this.config.entry_id?{entry_id:this.config.entry_id}:{},return_response:true});
       if(requestedEntry!==this.config.entry_id)return;
       const data=response?.response??response?.service_response??response;
-      if(!this._validData(data))throw Error(data?.error||"Network Insight: zentrale Kartendaten fehlen. Integration aktualisieren.");
+      if(!this._validData(data))throw Error(data?.error||this._t("missing_data"));
       const signature=JSON.stringify(data);
       const changed=signature!==this._dataSignature||Boolean(this._error);
       this._data=data;this._dataSignature=signature;this._error="";
@@ -26,7 +49,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   _esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   _id(n){return n.id;}
   _kind(n){return n.kind;}
-  _kindLabel(n){return ({router:"Router",switch:"Switch",repeater:"Repeater",access_point:"Access Point",device:"Gerät"})[n.kind]||"";}
+  _kindLabel(n){return ["router","switch","repeater","access_point","device"].includes(n.kind)?this._t(n.kind):"";}
   _online(n){return n.online;}
   _validData(data){
     const v=data?.network_center;
@@ -242,12 +265,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._fitMap(root);
   }
   _deviceInfoHtml(view){
-    const esc=v=>this._esc(v);
+    const esc=v=>this._esc(v),t=(k,p)=>this._t(k,p);
     const n=view.nodes.find(node=>node.id===this._selectedDevice);
-    const back=this._mapDirectDevice?"":'<div class="fnc-map-tools"><button type="button" class="fnc-map-back" data-device-back>← Zurück zur Karte</button><h3>Geräteinformationen</h3></div>';
-    if(!n)return '<div class="fnc-map-page">'+back+'<p>Gerät nicht mehr verfügbar.</p></div>';
+    const back=this._mapDirectDevice?"":'<div class="fnc-map-tools"><button type="button" class="fnc-map-back" data-device-back>'+esc(t("back_map"))+'</button><h3>'+esc(t("details"))+'</h3></div>';
+    if(!n)return '<div class="fnc-map-page">'+back+'<p>'+esc(t("missing_device"))+'</p></div>';
     const valid=v=>v!==null&&v!==undefined&&v!==""&&!["unknown","unbekannt","unavailable"].includes(String(v).toLowerCase());
-    const value=(v,unit)=>esc(v)+(unit?' '+esc(unit):'');
+    const value=(v,unit)=>esc(this._metricValue(v,unit))+(unit?' '+esc(unit):'');
     const row=(label,v,unit)=>valid(v)?'<div class="fnc-info-row"><dt>'+esc(label)+'</dt><dd>'+value(v,unit)+'</dd></div>':"";
     const diagnostic=[];
     const note=(label,v)=>{if(valid(v))diagnostic.push(row(label,v));};
@@ -261,56 +284,56 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       return m&&valid(m.value)?'<div class="fnc-info-metric"><dt>'+esc(label)+'</dt><dd>'+value(m.value,m.unit)+'</dd></div>':"";
     };
     const section=(title,body)=>body?'<section class="fnc-info-section"><h3>'+esc(title)+'</h3><dl>'+body+'</dl></section>':"";
-    const status=n.online===true?"Online":n.online===false?"Offline":null;
+    const status=n.online===true?t("online"):n.online===false?t("offline"):null;
     const statusHtml=status?'<span class="fnc-info-status '+(n.online===true?'online':'offline')+'"><span aria-hidden="true"></span>'+status+'</span>':"";
     const dns=String(n.dns_name||"").trim().toLowerCase();
     const name=String(n.name||"").trim().toLowerCase();
-    const basic=row("IP-Adresse",n.ip_address)+row("MAC-Adresse",n.mac)+(dns!==name?row("DNS-Name",n.dns_name):"");
-    const identity=row("Hersteller",n.device_manufacturer)+row("Modell",n.device_model)+row("Modell-ID",n.device_model_id)+row("Hardware",n.device_hardware_version)+row("Firmware",n.device_software_version)+row("MAC-Hersteller",n.mac_vendor);
+    const basic=row(t("ip"),n.ip_address)+row(t("mac"),n.mac)+(dns!==name?row(t("dns"),n.dns_name):"");
+    const identity=row(t("manufacturer"),n.device_manufacturer)+row(t("model"),n.device_model)+row(t("model_id"),n.device_model_id)+row(t("hardware"),n.device_hardware_version)+row(t("firmware"),n.device_software_version)+row(t("mac_vendor"),n.mac_vendor);
     const peer=n.peer;
-    const connection=row("Verbindungstyp",({lan:"LAN",wlan:"WLAN"})[n.connection_type])+row("Gemeldeter Netzwerkpartner",peer?.name)+row("Gegenstelle MAC",peer?.mac);
-    note("Status – Quelle",n.status_source);
-    note("Netzwerkpartner – Nachweis",peer?.evidence);
+    const connection=row(t("connection_type"),({lan:t("lan"),wlan:t("wlan")})[n.connection_type])+row(t("peer"),peer?.name)+row(t("peer_mac"),peer?.mac);
+    note(t("source",{label:t("status")}),n.status_source);
+    note(t("evidence",{label:t("peer_short")}),peer?.evidence);
     const sources=(label,key)=>{
       const m=metrics[key];
       if(!m||!valid(m.value))return;
-      note(label+" – Quelle",m.speed_source||m.source||m.evidence);
-      if(m.speed_source&&m.evidence)note(label+" – Nachweis",m.evidence);
-      note(label+" – Messbereich",m.measurement_scope);
+      note(t("source",{label}),m.speed_source||m.source||m.evidence);
+      if(m.speed_source&&m.evidence)note(t("evidence",{label}),m.evidence);
+      note(t("scope",{label}),m.measurement_scope);
     };
     let radio="",lan="";
     if(n.connection_type==="wlan"){
-      const fields=[["Frequenzband","band"],["WLAN-Kanal","channel"],["Kanalbreite","channel_width"],["Signalstärke","signal_strength"],["Datenrate RX","rx_rate"],["Datenrate TX","tx_rate"]];
+      const fields=[[t("band"),"band"],[t("channel"),"channel"],[t("channel_width"),"channel_width"],[t("signal"),"signal_strength"],[t("rx_rate"),"rx_rate"],[t("tx_rate"),"tx_rate"]];
       fields.forEach(([label,key])=>sources(label,key));
       const signal=metrics.signal_strength;
-      const signalHtml=signal&&valid(signal.value)?'<div class="fnc-info-signal"><div><dt>Signalstärke</dt><dd>'+value(signal.value,signal.unit)+'</dd></div>'+this._signalIcon(n)+'</div>':"";
-      const rates=metricTile("Empfang RX","rx_rate")+metricTile("Senden TX","tx_rate");
-      radio=signalHtml+metric("Frequenzband","band")+metric("WLAN-Kanal","channel")+metric("Kanalbreite","channel_width")+(rates?'<div class="fnc-info-rates">'+rates+'</div>':"");
+      const signalHtml=signal&&valid(signal.value)?'<div class="fnc-info-signal"><div><dt>'+esc(t("signal"))+'</dt><dd>'+value(signal.value,signal.unit)+'</dd></div>'+this._signalIcon(n)+'</div>':"";
+      const rates=metricTile(t("rx"),"rx_rate")+metricTile(t("tx"),"tx_rate");
+      radio=signalHtml+metric(t("band"),"band")+metric(t("channel"),"channel")+metric(t("channel_width"),"channel_width")+(rates?'<div class="fnc-info-rates">'+rates+'</div>':"");
     }else if(n.connection_type==="lan"||metrics.switch_port||metrics.port_speed){
       const port=metrics.switch_port;
       const speed=metrics.port_speed;
-      const portLabel=port?.direct_connection==="unconfirmed"?"Switch-Port (Erreichbarkeit)":"Switch-Port";
-      const speedLabel=speed?.direct_connection==="unconfirmed"?"Gemeldete Switch-Port-Geschwindigkeit (Erreichbarkeit)":"Switch-Port-Geschwindigkeit";
+      const portLabel=port?.direct_connection==="unconfirmed"?t("port_reachable"):t("port");
+      const speedLabel=speed?.direct_connection==="unconfirmed"?t("speed_reachable"):t("speed");
       if(port&&valid(port.value)){
         // Format the reported interface name only; no port number is inferred.
         const display=String(port.value).replace(/^gigabitEthernet\s*/i,"Gigabit Ethernet ");
         lan+=row(portLabel,display,port.unit);
-        note("Switch-Port – Originalwert",port.value);
+        note(t("original_port"),port.value);
       }
       lan+=metricTile(speedLabel,"port_speed");
-      sources("Switch-Port","switch_port");
-      sources("Portgeschwindigkeit","port_speed");
+      sources(t("port"),"switch_port");
+      sources(t("port_speed"),"port_speed");
     }
-    const diagnosis=diagnostic.length?'<details class="fnc-info-section fnc-info-diagnostics" data-info-diagnostics'+(this._infoDiagnosticsOpen?' open':'')+'><summary>Diagnoseinformationen</summary><dl>'+diagnostic.join("")+'</dl></details>':"";
-    return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(n.name)+'</h2>'+statusHtml+'</div><div class="fnc-info-grid">'+section("Netzwerk",basic)+section("Geräteidentität",identity)+section("Verbindung",connection)+section("WLAN",radio)+section("LAN",lan)+'</div>'+diagnosis+'</div></div>';
+    const diagnosis=diagnostic.length?'<details class="fnc-info-section fnc-info-diagnostics" data-info-diagnostics'+(this._infoDiagnosticsOpen?' open':'')+'><summary>'+esc(t("diagnostics"))+'</summary><dl>'+diagnostic.join("")+'</dl></details>':"";
+    return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(n.name)+'</h2>'+statusHtml+'</div><div class="fnc-info-grid">'+section(t("network"),basic)+section(t("identity"),identity)+section(t("connection"),connection)+section(t("wlan"),radio)+section(t("lan"),lan)+'</div>'+diagnosis+'</div></div>';
   }
   _mapHtml(view){
     if(this._selectedDevice)return this._deviceInfoHtml(view);
-    const esc=v=>this._esc(v),{groupInfo}=view;
+    const esc=v=>this._esc(v),t=(k,p)=>esc(this._t(k,p)),{groupInfo}=view;
     const selected=view.components.find(n=>n.id===this._selectedComponent);
     const graph=this._mapGraph(view);
-    const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>← Gesamtübersicht</button><h3>'+esc(selected.name)+' · Zugeordnete Geräte</h3>':'<h3>GRAFISCHE NETZWERKTOPOLOGIE – KNOTEN AUSWÄHLEN FÜR DETAILS</h3>';
-    if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-tools">'+heading+'</div><p>Keine zentralen Detaildaten verfügbar. Integration aktualisieren.</p></div>';
+    const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>'+t("back_overview")+'</button><h3>'+esc(selected.name)+' · '+t("assigned")+'</h3>':'<h3>'+t("topology_heading")+'</h3>';
+    if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-tools">'+heading+'</div><p>'+t("missing_details")+'</p></div>';
     const geometry=this._graphGeometry(graph,900,450,1);
     const zoom=this._mapZoom||1;
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
@@ -320,9 +343,9 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const component=Boolean(g);
       const isSelected=selected?.id===id;
       const action=component?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
-      const status=n.online===true?'Online':n.online===false?'Offline':'';
+      const status=n.online===true?t("online"):n.online===false?t("offline"):'';
       const signal=component?'':this._signalIcon(n);
-      const detail=component?'<small>'+esc(g.device_count)+(g.device_count===1?' Gerät':' Geräte')+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
+      const detail=component?'<small>'+t(g.device_count===1?"device_count":"devices_count",{count:g.device_count})+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
       const displayName=component&&!isSelected?esc(n.name):esc(n.name).replace(/([.-])/g,"$1<wbr>");
       return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●")+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
@@ -334,7 +357,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const base='<path class="'+kind+'" data-edge-index="'+index+'" d="'+path+'"><title>'+esc(e.evidence)+'</title></path>';
       return base+(animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
     };
-    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="Verkleinern">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="Vergrößern">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">Einpassen</button></div></div><div class="fnc-map-scroll" tabindex="0" aria-label="Netzwerktopologie"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+graph.edges.map(line).join("")+'</svg>'+graph.nodes.map(node).join("")+'</div></div></div>'+(selected?'':'<h3>Weitere / nicht zugeordnete Geräte: '+esc(view.unassignedCount)+'</h3>');
+    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div><div class="fnc-map-scroll" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+graph.edges.map(line).join("")+'</svg>'+graph.nodes.map(node).join("")+'</div></div></div>'+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
     return '<div class="fnc-map-page">'+content+'</div>';
   }
   _openMap(deviceId=null){
@@ -342,8 +365,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(!this._mapDialog){
       const dialog=this.ownerDocument.createElement("dialog");
       dialog.className="fnc-map-dialog";
-      dialog.setAttribute("aria-label","Netzwerk-Map");
-      dialog.innerHTML='<div class="fnc-map-dialog-shell"><header class="fnc-map-dialog-header"><strong>Netzwerk-Map</strong><button type="button" class="fnc-map-close" aria-label="Fenster schließen" autofocus>×</button></header><div class="fnc-map-dialog-content"></div></div>';
+      dialog.setAttribute("aria-label",this._t("map"));
+      dialog.innerHTML='<div class="fnc-map-dialog-shell"><header class="fnc-map-dialog-header"><strong></strong><button type="button" class="fnc-map-close" aria-label="" autofocus>×</button></header><div class="fnc-map-dialog-content"></div></div>';
       this.append(dialog);
       this._mapDialog=dialog;
       this._mapMarkup=null;
@@ -370,11 +393,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._mapZoom=1;
     this._mapAutoFit=false;
     this._mapSessionOpen=true;
-    const title=this._mapDirectDevice?"Geräteinformationen":"Netzwerk-Map";
     dialog.className="fnc-map-dialog"+(this._mapDirectDevice?" fnc-direct-device-dialog":"");
-    dialog.setAttribute("aria-label",title);
-    const heading=dialog.querySelector(".fnc-map-dialog-header strong");
-    if(heading)heading.textContent=title;
+    this._localizeDialogHeader(dialog);
     const content=dialog.querySelector(".fnc-map-dialog-content");
     if(content){content.scrollTop=0;content.scrollLeft=0;}
     this._syncMapDialog(this._view());
@@ -409,9 +429,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       :null;
     (tile||this.querySelector(".fnc-map-toggle"))?.focus?.({preventScroll:true});
   }
+  _localizeDialogHeader(dialog){
+    const title=this._t(this._mapDirectDevice?"details":"map");
+    dialog.setAttribute("aria-label",title);
+    const heading=dialog.querySelector(".fnc-map-dialog-header strong");
+    if(heading)heading.textContent=title;
+    dialog.querySelector(".fnc-map-close")?.setAttribute?.("aria-label",this._t("close"));
+  }
   _syncMapDialog(view){
     const dialog=this._mapDialog;
     if(!dialog)return;
+    this._localizeDialogHeader(dialog);
     const content=dialog.querySelector(".fnc-map-dialog-content");
     const markup=this._mapHtml(view);
     if(markup===this._mapMarkup){if(dialog.open)this._observeMap(content);return;}
@@ -504,7 +532,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const restoreFocus=!searchOnly&&activeSearch&&this.contains(document.activeElement)&&document.activeElement===activeSearch;
     const selectionStart=restoreFocus?activeSearch.selectionStart:null;
     const selectionEnd=restoreFocus?activeSearch.selectionEnd:null;
-    const esc=v=>this._esc(v),data=this._data,view=this._view();
+    const esc=v=>this._esc(v),t=(k,p)=>esc(this._t(k,p)),data=this._data,view=this._view();
     const {nodes,components,groups,groupInfo,other,stats:summary}=view;
     const search=this._search.trim().toLowerCase();
     const ipSearch=/^\d{1,3}(?:\.\d{1,3}){3}$/.test(search);
@@ -521,7 +549,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(search&&!matches(c)&&!visible.length)return "";
       if(this._filter==="device"&&!visible.length)return "";
       const id=this._id(c),expanded=this._expanded.has(id)||(Boolean(search)&&visible.length>0);
-      return '<section class="fnc-group"><button class="fnc-group-head" data-group="'+esc(id)+'"><span><strong>'+esc(c.name||c.mac)+'</strong><small>'+esc(groupInfo.get(id).device_count)+' zugeordnete Geräte</small></span><b>'+(expanded?"−":"+")+'</b></button>'+(expanded?'<div class="fnc-group-items">'+(visible.map(item).join("")||'<span class="fnc-empty">Keine passenden Geräte</span>')+'</div>':"")+'</section>';
+      return '<section class="fnc-group"><button class="fnc-group-head" data-group="'+esc(id)+'"><span><strong>'+esc(c.name||c.mac)+'</strong><small>'+t(groupInfo.get(id).device_count===1?"assigned_one":"assigned_count",{count:groupInfo.get(id).device_count})+'</small></span><b>'+(expanded?"−":"+")+'</b></button>'+(expanded?'<div class="fnc-group-items">'+(visible.map(item).join("")||'<span class="fnc-empty">'+t("no_devices")+'</span>')+'</div>':"")+'</section>';
     }).join("");
     const offlineDevices=view.offline;
     const otherVisible=other.filter(shown);
@@ -531,16 +559,16 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const searchResultHtml=searchResults.map(n=>{
       const owner=n.peer;
       const onlineState=this._online(n);
-      const stateLabel=onlineState===true?"Online":onlineState===false?"Offline":"";
+      const stateLabel=onlineState===true?t("online"):onlineState===false?t("offline"):"";
       return '<button class="fnc-exact-result" data-device="'+esc(this._id(n))+'">'+
         '<span class="fnc-exact-main"><span class="fnc-dot '+(onlineState===true?"on":"")+'"></span><span class="fnc-exact-text">'+
         '<strong>'+esc(n.name||n.mac||n.ip_address)+'</strong><small>'+esc(this._kindLabel(n))+(stateLabel?' · '+stateLabel:"")+'</small></span></span>'+
-        (owner?.name?'<span class="fnc-exact-owner"><span>Gemeldeter Netzwerkpartner</span><strong>'+esc(owner.name)+'</strong></span>':'')+
+        (owner?.name?'<span class="fnc-exact-owner"><span>'+t("peer")+'</span><strong>'+esc(owner.name)+'</strong></span>':'')+
         '</button>';
     }).join("");
     const resultTiles=search?"":tiles;
     const resultOther=search?searchResultHtml:offlineDevices.filter(shown).map(item).join("");
-    const unassignedHtml=!search&&otherVisible.length?'<h3 class="fnc-unassigned-heading">WEITERE GERÄTE</h3><div class="fnc-unassigned">'+otherVisible.map(item).join("")+'</div>':"";
+    const unassignedHtml=!search&&otherVisible.length?'<h3 class="fnc-unassigned-heading">'+t("other")+'</h3><div class="fnc-unassigned">'+otherVisible.map(item).join("")+'</div>':"";
     if(searchOnly){
       const groupContainer=this.querySelector(".fnc-groups");
       const otherContainer=this.querySelector(".fnc-other");
@@ -550,25 +578,25 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(unassignedContainer)unassignedContainer.innerHTML=unassignedHtml;
       const groupHeading=this.querySelector(".fnc-groups-heading");
       const otherHeading=this.querySelector(".fnc-other-heading");
-      if(groupHeading){groupHeading.textContent=search?"":"NETZWERKKOMPONENTEN UND ZUGEORDNETE GERÄTE";groupHeading.style.display=search?"none":"";}
-      if(otherHeading)otherHeading.textContent=search?"SUCHERGEBNIS":"OFFLINE-GERÄTE";
+      if(groupHeading){groupHeading.textContent=search?"":this._t("groups");groupHeading.style.display=search?"none":"";}
+      if(otherHeading)otherHeading.textContent=search?this._t("search_results"):this._t("offline_devices");
       this._bindResultClicks(nodes);
       this._applyPalette();
       return;
     }
     const allCount=summary.total;
-    const stats=[["Geräte gesamt",allCount],["Verbindungen",connectionCount],["Online",online],["Offline",offline]];
+    const stats=[[t("total"),allCount],[t("connections"),connectionCount],[t("online"),online],[t("offline"),offline]];
     if(!this._overviewRoot){this._overviewRoot=this.ownerDocument.createElement("div");this.append(this._overviewRoot);}
     this._overviewRoot.innerHTML='<ha-card class="fnc-card"><div class="fnc-wrap"><h2>'+esc(this.config.title||"Network Center")+'</h2>'+
       '<div class="fnc-stats">'+stats.map(([label,value])=>'<div class="fnc-stat"><strong>'+esc(value)+'</strong><small>'+label+'</small></div>').join("")+'</div>'+
-      '<div class="fnc-meta"><span>Router: '+esc(summary.router)+'</span><span>Switch: '+esc(summary.switch)+'</span><span>Repeater: '+esc(summary.repeater)+'</span>'+(summary.access_point?'<span>Access Point: '+esc(summary.access_point)+'</span>':"")+'</div>'+
-      (this._standaloneMap?"":'<div class="fnc-actions"><button class="fnc-map-toggle" type="button" aria-haspopup="dialog" '+(!data?'disabled':'')+'>→ Netzwerk-Map öffnen</button></div>')+
+      '<div class="fnc-meta"><span>'+t("router")+': '+esc(summary.router)+'</span><span>'+t("switch")+': '+esc(summary.switch)+'</span><span>'+t("repeater")+': '+esc(summary.repeater)+'</span>'+(summary.access_point?'<span>'+t("access_point")+': '+esc(summary.access_point)+'</span>':"")+'</div>'+
+      (this._standaloneMap?"":'<div class="fnc-actions"><button class="fnc-map-toggle" type="button" aria-haspopup="dialog" '+(!data?'disabled':'')+'>'+t("open_map")+'</button></div>')+
       (this._error?'<p class="fnc-error">'+esc(this._error)+'</p>':"")+
-      (!data?'<p>Topologiedaten werden geladen …</p>':
-      '<div class="fnc-controls"><input class="fnc-search" type="search" placeholder="Gerät, IP oder MAC suchen ..." value="'+esc(this._search)+'"><select class="fnc-filter"><option value="all">Alle Geräte</option><option value="router">Router</option><option value="switch">Switches</option><option value="repeater">Repeater</option><option value="access_point">Access Points</option><option value="device">Geräte</option></select></div>'+
+      (!data?'<p>'+t("loading")+'</p>':
+      '<div class="fnc-controls"><input class="fnc-search" type="search" placeholder="'+t("search")+'" value="'+esc(this._search)+'"><select class="fnc-filter"><option value="all">'+t("all")+'</option><option value="router">'+t("router")+'</option><option value="switch">'+t("switches")+'</option><option value="repeater">'+t("repeater")+'</option><option value="access_point">'+t("access_points")+'</option><option value="device">'+t("devices")+'</option></select></div>'+
       (this._standaloneMap?this._mapHtml(view):
-      '<h3 class="fnc-groups-heading">'+(search?"":"NETZWERKKOMPONENTEN UND ZUGEORDNETE GERÄTE")+'</h3><div class="fnc-groups">'+resultTiles+'</div><h3 class="fnc-other-heading">'+(search?"SUCHERGEBNIS":"OFFLINE-GERÄTE")+'</h3><div class="fnc-other">'+resultOther+'</div><div class="fnc-unassigned-container">'+unassignedHtml+'</div>')+
-      '<footer>Datenquelle: Network Insight · topology_view. Durchgezogene Linien: zuletzt bestätigte LLDP-Verbindung. Gestrichelte Linien: gemeldete Zuordnung, keine bestätigte Direktverkabelung.</footer>')+
+      '<h3 class="fnc-groups-heading">'+(search?"":this._t("groups"))+'</h3><div class="fnc-groups">'+resultTiles+'</div><h3 class="fnc-other-heading">'+(search?this._t("search_results"):this._t("offline_devices"))+'</h3><div class="fnc-other">'+resultOther+'</div><div class="fnc-unassigned-container">'+unassignedHtml+'</div>')+
+      '<footer>'+t("footer")+'</footer>')+
       '</div></ha-card><style>'+
       ':host{display:block;width:100%;min-width:0}.fnc-card{background:#161a20;color:#e7eaf0;border-radius:30px;overflow:hidden}.fnc-wrap{padding:14px;box-sizing:border-box;font-family:inherit}.fnc-wrap h2{font-size:22px;font-weight:500;margin:0 0 32px}.fnc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fnc-stat{border:1px solid #344052;border-radius:10px;padding:12px;min-height:75px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}.fnc-stat strong{font-size:26px;color:#03a9f4;line-height:1.1}.fnc-stat small{font-size:12px;color:#b8c8e0}.fnc-meta{display:flex;gap:12px;margin-top:12px;font-size:12px;color:#a8bde0}.fnc-actions{display:flex;justify-content:flex-end;margin:12px 0 10px}.fnc-map-toggle{background:#03a9f4;color:#071522;border:0;border-radius:9px;padding:12px 18px;cursor:pointer;font-weight:600}.fnc-controls{display:flex;gap:8px;margin:8px 0 16px}.fnc-search,.fnc-filter{background:#222c3a;border:1px solid #354357;border-radius:9px;color:#e7eaf0;padding:12px;font:inherit;box-sizing:border-box}.fnc-search{flex:1;min-width:0}.fnc-filter{width:135px}.fnc-wrap h3{font-size:12px;margin:16px 0 10px;font-weight:700}.fnc-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fnc-group-min-width,190px)),1fr));gap:8px}.fnc-group{min-width:0;align-self:start}.fnc-group-items{min-width:0;grid-template-columns:minmax(0,1fr)}.fnc-group-head{width:100%;min-height:72px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:4px;border:1px solid #344052;background:#222c3a;color:#e7eaf0;border-radius:10px;padding:12px;cursor:pointer}.fnc-group-head strong,.fnc-device strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fnc-group-head small,.fnc-device small{display:block;font-size:11px;color:#a6bce1;margin-top:5px}.fnc-group-head>span{min-width:0}.fnc-group-head b{color:#03a9f4;flex:none}.fnc-group-items{display:grid;gap:5px;padding-top:6px}.fnc-other,.fnc-unassigned{display:flex;flex-wrap:wrap;gap:8px}.fnc-device{display:flex;align-items:center;gap:8px;min-width:190px;max-width:100%;border:1px solid #344052;border-radius:9px;background:#222c3a;color:#e7eaf0;text-align:left;padding:10px;cursor:pointer}.fnc-group-items .fnc-device{width:100%;min-width:0}.fnc-device-text{min-width:0}.fnc-signal{flex:none;margin-left:auto;display:block}.fnc-dot{width:8px;height:8px;flex:none;background:#697383;border-radius:50%}.fnc-dot.on{background:#31cb8b}.fnc-wrap footer{font-size:11px;color:#a6bce1;margin-top:14px}.fnc-error{color:#ff9999}.fnc-info{padding:24px;border:1px solid #344052;border-radius:10px}@media(max-width:850px){.fnc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.fnc-controls{flex-wrap:wrap}.fnc-filter{width:100%}}'+
       '.fnc-exact-result{display:flex;flex-direction:column;gap:10px;min-width:300px;max-width:400px;width:100%;background:#222c3a;color:#f1f5f9;border:1px solid #394454;border-radius:10px;padding:12px;text-align:left;cursor:pointer;font:inherit}.fnc-exact-main{display:flex;align-items:center;gap:12px;min-width:0}.fnc-exact-text{min-width:0}.fnc-exact-text strong{display:block;font-size:14px;overflow-wrap:anywhere}.fnc-exact-text small{display:block;font-size:12px;color:#a6bce1;margin-top:4px}.fnc-exact-owner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #394454;padding-top:10px;font-size:12px;color:#a6bce1}.fnc-exact-owner strong{color:#f1f5f9;font-weight:600}'+
@@ -679,28 +707,78 @@ window.customCards=window.customCards||[];
 if(!window.customCards.some(c=>c.type==="fritz-network-insight-map-card"))window.customCards.push({type:"fritz-network-insight-map-card",name:"FRITZ!Box Network Insight Map",description:"Network Center using existing integration data"});
 
 class FritzNetworkInsightMapCardEditor extends HTMLElement {
-  setConfig(config){this._config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",animate_connections:true,...config};this._render();}
-  set hass(hass){this._hass=hass;this._render();}
+  setConfig(config){
+    this._config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",animate_connections:true,...config};
+    this._render();this._loadEntries();
+  }
+  set hass(hass){
+    const changed=this._hass?.connection!==hass?.connection;
+    this._hass=hass;
+    if(changed){this._entries=null;this._entryError=false;this._entryRequest=null;}
+    this._render();this._loadEntries();
+  }
+  connectedCallback(){this._loadEntries();}
+  async _loadEntries(){
+    if(!this._hass||!this._config||this._entryRequest||this._entries||this._entryError)return;
+    const token={};this._entryRequest=token;
+    try{
+      const response=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"network_center_entries",service_data:{},return_response:true});
+      if(this._entryRequest!==token)return;
+      const data=response?.response??response?.service_response??response;
+      if(!Array.isArray(data?.entries))throw Error("Invalid network instance list");
+      this._entries=data.entries.filter(e=>typeof e?.entry_id==="string"&&e.entry_id&&typeof e.label==="string");
+    }catch(error){
+      if(this._entryRequest===token)this._entryError=true;
+    }finally{
+      if(this._entryRequest===token){this._entryRequest=null;this._render();}
+    }
+  }
+  _entryOptions(){
+    const t=(k,p)=>networkCenterText(this._hass,k,p);
+    const options=[{value:"__automatic__",label:t("entry_auto")}];
+    for(const entry of this._entries||[])options.push({value:entry.entry_id,label:entry.label});
+    const selected=this._config?.entry_id;
+    if(selected&&!options.some(e=>e.value===selected))options.push({value:selected,label:t("entry_missing",{id:selected})});
+    return options;
+  }
   _render(){
     if(!this._hass||!this._config)return;
+    const t=k=>networkCenterText(this._hass,k);
     if(!this._form){
-      this.innerHTML='<ha-form></ha-form><p style="font-size:12px;opacity:.8">Die Karte verwendet die vorhandenen Network-Insight-Daten.</p>';
+      this.innerHTML='<ha-form></ha-form><p class="fnc-editor-entry-note" style="font-size:12px;opacity:.8" role="status"></p><button class="fnc-editor-retry" type="button" hidden></button><p class="fnc-editor-note" style="font-size:12px;opacity:.8"></p>';
       this._form=this.querySelector("ha-form");
       this._form.addEventListener("value-changed",ev=>{
-        ev.stopPropagation();this._config={...this._config,...ev.detail.value};
-        this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:this._config},bubbles:true,composed:true}));
+        ev.stopPropagation();
+        const value={...ev.detail.value};
+        // An empty selection means automatic selection. Keep the saved ID
+        // on unrelated edits, including while the list is still loading.
+        const config={...this._config,...value};
+        if(config.entry_id==="__automatic__"||config.entry_id===""||config.entry_id==null)delete config.entry_id;
+        this._config=config;
+        this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
+        this._render();
+      });
+      this.querySelector(".fnc-editor-retry").addEventListener("click",()=>{
+        this._entries=null;this._entryError=false;this._render();this._loadEntries();
       });
     }
+    const note=this.querySelector(".fnc-editor-note");note.textContent=t("editor_note");
+    const entryNote=this.querySelector(".fnc-editor-entry-note");
+    entryNote.textContent=this._entryError?t("entry_error"):!this._entries?t("entry_loading"):this._entries.length===0?t("entry_empty"):this._entries.length>1&&!this._config.entry_id?t("entry_multiple"):"";
+    const retry=this.querySelector(".fnc-editor-retry");
+    retry.hidden=!this._entryError;retry.textContent=t("entry_retry");
     const form=this._form;form.hass=this._hass;
-    form.data={entry_id:this._config.entry_id||"",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
+    form.data={entry_id:this._config.entry_id||"__automatic__",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
+    const labels={entry_id:"entry",title:"title",theme:"theme",design:"design",animate_connections:"animate",heading_color:"heading_color",background_color:"background_color"};
+    form.computeLabel=schema=>t(labels[schema.name]||schema.name);
     form.schema=[
-      {name:"entry_id",label:"Config Entry ID (optional)",selector:{text:{}}},
-      {name:"title",label:"Titel",selector:{text:{}}},
-      {name:"theme",label:"Theme",selector:{select:{mode:"dropdown",options:[{value:"auto",label:"Automatisch"},{value:"light",label:"Hell"},{value:"dark",label:"Dunkel"}]}}},
-      {name:"design",label:"Design",selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:"Modern Dark"},{value:"modern-light",label:"Modern Light"},{value:"lcars",label:"LCARS"},{value:"cyber",label:"Cyber"},{value:"custom",label:"Benutzerdefiniert"}]}}},
-      {name:"animate_connections",label:"Verbindungslinien animieren",selector:{boolean:{}}},
-      {name:"heading_color",label:"Überschriftenfarbe",selector:{text:{placeholder:"z. B. #00bfff (leer = Designfarbe)"}}},
-      {name:"background_color",label:"Hintergrundfarbe",selector:{text:{placeholder:"z. B. #111827 (leer = Designfarbe)"}}}
+      {name:"entry_id",selector:{select:{mode:"dropdown",options:this._entryOptions()}}},
+      {name:"title",selector:{text:{}}},
+      {name:"theme",selector:{select:{mode:"dropdown",options:[{value:"auto",label:t("auto")},{value:"light",label:t("light")},{value:"dark",label:t("dark")}]}}},
+      {name:"design",selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:t("modern_dark")},{value:"modern-light",label:t("modern_light")},{value:"lcars",label:t("lcars")},{value:"cyber",label:t("cyber")},{value:"custom",label:t("custom")}]}}},
+      {name:"animate_connections",selector:{boolean:{}}},
+      {name:"heading_color",selector:{text:{placeholder:t("heading_placeholder")}}},
+      {name:"background_color",selector:{text:{placeholder:t("background_placeholder")}}}
     ];
   }
 }
