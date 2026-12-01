@@ -1,12 +1,38 @@
-# Arbeitsstand – 30.11.2026 (PR #59, Kartenentwicklung)
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #59)
 
-**Priorität:** Network Center und grafische Netzwerkkarte fertigstellen; bestehende zentrale Topologieauflösung nicht verändern. Karten verwenden ausschließlich das serverseitige Darstellungsmodell. PR #59 bleibt bis zum Abschluss der Praxistests offen.
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #59](https://github.com/arator68/fritzbox-network-insight/pull/59), Merge-Commit `2794b01315a8040f59dd36b789b3dc73edf7e06a`. Technischer PR-Head `fd1bbe1c97b81722341f1db7327c321f94ede01c`. PR geschlossen und gemergt; develop enthält den zuletzt getesteten Dateistand unverändert. Main unverändert.
+
+## Abgeschlossen: Network Center und grafische Netzwerk-Map
+
+- Zentrales, versioniertes Darstellungsmodell `network_center` im Dienst `topology_view`: MAC-basierte Geräteidentitäten, Komponenten- und Endgerätezuordnung, Statistik, gemeldete Netzwerkpartner, Kanten, Layout-Reihen und Detailgraphen. Vorherige Servicefelder bleiben erhalten. Bestehende zentrale Topologieauflösung nicht verändert.
+- AVM-Mesh bleibt Grundlage; LLDP/SNMP nur mit belastbarer Evidenz, FDB-Erreichbarkeit nicht als direkte Verkabelung ausgeben. Keine hartcodierten Links oder Gerätezuordnungen anhand von Namen/IPs in JavaScript. Karten führen ausschließlich Darstellung, Navigation, geometrische Anordnung und Zoom aus; keine eigene Netzwerktopologie-, Messwert- oder Signalqualitätsberechnung.
+- Network Center: Suche nach Gerätename, IP oder MAC, Filter, aufklappbare Gerätegruppen, Offline- und nicht zugeordnete Geräte. Vollständige IPv4-Suchanfragen liefern nur passende Geräte. Gleich breite, dynamisch angeordnete Komponentenkacheln; Startwert und ResizeObserver korrigieren das einspaltige Layout bei zunächst unsichtbarem HA-Anzeigebereich.
+- Netzwerk-Map als Dialog: Gesamtübersicht der Komponenten mit animierten Verbindungen, Unterscheidung bestätigter und gemeldeter Beziehungen. Detailgraph einer Komponente zeigt nur die zentral zugeordneten Endgeräte. Gleichmäßige Reihen, zentraler Linienkorridor bei mehreren Reihen, vollständige Namen mit Umbrüchen und WLAN-Signalbalken. Redundante Statistikfelder, Datenquellenzeile und Komponenten-Nachbarzahl aus der Map entfernt; Geräteanzahl bleibt.
+- Responsive Geometrie, Touch-Bedienung, manueller Zoom 50–200 %, Standard 100 %, automatisches Einpassen des gesamten Diagramms (bei Bedarf unter 50 %), Scrollen bei Platzmangel und Neuanpassung bei Größenänderung. Animation deaktivierbar; reduzierte Bewegung wird berücksichtigt.
+- Gemeinsame LAN-/WLAN-Geräteinformationen für Map und Network Center. In der Map bleibt das Fenster offen; Zurück-Navigation speichert Zoom und Scrollposition. Network-Center-Gerätekacheln öffnen denselben Inhalt als eigenen Dialog, ohne Suche, Filter oder aufgeklappte Gruppen zurückzusetzen. Direktdialog maximal 920 px breit, Höhe an Inhalt angepasst, maximal 90 % der Viewporthöhe; Diagnose aufklappbar.
+- Geräteinformationen: Netzwerk, Identität, Verbindungsdaten, LAN oder WLAN, farbiger Online-/Offline-Status. Nur vorhandene Werte; gültige Null-Datenraten bleiben sichtbar. Wiederverwendung zentraler Sensor-Messwertfunktionen, gemeinsamer LAN-Port-Reader `lan_port_metadata.py`; keine LAN-Portgeschwindigkeit an WLAN-Geräten. FDB-Port/Portgeschwindigkeit als Erreichbarkeit gekennzeichnet. Quellen und Messbereiche im Diagnoseabschnitt.
+- Backend-Regressionstests und Node-basierte Frontend-Vertragstests ergänzt, einschließlich Zuordnungen, Darstellung, responsive Geometrie, Zoom, Dialognavigation und verzögerter Breitenmessung. [Validate #1454](https://github.com/arator68/fritzbox-network-insight/actions/runs/46609512111) für den letzten Feature-Head erfolgreich; Merge am 01.12.2026 verifiziert. Post-Merge-CI nicht separat bestätigt.
+
+## HA-Praxistests 30.11.–01.12.2026
+
+- Gesamtübersicht mit Router, zwei Switches und drei Repeatern; WLAN-Verbindungen der Repeater Flur/Küche sichtbar. SG3428 mit sechs Endgeräten, Repeater Flur mit zehn und FRITZ!Box 7560 mit 23 Endgeräten grafisch geprüft. Mehrreihige Anordnung und animierte Linien im Desktop-Browser sichtbar.
+- Chrome-Gerätesimulation 1280 × 800: bei 100 % Scrollen möglich, nach Einpassen mit 72 % alle 23 Endgeräte der 7560 gleichzeitig sichtbar. Kein separat bestätigter Praxistest auf einem physischen Tablet im Fully Kiosk Browser.
+- WLAN- und LAN-Detailansichten im Browser bestätigt, u. a. Alexa-Schlafzimmer (5 GHz, Kanal 100, 80 MHz, −52 dBm, RX 0/TX 433 Mbit/s) und Desktop-PC (gemeldete Erreichbarkeit über SG3428, Port 1/0/13, 1000 Mbit/s Switch-Portgeschwindigkeit). Direktdialog aus Network Center bestätigt; verkleinerter Dialog mit IP 192.168.178.9 vom Nutzer ausdrücklich positiv bewertet.
+- Wiederherstellung von Zoom/Scrollposition, Diagnosezustand und responsive Gerätedialoge durch automatisierte Tests abgesichert, aber vollständiger manueller Tablet-/Navigations-Praxistest nicht ausdrücklich bestätigt.
+- Bei einer JS-Aktualisierung war eine Erhöhung des Versionsparameters der Lovelace-Ressource nötig, bei einer späteren nicht. Automatische Ressourcen-Versionierung noch nicht umgesetzt.
+
+## Offene Punkte / nächster Einstieg
+
+- Nächste fachliche Aufgabe: den zurückgestellten DNS-/IP-Wiederverwendungsfehler (siehe unten) zentral im Coordinator untersuchen und mit Regressionstests absichern; separater Feature-Branch auf Basis von develop. Keine DNS-Heuristik im Frontend.
+- Physischer Tablet-Praxistest im Fully Kiosk Browser, Rücknavigation mit Zoom/Scrollposition und automatische Ressourcen-Versionierung bei Bedarf separat prüfen.
+- Ältere offene Punkte bleiben bestehen: sporadische FDB-Fehler, SG3428-Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs, weitere vertrauenswürdige Registry-Integrationen nur mit eindeutiger Evidenz. RX-/TX-Richtungssemantik gegenüber AVM-Oberfläche weiterhin nicht abschließend belegt.
+- Keine Änderung an main; keine weiteren funktionalen Änderungen mit dieser Dokumentationsaktualisierung.
 
 ## Zurückgestellter Fehler: DNS-Zuordnung bei wiederverwendeter IP-Adresse
 
 - Praxistest: FRITZ!Box meldete für einen inaktiven Philips-Fernseher (MAC 68:07:0A:88:20:FF) noch 192.168.178.23, obwohl Technitium für diese MAC 192.168.178.35 und PhilipsTV.koch.local reserviert hatte. Die aktive Shelly-Steckdose (MAC E4:65:B8:B5:6F:D4) nutzte 192.168.178.23. Der ausschließlich IP-basierte DNS-Lookup ordnete beiden Geräten denselben Steckdosennamen zu; die Kartenansicht zeigte daher zwei gleichnamige Geräte. MAC-basierte Identitäten blieben verschieden. Nach Löschen des veralteten FRITZ!Box-Eintrags war das Symptom laut Nutzer nicht mehr sichtbar.
 - Nach Abschluss der Kartenentwicklung separat im Coordinator absichern: DNS-Namen nur bei belastbarer IP-/MAC-Zuordnung übernehmen; bei mehreren MACs zur selben IP den eindeutigen aktuellen Besitzer berücksichtigen, alte/offline Zuordnungen nicht mit dessen DNS-Namen überschreiben, bei Mehrdeutigkeit keine Zuordnung erzwingen. Bisherigen Gerätenamen, MAC, Entity-IDs und Historie erhalten. Regressionstests für wiederverwendete IPs, Offline-Geräte und mehrdeutige aktive Zuordnungen ergänzen.
-- Noch nicht implementiert; keine DNS-Korrektur in der Karte und kein Löschen von Geräten anhand des Namens. Nutzer möchte zunächst die Karte fertigstellen.
+- Noch nicht implementiert; keine DNS-Korrektur in der Karte und kein Löschen von Geräten anhand des Namens. Kartenentwicklung nach PR #59 abgeschlossen; dieser Punkt ist der nächste fachliche Einstieg.
 
 ---
 
