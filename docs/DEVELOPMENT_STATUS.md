@@ -1,3 +1,13 @@
+# Arbeitsstand – Reolink und Tapo Cameras Control (01.12.2026)
+
+- Branch `feature/reolink-tapo-registry-identity` auf Basis von develop nach PR #62. ICMP-PR #61 bleibt unabhängig.
+- Erweiterung der expliziten Registry-Quellen um `reolink` und `tapo_control`, neben Shelly und Meross LAN. Nutzer bestätigt Tapo: Cameras Control (Version 7.3.13). Offizielle TP-Link-Smart-Home-Integration `tplink` bleibt in dieser Änderung unberücksichtigt.
+- Herkunft geprüft: [Reolink DeviceInfo](https://github.com/home-assistant/core/blob/dev/homeassistant/components/reolink/entity.py) registriert die Netzwerk-MAC und direkt gelieferte Identität des Hosts; Kamerakanäle erhalten eine MAC nur wenn separat gemeldet. [Tapo DeviceInfo](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/blob/main/custom_components/tapo_control/utils.py) nutzt die Geräte-MAC und Hersteller/Modell/Hardware/Firmware. Keine Zuordnung über Hub, Namen, IP, Child-Identifier oder Bluetooth-MAC. Fehlende Angaben bleiben fehlend.
+- Unveränderte bestehende Zuordnungs-, Konflikt- und Projektionsregeln. Quellenanzeige im Network Center funktioniert über das bestehende zentrale Modell ohne Kartenänderung. Keine zusätzlichen Abfragen, keine Topologieänderung.
+- Acht Regressionstests für getrennte Hub-/Kamera-MACs, Child-Geräte ohne Netzwerk-MAC, widersprüchliche Identitäten, Tapo-Metadaten, Protokollvorrang, geteilte Datensätze, nicht freigegebene Quellen und fehlende bzw. widersprüchliche optionale Werte. CI und Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #62)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #62](https://github.com/arator68/fritzbox-network-insight/pull/62), Merge-Commit `35f76f6461a243af2c9b7e2e833b25da41e49094`. Technischer PR-Head `f5c6ea7a90dce4d449015c12b4851ff19aff364c`. Main unverändert.

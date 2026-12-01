@@ -369,3 +369,119 @@ class MerossRegistryIdentityTests(unittest.TestCase):
         self.assertEqual(changes, {"manufacturer": "Vendor", "model": None,
                                    "sw_version": None, "hw_version": None})
         self.assertEqual(markers, {})
+
+
+class CameraRegistryIdentityTests(unittest.TestCase):
+    hub_mac = "AA:BB:CC:DD:EE:01"
+    camera_mac = "AA:BB:CC:DD:EE:02"
+    tapo_mac = "AA:BB:CC:DD:EE:03"
+
+    def device(self, domain, name, mac, **metadata):
+        return SimpleNamespace(
+            config_entries={domain + "-entry"},
+            identifiers={(domain, name)},
+            connections={("mac", mac)} if mac else set(),
+            **metadata,
+        )
+
+    def observations(self, *devices):
+        return module.registry_observations(devices, {
+            domain + "-entry": domain for domain in
+            ("reolink", "tapo_control", "fritz", "shelly", "tplink", module.DOMAIN)
+        })
+
+    def reolink(self, name="hub", mac=hub_mac, **metadata):
+        fields = {"manufacturer": "Reolink", "model": "Home Hub",
+                  "model_id": "test-item", "hw_version": "test-hardware",
+                  "sw_version": "v1.2.3", "serial_number": "TEST-UID"}
+        fields.update(metadata)
+        return self.device("reolink", name, mac, **fields)
+
+    def tapo(self, **metadata):
+        fields = {"manufacturer": "TP-Link", "model": "C200",
+                  "hw_version": "3.0", "sw_version": "1.3.0"}
+        fields.update(metadata)
+        return self.device("tapo_control", "camera", self.tapo_mac, **fields)
+
+    def resolve(self, observations, mac, authoritative=None):
+        return module.resolve_registry_identity(
+            observations.get(module.normalize_mac(mac)), authoritative or {})
+
+    def test_reolink_hub_and_camera_with_distinct_macs(self):
+        hub = self.reolink()
+        camera = self.reolink("camera", self.camera_mac, model="RLC-810A",
+                              model_id="camera-item", serial_number="CAMERA-UID")
+        observations = self.observations(hub, camera)
+        values, sources = self.resolve(observations, self.hub_mac)
+        self.assertEqual(values["device_model"], "Home Hub")
+        self.assertEqual(values["device_serial_number"], "TEST-UID")
+        self.assertEqual(values["device_model_id"], "test-item")
+        self.assertEqual(values["device_hardware_version"], "test-hardware")
+        self.assertEqual(values["device_software_version"], "v1.2.3")
+        self.assertEqual(values["device_manufacturer"], "Reolink")
+        self.assertTrue(all(s == {"source": "ha_registry", "integrations": ["reolink"]}
+                            for s in sources.values()))
+        camera_values, _ = self.resolve(observations, self.camera_mac)
+        self.assertEqual(camera_values["device_model"], "RLC-810A")
+        self.assertEqual(camera_values["device_serial_number"], "CAMERA-UID")
+
+    def test_child_without_network_mac_does_not_inherit_hub_identity(self):
+        child = self.reolink("camera-channel", None, model="Camera",
+                             serial_number="CHILD-UID")
+        child.via_device_id = "hub"
+        child.connections = {("bluetooth", self.camera_mac)}
+        observations = self.observations(self.reolink(), child)
+        self.assertEqual(set(observations), {module.normalize_mac(self.hub_mac)})
+        self.assertEqual(self.resolve(observations, self.camera_mac), ({}, {}))
+        self.assertEqual(self.resolve(observations, self.hub_mac)[0]["device_model"],
+                         "Home Hub")
+
+    def test_conflicting_hub_and_camera_mac_is_rejected(self):
+        hub = self.reolink()
+        child = self.reolink("camera-channel", self.hub_mac, model="Camera",
+                             serial_number="CHILD-UID")
+        for devices in ((hub, child), (child, hub)):
+            self.assertEqual(self.resolve(self.observations(*devices), self.hub_mac), ({}, {}))
+
+    def test_tapo_metadata_and_provenance_without_invented_fields(self):
+        camera = self.tapo()
+        tracker = self.device("fritz", "tracker", self.tapo_mac.lower().replace(":", "-"),
+                              manufacturer="FRITZ!", model="Tracked device")
+        values, sources = self.resolve(self.observations(camera, tracker), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "C200",
+                                  "device_hardware_version": "3.0",
+                                  "device_software_version": "1.3.0"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(s == {"source": "ha_registry", "integrations": ["tapo_control"]}
+                            for s in sources.values()))
+
+    def test_camera_sources_do_not_override_authoritative_protocol_metadata(self):
+        observations = self.observations(self.tapo())
+        values, sources = self.resolve(observations, self.tapo_mac, {
+            "device_model": "C200", "device_firmware_version": "2.0"})
+        self.assertNotIn("device_model", values)
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        self.assertEqual(self.resolve(observations, self.tapo_mac, {
+            "device_model": "different"}), ({}, {}))
+
+    def test_shared_camera_records_and_unapproved_domain_rejected(self):
+        for camera in (self.reolink(), self.tapo()):
+            mac = next(iter(camera.connections))[1]
+            camera.config_entries.add(module.DOMAIN + "-entry")
+            self.assertEqual(self.resolve(self.observations(camera), mac), ({}, {}))
+        other = self.device("tplink", "device", self.tapo_mac,
+                            manufacturer="TP-Link", model="C200")
+        self.assertEqual(self.resolve(self.observations(other), self.tapo_mac), ({}, {}))
+
+    def test_conflicting_tapo_and_reolink_records_rejected(self):
+        camera = self.tapo()
+        other = self.reolink("other-camera", self.tapo_mac)
+        self.assertEqual(self.resolve(self.observations(camera, other), self.tapo_mac), ({}, {}))
+
+    def test_camera_firmware_conflict_and_missing_optional_fields(self):
+        first = self.tapo(hw_version=None)
+        second = self.tapo(sw_version="1.4.0", hw_version=None)
+        values, sources = self.resolve(self.observations(first, second), self.tapo_mac)
+        self.assertEqual(values, {"device_manufacturer": "TP-Link", "device_model": "C200"})
+        self.assertEqual(set(sources), set(values))
