@@ -1,3 +1,11 @@
+# CI-Wartung – 01.12.2026 (nach PR #64)
+
+- [PR #64](https://github.com/arator68/fritzbox-network-insight/pull/64) nach `develop` gemergt (`aed59581991f14499476bfa2d78829c6977be38d`). Ausschließlich redundanten Workflow `.github/workflows/internal-topology-tests.yml` entfernt.
+- Zentraler Workflow `validate.yml` unverändert: Python-Kompilierung, JavaScript-Syntaxprüfung, vollständige Testsuite inklusive `test_internal_graph.py`, Hassfest. Alle 46 Testdateien unverändert; [Validate #1508](https://github.com/arator68/fritzbox-network-insight/actions/runs/46708370568) erfolgreich, 394 Tests ohne Fehler oder übersprungene Tests.
+- Reine CI-Wartung; keine Änderung am Integrationscode, kein HA-Neustart und kein gesonderter HA-Praxistest erforderlich. Main unverändert.
+
+---
+
 # Aktueller Entwicklungsstand – 01.12.2026 (nach PR #47)
 
 **Branch:** `develop` · **Letzter Feature-Merge:** [PR #47](https://github.com/arator68/fritzbox-network-insight/pull/47), Merge-Commit `170ddcbcd4c59dd2a3e56cf096c84f54b6b3060b`. Geprüfter Feature-Head `a944e6fb16bb64f20cca4114323a8f4f2a4b8653`. Main unverändert.
