@@ -1,0 +1,541 @@
+"""Prevent frontend topology inference and exercise the supplied presentation model."""
+from pathlib import Path
+import subprocess
+import unittest
+
+WWW = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight" / "www"
+
+
+class NetworkCenterFrontendTests(unittest.TestCase):
+    def test_no_sensor_or_hostname_fallbacks(self):
+        for name in ("fritz-network-insight-map-card.js", "fritz-network-insight-topology-dialog.js"):
+            source = (WWW / name).read_text()
+            for forbidden in ("_hass?.states", "_hass.states", ".koch.local", "byName",
+                              "canonicalParent", "mesh_rx_rcpi_raw", "wifi_signal_strength",
+                              "sensor.fritzbox_network_insight_"):
+                self.assertNotIn(forbidden, source, name)
+
+    def test_backend_groups_stats_and_cross_links_are_used(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+const a={id:'a',kind:'router',name:'A',online:true},b={id:'b',kind:'switch',name:'B',online:true},
+      c={id:'c',kind:'access_point',name:'C',online:true},d={id:'d',kind:'device',name:'A',online:null,peer:{mac:'b'}};
+card._hass={get states(){throw Error('sensor states must not be accessed');}};
+card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a','b','c'],
+ groups:[{component_id:'a',device_ids:['d'],device_count:1,component_neighbor_count:2},
+ {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
+ {component_id:'c',device_ids:[],device_count:0,component_neighbor_count:2}],
+ offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:42,components:3,online:3,offline:0},
+ layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true},
+ {source:'a',target:'c',evidence:'two'},{source:'b',target:'c',evidence:'three'}]}};
+assert(card._validData(card._data));
+assert(!card._validData({nodes:[],edges:[]}));
+const view=card._view();
+assert.equal(view.groups.get('a')[0].id,'d');
+assert.equal(view.groups.get('b').length,0);
+assert.equal(view.stats.total,42);
+assert.equal(card._online(d),null);
+card._data.network_center.detail_views={a:{node_ids:['a','d'],
+ layout_rows:[['a'],['d']],edges:[
+ {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false}]}};
+const detailView=card._view();
+card._selectedComponent='a';
+const detailGraph=card._mapGraph(detailView);
+assert.equal(detailGraph.nodes.length,2);
+assert.equal(detailGraph.edges.length,1);
+assert.equal(detailGraph.edges[0].target,'d');
+assert.equal(detailView.edges.length,3);
+const detailHtml=card._mapHtml(detailView);
+assert(detailHtml.includes('data-map-back'));
+assert(detailHtml.includes('fnc-map-canvas'));
+assert(detailHtml.includes('data-map-node="d" data-device="d"'));
+assert(!detailHtml.includes('data-map-node="b"'));
+assert(detailHtml.includes('fnc-map-selected'));
+assert(detailHtml.includes('<small>1 Gerät</small>'));
+assert(!detailHtml.includes('2 Komponenten'));
+assert(!detailHtml.includes('data-map-node="c"'));
+assert.equal((detailHtml.match(/<path class="(?:confirmed|reported)"/g)||[]).length,1);
+assert.equal((detailHtml.match(/<path class="fnc-map-pulse /g)||[]).length,1);
+card._selectedComponent='b';
+assert.equal(card._mapGraph(detailView),null);
+assert(!card._mapHtml(detailView).includes('data-map-node='));
+card._selectedComponent=null;
+const html=card._mapHtml(view);
+assert(html.includes('<small>1 Gerät</small>'));
+assert(html.includes('<small>0 Geräte</small>'));
+assert(!html.includes('2 Komponenten'));
+assert.equal((html.match(/<path class="(?:confirmed|reported)"/g)||[]).length,3);
+assert.equal((html.match(/<path class="fnc-map-pulse /g)||[]).length,3);
+assert.equal((html.match(/<path class="fnc-map-pulse confirmed"/g)||[]).length,1);
+assert.equal((html.match(/<path class="fnc-map-pulse reported"/g)||[]).length,2);
+assert(html.includes('animation-delay:-0.19s'));
+card.config={animate_connections:false};
+const staticHtml=card._mapHtml(view);
+assert.equal((staticHtml.match(/<path /g)||[]).length,3);
+assert(!staticHtml.includes('fnc-map-pulse'));
+card.config=undefined;
+assert(!html.includes('fnc-stats'));
+assert(!html.includes('Datenquelle:'));
+assert(!detailHtml.includes('fnc-stats'));
+assert(!detailHtml.includes('Datenquelle:'));
+assert.equal(card._signalIcon({}), '');
+const snapshot=card._data;
+card.setConfig({});
+card._data=snapshot;
+card._data.network_center.groups[0].device_ids=[];
+card._data.network_center.unassigned_ids=['d'];
+card._data.network_center.unassigned_count=1;
+card.querySelector=()=>null;
+card.querySelectorAll=()=>[];
+card._overviewRoot={innerHTML:'',querySelectorAll:()=>[]};
+card.render();
+assert(card._overviewRoot.innerHTML.includes('fnc-unassigned-container'));
+assert(card._overviewRoot.innerHTML.includes('data-device="d"'));
+assert(!card._overviewRoot.innerHTML.includes('fnc-map-canvas" style='));
+assert(card._overviewRoot.innerHTML.includes('aria-haspopup="dialog"'));
+assert(card._overviewRoot.innerHTML.includes('class="fnc-stats"'));
+assert(card._overviewRoot.innerHTML.includes('var(--fnc-group-min-width,190px)'));
+assert(card._overviewRoot.innerHTML.includes('<strong>42</strong>'));
+assert(card._overviewRoot.innerHTML.includes('@keyframes fnc-connection-flow'));
+assert(card._overviewRoot.innerHTML.includes('.fnc-map-dialog.fnc-direct-device-dialog{width:min(94vw,920px);height:fit-content;max-height:90vh;max-height:90dvh}'));
+assert(card._overviewRoot.innerHTML.includes('.fnc-direct-device-dialog .fnc-map-dialog-content{flex:1 1 auto;min-height:0;overflow:auto}'));
+assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
+assert(html.includes('data-map-zoom="fit"'));
+assert(html.includes('data-edge-index="0"'));
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_map_popup_preserves_overview_and_handles_close_paths(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+card._data={network_center:{schema_version:1,nodes:[],component_ids:[],groups:[],
+ offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:0,components:0,online:0,offline:0},
+ layout_rows:[],component_edges:[]}};
+const listeners={};
+const closeButton={addEventListener:(name,fn)=>listeners['button:'+name]=fn};
+const content={innerHTML:'',scrollLeft:0,scrollTop:0,querySelector:()=>null,querySelectorAll:()=>[]};
+const dialog={open:false,innerHTML:'',setAttribute(){},addEventListener:(name,fn)=>listeners[name]=fn,
+ querySelector:q=>q==='.fnc-map-close'?closeButton:content,
+ showModal(){this.open=true;},close(){this.open=false;}};
+let focusCount=0,appends=0;
+card.ownerDocument={createElement:tag=>{assert.equal(tag,'dialog');return dialog;}};
+card.append=el=>{assert.equal(el,dialog);appends++;};
+card.querySelector=q=>q==='.fnc-map-toggle'?{focus:()=>focusCount++}:null;
+card.querySelectorAll=()=>[];
+card._overviewRoot={innerHTML:'unchanged overview'};
+card._search='Schlafzimmer';card._expanded.add('switch');
+card._openMap();
+assert(dialog.open);
+assert.equal(dialog.className,'fnc-map-dialog');
+assert(dialog.innerHTML.includes('fnc-map-close'));
+assert(content.innerHTML.includes('fnc-map-canvas'));
+assert.equal(card._overviewRoot.innerHTML,'unchanged overview');
+assert.equal(card._search,'Schlafzimmer');
+assert(card._expanded.has('switch'));
+card._syncMapDialog(card._view());
+assert(dialog.open);
+listeners['button:click']();
+assert(!dialog.open);
+assert.equal(focusCount,1);
+card._openMap();
+let prevented=false;
+listeners.cancel({preventDefault:()=>{prevented=true;}});
+assert(prevented&&!dialog.open);
+card._openMap();
+listeners.pointerdown({target:content});
+listeners.click({target:dialog});
+assert(dialog.open);
+listeners.pointerdown({target:dialog});
+listeners.click({target:dialog});
+assert(!dialog.open);
+assert.equal(appends,1);
+assert.equal(card._overviewRoot.innerHTML,'unchanged overview');
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_responsive_map_geometry_and_zoom_preserve_backend_rows(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const rows=[['router'],['flur','kueche','switch'],['7560','small-switch']];
+const original=JSON.stringify(rows);
+const desktop=card._mapGeometry(rows,1800,680);
+const tablet=card._mapGeometry(rows,850,360);
+assert(desktop.cardWidth>tablet.cardWidth);
+assert(desktop.fontSize>tablet.fontSize);
+assert.equal(tablet.width,850);
+assert.equal(tablet.height,360);
+assert(tablet.cardWidth>=168&&tablet.cardHeight>=88);
+for(const geometry of [desktop,tablet,card._mapGeometry(rows,480,250)]){
+  assert.equal(geometry.positions.size,6);
+  for(const row of rows){
+    let previous=null;
+    for(const id of row){
+      const p=geometry.positions.get(id);
+      assert(p.x-geometry.cardWidth/2>=0);
+      assert(p.x+geometry.cardWidth/2<=geometry.width+0.001);
+      assert(p.y+geometry.cardHeight<=geometry.height+0.001);
+      if(previous)assert(p.x-previous.x>=geometry.cardWidth);
+      previous=p;
+    }
+  }
+  assert(geometry.positions.get('switch').y<geometry.positions.get('7560').y);
+  const path=card._mapPath({source:'router',target:'switch'},geometry);
+  assert(path.startsWith('M '));
+  assert(!path.includes('NaN'));
+}
+const dense=card._mapGeometry([Array.from({length:12},(_,i)=>'n'+i)],850,360);
+assert(dense.width>850&&dense.cardWidth>=168);
+const zoomed=card._mapGeometry(rows,850,360,1.5);
+assert.equal(zoomed.width,tablet.width*1.5);
+assert.equal(zoomed.cardWidth,tablet.cardWidth*1.5);
+assert.equal(JSON.stringify(rows),original);
+const detailRows=[['parent'],['switch'],['a','b','c','d'],['e','f','g','h']];
+const detailGeometry=card._mapGeometry(detailRows,850,360);
+assert(detailGeometry.height>360);
+assert(card._mapPath({source:'switch',target:'h'},detailGeometry).includes(' H '));
+assert(!card._mapPath({source:'switch',target:'h'},detailGeometry).includes('NaN'));
+const root={querySelector:()=>null};
+card._changeMapZoom('in',root);
+assert.equal(card._mapZoom,1.25);
+card._changeMapZoom('fit',root);
+assert.equal(card._mapZoom,1);
+card._changeMapZoom('out',root);
+assert.equal(card._mapZoom,.75);
+assert.equal(card._mapAutoFit,false);
+card._changeMapZoom('out',root);
+assert.equal(card._mapZoom,.5);
+card._changeMapZoom('out',root);
+assert.equal(card._mapZoom,.5);
+for(let i=0;i<10;i++)card._changeMapZoom('in',root);
+assert.equal(card._mapZoom,2);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_detail_graph_reflows_without_outer_detour(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const rows=[['switch'],['printer','desktop','server','notebook'],['nas','hue']];
+const saved=JSON.stringify(rows);
+const wide=card._detailMapGeometry(rows,1800,600);
+assert.equal(wide.positions.size,7);
+assert.equal(wide.width,1800);
+assert.equal(new Set(rows.slice(1).flat().map(id=>wide.positions.get(id).y)).size,1);
+assert(wide.positions.get('switch').y<wide.positions.get('printer').y);
+const compact=card._detailMapGeometry(rows,850,360);
+assert.equal(compact.width,850);
+assert.equal(compact.positions.size,7);
+assert.equal(new Set(rows.slice(1).flat().map(id=>compact.positions.get(id).y)).size,2);
+assert(compact.cardWidth>=168);
+const check=(g,ids)=>{
+  const center=g.detailCenter,half=g.cardWidth/2;
+  for(const id of ids){
+    const p=g.positions.get(id);
+    assert(p.x-half>=-0.001&&p.x+half<=g.width+0.001);
+    assert(p.y+g.cardHeight<=g.height+0.001);
+    if(!g.detailSingle)assert(Math.abs(p.x-center)-half>=27.99);
+    const path=card._mapPath({source:'switch',target:id},g);
+    assert(path.startsWith('M '+center+' '));
+    assert(!path.includes('NaN'));
+    if(p.level>1){
+      assert(path.includes(' V '+(p.y-g.levelGap/2)+' H '+p.x+' V '+p.y));
+      assert(!path.includes(' H 6 '));
+    }
+  }
+  const points=ids.map(id=>g.positions.get(id));
+  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+    if(points[i].y===points[j].y)assert(Math.abs(points[i].x-points[j].x)>=g.cardWidth-0.001);
+  }
+};
+check(wide,rows.slice(1).flat());
+check(compact,rows.slice(1).flat());
+const many=Array.from({length:23},(_,i)=>'n'+i);
+const large=[['switch'],...Array.from({length:6},(_,i)=>many.slice(i*4,i*4+4))];
+for(const width of [400,850,1280,1800]){
+  const g=card._detailMapGeometry(large,width,360);
+  assert.equal(g.positions.size,24);
+  check(g,many);
+}
+const eight=Array.from({length:8},(_,i)=>'k'+i);
+const kitchen=[['switch'],eight.slice(0,4),eight.slice(4)];
+for(const width of [1280,1800,2200]){
+  const g=card._detailMapGeometry(kitchen,width,600);
+  assert(!g.detailSingle);
+  assert.equal(new Set(eight.map(id=>g.positions.get(id).y)).size,2);
+  assert.equal(eight.filter(id=>g.positions.get(id).level===1).length,4);
+  assert.equal(eight.filter(id=>g.positions.get(id).level===2).length,4);
+  assert(g.cardWidth>=240);
+  check(g,eight);
+}
+const zoomed=card._detailMapGeometry(rows,850,360,1.5);
+assert.equal(zoomed.cardWidth,compact.cardWidth*1.5);
+assert.equal(zoomed.detailCenter,compact.detailCenter*1.5);
+check(zoomed,rows.slice(1).flat());
+assert.equal(JSON.stringify(rows),saved);
+card._selectedComponent='switch';
+assert.equal(card._graphGeometry({rows},1800,600).detailRoot,'switch');
+card._selectedComponent=null;
+assert.equal(card._graphGeometry({rows},1800,600).detailRoot,undefined);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_auto_fit_scales_entire_map_and_tracks_viewport(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const ids=Array.from({length:23},(_,i)=>'n'+i);
+const rows=[['switch'],...Array.from({length:6},(_,i)=>ids.slice(i*4,i*4+4))];
+const edges=ids.map(target=>({source:'switch',target}));
+const graph={rows,edges};
+const before=JSON.stringify(graph);
+card._selectedComponent='switch';
+card._mapGraph=()=>graph;
+const nodes=['switch',...ids].map(id=>({dataset:{mapNode:id},style:{}}));
+const paths=edges.map((_,i)=>({dataset:{edgeIndex:i},setAttribute(name,value){this[name]=value;}}));
+const svg={setAttribute(name,value){this[name]=value;}};
+const canvas={style:{},querySelector:()=>svg,querySelectorAll:s=>s==='[data-map-node]'?nodes:paths};
+const stage={style:{},querySelector:()=>canvas};
+const viewport={clientWidth:1160,clientHeight:570,scrollLeft:10,scrollTop:90,querySelector:()=>stage};
+const label={},minus={},plus={},fit={setAttribute(name,value){this[name]=value;}};
+const root={querySelector:s=>({
+ '.fnc-map-scroll':viewport,'[data-zoom-label]':label,
+ '[data-map-zoom="out"]':minus,'[data-map-zoom="in"]':plus,'[data-map-zoom="fit"]':fit
+})[s]};
+card._fitMap(root);
+assert.equal(card._mapZoom,1);
+assert(parseFloat(stage.style.height)>viewport.clientHeight);
+const cardWidth=nodes[0].style.width;
+const oldPath=paths[0].d;
+card._changeMapZoom('fit',root);
+assert(card._mapZoom<1&&card._mapZoom>.5);
+assert(parseFloat(stage.style.width)<=viewport.clientWidth+0.001);
+assert(parseFloat(stage.style.height)<=viewport.clientHeight+0.001);
+assert.equal(viewport.scrollTop,0);
+assert.equal(viewport.scrollLeft,0);
+assert.equal(fit['aria-pressed'],'true');
+assert.equal(nodes[0].style.width,cardWidth);
+assert.equal(paths[0].d,oldPath);
+assert.equal(canvas.style.transform,'scale('+card._mapZoom+')');
+const previous=card._mapZoom;
+viewport.clientHeight=450;
+card._fitMap(root);
+assert(card._mapZoom<previous);
+assert(parseFloat(stage.style.height)<=450+0.001);
+viewport.clientHeight=150;
+card._fitMap(root);
+assert(card._mapZoom<.5);
+assert(minus.disabled);
+assert(parseFloat(stage.style.height)<=150+0.001);
+card._changeMapZoom('in',root);
+assert.equal(card._mapAutoFit,false);
+assert(card._mapZoom>=.5);
+assert.equal(fit['aria-pressed'],'false');
+assert.equal(JSON.stringify(graph),before);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_map_device_details_keep_popup_and_restore_graph_state(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const n={id:'d',name:'<Test>',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
+ connection_metrics:{rx_rate:{value:0,unit:'Mbit/s',source:'test-radio'},signal_strength:{value:-43,unit:'dBm',source:'test-radio'}},dns_name:'<Test>',device_model:null};
+card._view=()=>({nodes:[n]});
+card._selectedComponent='switch';card._mapZoom=.75;card._mapAutoFit=false;
+const viewport={scrollLeft:17,scrollTop:230};
+let handler,renderCount=0;
+const b={dataset:{device:'d'},addEventListener:(name,fn)=>{handler=fn;}};
+const root={querySelector:s=>s==='.fnc-map-scroll'&&!card._selectedDevice?viewport:null,querySelectorAll:()=>[b]};
+card._mapDialog={open:true,contains:()=>true,querySelector:()=>root};
+card._renderDeviceMap=()=>{renderCount++;};
+card._bindDeviceClicks(root);
+handler();
+assert(card._mapDialog.open);
+assert.equal(card._selectedDevice,'d');
+const html=card._mapHtml(card._view());
+assert(html.includes('data-device-back'));
+assert(html.includes('&lt;Test&gt;'));
+assert(html.includes('0 Mbit/s'));
+assert(html.includes('-43 dBm'));
+assert(!html.includes('Modell</dt>'));
+assert(!html.includes('Switch-Port'));
+assert(html.includes('fnc-info-status online'));
+assert(!html.includes('DNS-Name</dt>'));
+assert(html.includes('class="fnc-info-section fnc-info-diagnostics" data-info-diagnostics>'));
+assert(!html.split('<details')[0].includes('test-radio'));
+assert(html.split('<details')[1].includes('test-radio'));
+card._infoDiagnosticsOpen=true;
+assert(card._mapHtml(card._view()).includes('data-info-diagnostics open'));
+n.connection_type='lan';n.online=false;n.dns_name='other.example';
+n.connection_metrics={switch_port:{value:'gigabitEthernet 1/0/13',direct_connection:'unconfirmed',evidence:'fdb_reachable_via_port'},port_speed:{value:1000,unit:'Mbit/s',direct_connection:'unconfirmed',speed_source:'ifHighSpeed'}};
+const lan=card._mapHtml(card._view());
+assert(lan.includes('fnc-info-status offline'));
+assert(lan.includes('DNS-Name</dt>'));
+assert(lan.includes('Gigabit Ethernet 1/0/13'));
+assert(lan.includes('1000 Mbit/s'));
+assert(lan.includes('Erreichbarkeit'));
+assert(!lan.split('<details')[0].includes('fdb_reachable_via_port'));
+assert(lan.split('<details')[1].includes('ifHighSpeed'));
+assert(!lan.includes('Signalstärke</dt>'));
+viewport.scrollLeft=0;viewport.scrollTop=0;
+card._backMapDevice();
+assert(card._mapDialog.open);
+assert.equal(card._selectedDevice,null);
+assert.equal(card._selectedComponent,'switch');
+assert.equal(card._mapZoom,.75);
+assert.equal(viewport.scrollLeft,17);
+assert.equal(viewport.scrollTop,230);
+assert.equal(renderCount,2);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_group_width_remeasured_when_initially_hidden_view_becomes_visible(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map(),frames=new Map(),observers=[];
+let next=0;
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{},
+ requestAnimationFrame:fn=>{frames.set(++next,fn);return next;},
+ cancelAnimationFrame:id=>frames.delete(id),
+ ResizeObserver:class{
+   constructor(fn){this.fn=fn;observers.push(this);}
+   observe(target){this.target=target;}
+   disconnect(){this.disconnected=true;}
+ }};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+card._active=true;
+const writes={},widths=[146,202,183];
+let probes=0,removed=0;
+const grid={clientWidth:0,style:{setProperty:(name,value)=>writes[name]=value},
+ querySelectorAll:()=>widths.map(width=>({cloneNode:()=>({style:{},offsetWidth:width,remove(){removed++;}})})),
+ appendChild(){probes++;}};
+card.querySelector=selector=>selector==='.fnc-groups'?grid:null;
+const flush=()=>{const pending=[...frames.values()];frames.clear();pending.forEach(fn=>fn());};
+card._observeGroupWidths();
+assert.equal(observers.length,1);
+assert.equal(probes,0);
+flush();
+assert.equal(card._groupMinWidth,undefined);
+grid.clientWidth=1280;
+observers[0].fn();
+assert.equal(frames.size,1);
+flush();
+assert.equal(card._groupMinWidth,'202px');
+assert.equal(writes['--fnc-group-min-width'],'202px');
+assert.equal(probes,3);
+assert.equal(removed,3);
+observers[0].fn(); // height-only notification must not cause another measure
+assert.equal(frames.size,0);
+grid.clientWidth=800;
+widths[1]=212;
+observers[0].fn();
+flush();
+assert.equal(card._groupMinWidth,'212px');
+card._scheduleGroupMeasure();card._scheduleGroupMeasure();
+assert.equal(frames.size,1);
+card._stopGroupResize();
+assert(observers[0].disconnected);
+assert.equal(frames.size,0);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_overview_device_click_opens_shared_details_dialog(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const d={id:'d',name:'Device',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
+ connection_metrics:{rx_rate:{value:0,unit:'Mbit/s'},signal_strength:{value:-60,unit:'dBm'}}};
+card._data={network_center:{schema_version:1,nodes:[d],component_ids:[],groups:[],
+ offline_ids:[],unassigned_ids:['d'],unassigned_count:1,stats:{total:1,components:0,online:1,offline:0},
+ layout_rows:[],component_edges:[]}};
+let click,focus=0,mapFocus=0;
+const tile={dataset:{device:'d'},addEventListener:(name,fn)=>{click=fn;},focus:()=>focus++};
+card._overviewRoot={innerHTML:'original overview',querySelectorAll:s=>s==='[data-device]'?[tile]:[]};
+const listeners={},header={},attrs={};
+const content={innerHTML:'',scrollLeft:0,scrollTop:0,querySelector:()=>null,querySelectorAll:()=>[]};
+const closeButton={addEventListener:(name,fn)=>listeners['button:'+name]=fn};
+const dialog={open:false,innerHTML:'',setAttribute:(k,v)=>attrs[k]=v,addEventListener:(name,fn)=>listeners[name]=fn,
+ querySelector:q=>q==='.fnc-map-close'?closeButton:q==='.fnc-map-dialog-header strong'?header:content,
+ contains:()=>false,showModal(){this.open=true;},close(){this.open=false;}};
+card.ownerDocument={createElement:()=>dialog};
+card.append=()=>{};
+card.querySelector=q=>q==='.fnc-map-toggle'?{focus:()=>mapFocus++}:null;
+card.querySelectorAll=()=>[];
+card.dispatchEvent=()=>{throw Error('must not open HA status dialog');};
+card._search='Device';card._expanded.add('switch');
+card._bindDeviceClicks(card._overviewRoot);
+click();
+assert(dialog.open);
+assert(dialog.className.includes('fnc-direct-device-dialog'));
+assert.equal(header.textContent,'Geräteinformationen');
+assert.equal(attrs['aria-label'],'Geräteinformationen');
+assert(content.innerHTML.includes('-60 dBm'));
+assert(content.innerHTML.includes('0 Mbit/s'));
+assert(!content.innerHTML.includes('data-device-back'));
+assert(!content.innerHTML.includes('fnc-map-canvas'));
+assert.equal(card._selectedDevice,'d');
+assert.equal(card._overviewRoot.innerHTML,'original overview');
+assert.equal(card._search,'Device');
+assert(card._expanded.has('switch'));
+d.connection_metrics.signal_strength.value=-62;
+card._syncMapDialog(card._view());
+assert(content.innerHTML.includes('-62 dBm'));
+listeners['button:click']();
+listeners.close();
+assert(!dialog.open);
+assert.equal(card._selectedDevice,null);
+assert.equal(focus,1);
+assert.equal(mapFocus,0);
+click();
+listeners.cancel({preventDefault(){}});
+assert.equal(focus,2);
+card._openMap();
+assert(dialog.open);
+assert.equal(dialog.className,'fnc-map-dialog');
+assert.equal(header.textContent,'Netzwerk-Map');
+assert(content.innerHTML.includes('fnc-map-canvas'));
+assert(!content.innerHTML.includes('fnc-info-body'));
+card._closeMap();
+assert.equal(mapFocus,1);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
