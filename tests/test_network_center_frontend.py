@@ -102,6 +102,8 @@ assert(card._overviewRoot.innerHTML.includes('class="fnc-stats"'));
 assert(card._overviewRoot.innerHTML.includes('var(--fnc-group-min-width,190px)'));
 assert(card._overviewRoot.innerHTML.includes('<strong>42</strong>'));
 assert(card._overviewRoot.innerHTML.includes('@keyframes fnc-connection-flow'));
+assert(card._overviewRoot.innerHTML.includes('.fnc-map-dialog.fnc-direct-device-dialog{width:min(94vw,920px);height:fit-content;max-height:90vh;max-height:90dvh}'));
+assert(card._overviewRoot.innerHTML.includes('.fnc-direct-device-dialog .fnc-map-dialog-content{flex:1 1 auto;min-height:0;overflow:auto}'));
 assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
 assert(html.includes('data-map-zoom="fit"'));
 assert(html.includes('data-edge-index="0"'));
