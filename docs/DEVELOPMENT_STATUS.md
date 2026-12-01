@@ -1,3 +1,12 @@
+# Arbeitsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
+
+- Native Optionsdialoge behalten Selektoren, Werte und Navigation unverändert. Deutsch und Englisch mit vollständigen Beschreibungen im Hauptmenü, Repeater-/SNMP-Verwaltung, ICMP, LAN-Port-Status und FRITZ!Box-Hinweis sowie Feldhinweisen; bestehende Testdialoge und Platzhalter bleiben erhalten. `strings.json` entspricht `translations/en.json`.
+- Benutzerhandbuch [Deutsch](CONFIGURATION.de.md) und [English](CONFIGURATION.md), mit Voraussetzungen, Aktionen, Prüfmodi, Topologie und Fehlerbehebung; README verlinkt beide Fassungen.
+- Vier neue Regressionstests für Hilfeabdeckung, Übersetzungsstruktur, Platzhalter, Selektorwerte und Handbuchlinks. Kein Eingriff in Laufzeitlogik, Konfiguration, Entity-IDs oder Topologie. CI und Feature-Release/Praxistest offen.
+- Vorheriger HA-Praxistest: Pre-Release 0.2.0-dev.1526 installiert. Neues Integrationssymbol im Marketplace und in Geräte & Dienste sichtbar. Nach Browser-Reload beide Versionsanzeigen 0.2.0-dev.1526. Kein Versionsfix erforderlich.
+
+---
+
 # Aktueller Entwicklungsstand – Marketplace-Releases (01.12.2026)
 
 - [PR #65](https://github.com/arator68/fritzbox-network-insight/pull/65) nach develop gemergt (`53d6f1bc689cc4c6733452be284e8636606c3c74`), [PR #66](https://github.com/arator68/fritzbox-network-insight/pull/66) nach main gemergt (ausschließlich `hacs.json`, keine Runtime-Änderung). Beide CI-Validierungen erfolgreich; develop 398 Tests, davon vier neue Paket-/Versionierungstests.

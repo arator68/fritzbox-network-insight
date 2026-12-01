@@ -179,11 +179,15 @@
         "title": "Manage settings",
         "data": {
           "section": "Section"
+        },
+        "description": "Choose a section. Basic FRITZ!Box discovery also works without additional options.\n\n- **Repeaters:** retrieve additional WLAN data.\n- **SNMP:** collect switch ports, LLDP, FDB and port measurements.\n- **ICMP:** check reachability when online evidence is missing.\n- **LAN port:** monitor link loss for directly wired endpoints.\n- **FRITZ!Box:** information about router credentials.",
+        "data_description": {
+          "section": "Choose a section and confirm."
         }
       },
       "fritzbox": {
         "title": "FRITZ!Box connection",
-        "description": "This FRITZ!Box's credentials are managed by its integration entry.",
+        "description": "This FRITZ!Box's credentials belong to its integration entry. This menu does not change them. Basic TR-064 device discovery is separate from the optional repeater, SNMP and presence checks.",
         "data": {
           "back": "Back"
         }
@@ -192,23 +196,31 @@
         "title": "Manage repeaters",
         "data": {
           "action": "Choose action"
-        }
+        },
+        "description": "Supplement Mesh data with direct TR-064 queries to compatible repeaters. WLAN clients are matched by MAC address.\n\n- **Set up discovered repeaters / Add:** configure credentials.\n- **Edit:** change the address or credentials.\n- **Test connection:** retrieve the WLAN client list using saved credentials.\n- **Enable / Disable:** turn additional queries on or off.\n- **Remove:** remove only the additional repeater configuration.\n- **Back:** return to the main menu."
       },
       "repeater_edit": {
         "title": "Add or edit repeater",
-        "description": "Leave password empty when editing to retain the saved password. WLAN clients are matched automatically by MAC.",
+        "description": "Enter the local address and valid TR-064 credentials of the repeater. When editing, leaving the password field empty retains the saved password.",
         "data": {
           "host": "Repeater address",
           "username": "Username",
           "password": "Repeater password",
           "enabled": "Enabled"
+        },
+        "data_description": {
+          "host": "IP address or resolvable local hostname of the repeater.",
+          "username": "Username for access to the repeater's TR-064 interface.",
+          "password": "Required when adding. Leave blank when editing to retain the saved password.",
+          "enabled": "When disabled, no additional WLAN queries are made for this repeater."
         }
       },
       "snmp": {
         "title": "Manage SNMP devices",
         "data": {
           "action": "Select action"
-        }
+        },
+        "description": "SNMPv3 reads compatible network devices, especially managed switches. Depending on the device, identity, LLDP neighbors, FDB entries and IF-MIB port measurements are available.\n\n- **Add / Edit:** manage SNMPv3 credentials.\n- **Test connection:** verify SNMP access.\n- **Enable / Disable:** turn queries on or off.\n- **Remove:** remove only the device's SNMP configuration.\n- **Back:** return to the main menu.\n\nSNMPv3 must first be configured on the network device."
       },
       "repeater_test": {
         "title": "Test repeater connection",
@@ -219,10 +231,13 @@
       },
       "repeater_discovery": {
         "title": "Set up discovered repeaters",
-        "description": "Select a detected repeater. Credentials are saved only after confirmation.",
+        "description": "Choose an automatically detected repeater that is not configured yet, then enter its credentials. If no device is offered, return to repeater management and add it manually.",
         "data": {
           "host": "Discovered repeater",
           "back": "Back"
+        },
+        "data_description": {
+          "host": "The detected address is carried into the next form."
         }
       },
       "snmp_edit": {
@@ -236,7 +251,16 @@
           "priv_password": "Privacy password",
           "enabled": "Enabled"
         },
-        "description": "Leave passwords blank when editing to retain them."
+        "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.",
+        "data_description": {
+          "mac": "Select a known network device. The association is saved by MAC address.",
+          "snmp_username": "SNMPv3 username as configured on the network device.",
+          "auth_protocol": "Authentication protocol matching the SNMPv3 user (SHA-1, SHA256 or MD5).",
+          "auth_password": "Authentication password of the SNMPv3 user. Leave blank when editing to retain it.",
+          "priv_protocol": "Privacy protocol matching the device (AES-128 or DES).",
+          "priv_password": "Privacy password of the SNMPv3 user. Leave blank when editing to retain it.",
+          "enabled": "Enables additional SNMP queries for this device."
+        }
       },
       "snmp_test": {
         "title": "Test SNMP connection",
@@ -247,35 +271,38 @@
       },
       "icmp": {
         "title": "ICMP presence checks",
-        "description": "Choose which known devices to check for additional positive ping evidence. Devices with current FRITZ!Box or SNMP online evidence are normally skipped. A missing reply is not proof of being offline. Separately enabled LAN port presence checks retain their ICMP recovery checks.",
+        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.",
         "data": {
           "mode": "Check mode"
         }
       },
       "port_status": {
         "title": "LAN port presence checks",
-        "description": "Select only directly wired endpoints without an alternate network connection. Ports are discovered automatically, not assigned manually. An observed link loss may mark the device offline; additional ping checks verify reachability.",
+        "description": "This optional monitoring is only for directly wired endpoints without an alternate network connection. The switch must be configured and provide usable SNMP port data.\n\n- Ports are discovered automatically from observations, not assigned manually.\n- An observed link loss may mark a device offline. Additional ping checks help verify recovery.\n- An FDB entry alone does not confirm a direct cable. Do not select devices behind additional switches, wireless devices or devices with a backup connection.\n\nWith no devices selected, additional LAN port presence monitoring is disabled.",
         "data": {
           "devices": "Directly wired endpoints"
+        },
+        "data_description": {
+          "devices": "Select only endpoints whose direct cabling you know with certainty."
         }
       },
       "icmp_devices": {
         "title": "Select devices for ICMP",
-        "description": "The selection is saved by MAC address and retained when switching modes.",
+        "description": "Select devices for the selected-devices-only mode. The selection is saved by MAC address and retained when switching modes. An empty selection means no devices are checked in this mode.",
         "data": {
           "devices": "Devices"
         }
       },
       "repeater_target": {
         "title": "Select repeater",
-        "description": "Select the repeater for the action you chose.",
+        "description": "Choose the configured repeater for the selected action. Removing it deletes only its additional query configuration, not FRITZ!Box device discovery.",
         "data": {
           "host": "Repeater"
         }
       },
       "snmp_target": {
         "title": "Select SNMP device",
-        "description": "Select the device for the action you chose.",
+        "description": "Choose the configured SNMP device for the selected action. Saved credentials apply only to that device.",
         "data": {
           "mac": "Device"
         }

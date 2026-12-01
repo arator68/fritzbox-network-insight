@@ -53,6 +53,10 @@ The release package includes the integration, card, translations and vendor data
 
 Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
 
+## Configuration help
+
+The options dialogs include localized explanations in German and English. Read the configuration guide for repeater and SNMP setup, presence checks, topology sources and troubleshooting: [English](docs/CONFIGURATION.md) · [Deutsch](docs/CONFIGURATION.de.md).
+
 ## Network Center and network map
 
 The Lovelace card is included with the integration. After installation and restart, add this JavaScript module under **Settings → Dashboards → Resources**, if it is not already registered:
