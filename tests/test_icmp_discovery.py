@@ -180,3 +180,45 @@ class IcmpPolicyTests(unittest.TestCase):
                             and n.func.attr == "_icmp_selected" and len(n.args) == 1
                             and isinstance(n.args[0], ast.Name) and n.args[0].id == "indexed"
                             for n in ast.walk(scan)))
+
+
+class IcmpSelectorTranslationTests(unittest.TestCase):
+    def test_static_options_are_localized_by_frontend_not_server_language(self):
+        import ast
+        import json
+
+        tree = ast.parse((ROOT / "config_flow.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "SnmpOptionsFlow")
+        methods = {node.name: node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)}
+        expected = {
+            "async_step_init": ("options_section",
+                                ["repeaters", "snmp", "icmp", "port_status", "fritzbox"]),
+            "async_step_icmp": ("icmp_mode", list(policy.ICMP_MODES)),
+        }
+        for method, (key, options) in expected.items():
+            with self.subTest(method=method):
+                node = methods[method]
+                configs = [call for call in ast.walk(node) if isinstance(call, ast.Call)
+                           and isinstance(call.func, ast.Attribute)
+                           and call.func.attr == "SelectSelectorConfig"]
+                self.assertEqual(len(configs), 1)
+                keywords = {kw.arg: kw.value for kw in configs[0].keywords}
+                self.assertEqual(ast.literal_eval(keywords["translation_key"]), key)
+                actual = keywords["options"]
+                if isinstance(actual, ast.Call):
+                    self.assertEqual(ast.unparse(actual), "list(ICMP_MODES)")
+                    self.assertEqual(options, list(policy.ICMP_MODES))
+                else:
+                    self.assertEqual(ast.literal_eval(actual), options)
+                self.assertFalse(any(isinstance(call, ast.Attribute) and call.attr == "_label"
+                                     for call in ast.walk(node)))
+                translations = []
+                for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
+                             ROOT / "translations" / "de.json"):
+                    labels = json.loads(path.read_text(encoding="utf-8"))["selector"][key]["options"]
+                    self.assertEqual(set(labels), set(options))
+                    self.assertTrue(all(isinstance(label, str) and label for label in labels.values()))
+                    translations.append(labels)
+                self.assertEqual(translations[0], translations[1])
+                self.assertNotEqual(translations[1], translations[2])

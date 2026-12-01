@@ -117,13 +117,11 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
-                vol.Required("section"): vol.In({
-                    "repeaters": self._label("Repeater verwalten", "Manage repeaters"),
-                    "snmp": self._label("SNMP-Geräte verwalten", "Manage SNMP devices"),
-                    "icmp": self._label("ICMP-Statusprüfung", "ICMP presence checks"),
-                    "port_status": self._label("LAN-Port-Statusprüfung", "LAN port presence checks"),
-                    "fritzbox": self._label("FRITZ!Box-Verbindung", "FRITZ!Box connection"),
-                }),
+                vol.Required("section"): selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=["repeaters", "snmp", "icmp", "port_status", "fritzbox"],
+                    translation_key="options_section",
+                    mode=selector.SelectSelectorMode.LIST,
+                )),
             }),
         )
 
@@ -136,19 +134,13 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             if mode in ICMP_MODES:
                 return self.async_create_entry(
                     title="", data={**self.config_entry.options, "icmp_mode": mode})
-        labels = {
-            "off": self._label("Deaktiviert", "Disabled"),
-            "all": self._label("Alle bekannten Geräte automatisch prüfen",
-                               "Automatically check all known devices"),
-            "selected": self._label("Nur ausgewählte Geräte prüfen",
-                                    "Check selected devices only"),
-        }
         return self.async_show_form(
             step_id="icmp",
             data_schema=vol.Schema({
                 vol.Required("mode", default=icmp_mode(self.config_entry.options)):
                     selector.SelectSelector(selector.SelectSelectorConfig(
-                        options=[{"value": mode, "label": labels[mode]} for mode in ICMP_MODES],
+                        options=list(ICMP_MODES),
+                        translation_key="icmp_mode",
                         mode=selector.SelectSelectorMode.LIST)),
             }),
         )

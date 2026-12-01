@@ -281,5 +281,23 @@
     "abort": {
       "no_devices": "No devices available."
     }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Manage repeaters",
+        "snmp": "Manage SNMP devices",
+        "icmp": "ICMP presence checks",
+        "port_status": "LAN port presence checks",
+        "fritzbox": "FRITZ!Box connection"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Disabled",
+        "all": "Automatically check all known devices",
+        "selected": "Check selected devices only"
+      }
+    }
   }
 }

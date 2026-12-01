@@ -281,5 +281,23 @@
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
     }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Repeater verwalten",
+        "snmp": "SNMP-Geräte verwalten",
+        "icmp": "ICMP-Statusprüfung",
+        "port_status": "LAN-Port-Statusprüfung",
+        "fritzbox": "FRITZ!Box-Verbindung"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Deaktiviert",
+        "all": "Alle bekannten Geräte automatisch prüfen",
+        "selected": "Nur ausgewählte Geräte prüfen"
+      }
+    }
   }
 }
