@@ -1,9 +1,21 @@
-# Arbeitsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
+# Aktueller Entwicklungsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
 
-- Native Optionsdialoge behalten Selektoren, Werte und Navigation unverändert. Deutsch und Englisch mit vollständigen Beschreibungen im Hauptmenü, Repeater-/SNMP-Verwaltung, ICMP, LAN-Port-Status und FRITZ!Box-Hinweis sowie Feldhinweisen; bestehende Testdialoge und Platzhalter bleiben erhalten. `strings.json` entspricht `translations/en.json`.
-- Benutzerhandbuch [Deutsch](CONFIGURATION.de.md) und [English](CONFIGURATION.md), mit Voraussetzungen, Aktionen, Prüfmodi, Topologie und Fehlerbehebung; README verlinkt beide Fassungen.
-- Vier neue Regressionstests für Hilfeabdeckung, Übersetzungsstruktur, Platzhalter, Selektorwerte und Handbuchlinks. Kein Eingriff in Laufzeitlogik, Konfiguration, Entity-IDs oder Topologie. CI und Feature-Release/Praxistest offen.
+- [PR #71](https://github.com/arator68/fritzbox-network-insight/pull/71) nach develop gemergt (`5aad258a1808001ff887915e9ec3aab94696cafb`), geprüfter Feature-Head `74a4c46a7f9f0adce301064f360561415347b442`.
+- Native Optionsdialoge mit deutsch- und englischsprachigen Beschreibungen im Hauptmenü, Repeater-/SNMP-Verwaltung, ICMP, LAN-Port-Status und FRITZ!Box-Hinweis sowie Feldhinweisen. Selektoren, Werte, Navigation, gespeicherte Einstellungen, Runtime, Topologie und Entity-IDs unverändert. `strings.json` entspricht `translations/en.json`.
+- Benutzerhandbuch [Deutsch](CONFIGURATION.de.md) und [English](CONFIGURATION.md), mit Voraussetzungen, Aktionen, Prüfmodi, Topologie und Fehlerbehebung; README auf develop verlinkt beide Fassungen.
+- Vier neue Regressionstests für Hilfeabdeckung, Übersetzungsstruktur, Platzhalter, Selektorwerte und Handbuchlinks. [Validate #1529](https://github.com/arator68/fritzbox-network-insight/actions/runs/46719171334) und [manueller Validate #1530](https://github.com/arator68/fritzbox-network-insight/actions/runs/46719966066) erfolgreich; 403 Tests, keine Fehler.
+- Manueller Feature-Release praktisch bestätigt: Workflow auf `feature/configuration-help` manuell gestartet; Validierung und Veröffentlichung erfolgreich, [Pre-Release 0.2.0-dev.1530](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.2.0-dev.1530) enthält Installations-ZIP und verweist auf den getesteten Feature-Head. Marketplace erkannte das Update von 0.2.0-dev.1526 und die neuen Dialoge waren nach Installation sichtbar.
+- HA-Praxistest: Hauptmenü, Repeater-Verwaltung, Auswahl- und Bearbeitungsdialog mit Feldhinweisen anhand von Screenshots geprüft. Nutzer bestätigt die übrigen Dialoge als erfolgreich getestet. Deutsche Dialoge praktisch bestätigt; englische Fassung automatisiert geprüft und auf Wunsch ohne separaten englischen UI-Praxistest übernommen.
 - Vorheriger HA-Praxistest: Pre-Release 0.2.0-dev.1526 installiert. Neues Integrationssymbol im Marketplace und in Geräte & Dienste sichtbar. Nach Browser-Reload beide Versionsanzeigen 0.2.0-dev.1526. Kein Versionsfix erforderlich.
+- Reguläre automatische develop-Releases und manuelle Feature-Releases über Marketplace sind praktisch bestätigt. Neue develop-Pushes erzeugen nach erfolgreicher Validierung weitere Pre-Releases. Main-Runtime unverändert.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+- Separate englische UI-Prüfung bei Gelegenheit.
+- GitHub Actions Node.js-20-Abkündigungswarnung bei Gelegenheit bereinigen.
+
 
 ---
 
