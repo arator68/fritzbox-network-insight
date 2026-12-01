@@ -99,6 +99,7 @@ assert(card._overviewRoot.innerHTML.includes('data-device="d"'));
 assert(!card._overviewRoot.innerHTML.includes('fnc-map-canvas" style='));
 assert(card._overviewRoot.innerHTML.includes('aria-haspopup="dialog"'));
 assert(card._overviewRoot.innerHTML.includes('class="fnc-stats"'));
+assert(card._overviewRoot.innerHTML.includes('var(--fnc-group-min-width,190px)'));
 assert(card._overviewRoot.innerHTML.includes('<strong>42</strong>'));
 assert(card._overviewRoot.innerHTML.includes('@keyframes fnc-connection-flow'));
 assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
@@ -415,5 +416,58 @@ assert.equal(card._mapZoom,.75);
 assert.equal(viewport.scrollLeft,17);
 assert.equal(viewport.scrollTop,230);
 assert.equal(renderCount,2);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_group_width_remeasured_when_initially_hidden_view_becomes_visible(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map(),frames=new Map(),observers=[];
+let next=0;
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{},
+ requestAnimationFrame:fn=>{frames.set(++next,fn);return next;},
+ cancelAnimationFrame:id=>frames.delete(id),
+ ResizeObserver:class{
+   constructor(fn){this.fn=fn;observers.push(this);}
+   observe(target){this.target=target;}
+   disconnect(){this.disconnected=true;}
+ }};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+card._active=true;
+const writes={},widths=[146,202,183];
+let probes=0,removed=0;
+const grid={clientWidth:0,style:{setProperty:(name,value)=>writes[name]=value},
+ querySelectorAll:()=>widths.map(width=>({cloneNode:()=>({style:{},offsetWidth:width,remove(){removed++;}})})),
+ appendChild(){probes++;}};
+card.querySelector=selector=>selector==='.fnc-groups'?grid:null;
+const flush=()=>{const pending=[...frames.values()];frames.clear();pending.forEach(fn=>fn());};
+card._observeGroupWidths();
+assert.equal(observers.length,1);
+assert.equal(probes,0);
+flush();
+assert.equal(card._groupMinWidth,undefined);
+grid.clientWidth=1280;
+observers[0].fn();
+assert.equal(frames.size,1);
+flush();
+assert.equal(card._groupMinWidth,'202px');
+assert.equal(writes['--fnc-group-min-width'],'202px');
+assert.equal(probes,3);
+assert.equal(removed,3);
+observers[0].fn(); // height-only notification must not cause another measure
+assert.equal(frames.size,0);
+grid.clientWidth=800;
+widths[1]=212;
+observers[0].fn();
+flush();
+assert.equal(card._groupMinWidth,'212px');
+card._scheduleGroupMeasure();card._scheduleGroupMeasure();
+assert.equal(frames.size,1);
+card._stopGroupResize();
+assert(observers[0].disconnected);
+assert.equal(frames.size,0);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
