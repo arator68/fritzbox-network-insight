@@ -112,3 +112,232 @@ class IcmpProbeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
             icmplib.async_ping.side_effect = icmplib.SocketPermissionError()
             self.assertEqual(await module.IcmpDiscovery().async_discover(hass, hosts, {MAC}), {})
+
+
+policy = load(PACKAGE + ".icmp_policy", ROOT / "icmp_policy.py")
+
+
+class IcmpPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.hosts = {MAC: {"mac": MAC, "ip_address": IP, "active": False}}
+
+    def test_existing_installations_retain_previous_selection(self):
+        self.assertEqual(policy.icmp_mode({}), "off")
+        self.assertEqual(policy.icmp_selected_devices({}, self.hosts), set())
+        opts = {"icmp_devices": [MAC]}
+        self.assertEqual(policy.icmp_mode(opts), "selected")
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC})
+
+    def test_automatic_mode_includes_new_hosts_and_excludes_removed_hosts(self):
+        opts = {"icmp_mode": "all", "icmp_devices": [OTHER]}
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC})
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": "192.168.1.11", "active": False}
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {MAC, OTHER})
+        self.hosts.pop(MAC)
+        self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), {OTHER})
+
+    def test_switch_modes_preserves_saved_devices(self):
+        for mode, expected in (("off", set()), ("all", {MAC}), ("selected", {OTHER})):
+            opts = {"icmp_mode": mode, "icmp_devices": [OTHER]}
+            self.assertEqual(policy.icmp_selected_devices(opts, self.hosts), expected)
+            self.assertEqual(policy.icmp_configured_devices(opts), {OTHER})
+
+    def test_automatic_selection_does_not_bypass_probe_filters(self):
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": IP, "active": False}
+        opts = {"icmp_mode": "all"}
+        self.assertEqual(module.select_targets(self.hosts, policy.icmp_selected_devices(opts, self.hosts),
+                                               NETWORKS, {}, 1000), [])
+        self.hosts[OTHER].update(ip_address="192.168.1.11", active=True)
+        self.assertEqual(module.select_targets(self.hosts, policy.icmp_selected_devices(opts, self.hosts),
+                                               NETWORKS, {}, 1000), [(MAC, IP, "eth0")])
+
+    def test_malformed_options_fall_back_to_legacy_behavior(self):
+        self.assertEqual(policy.icmp_mode({"icmp_mode": "bad", "icmp_devices": [MAC]}), "selected")
+        self.assertEqual(policy.icmp_mode({"icmp_devices": None}), "off")
+        self.assertEqual(policy.icmp_mode({"icmp_devices": [None, 42, ""]}), "off")
+
+    def test_coordinator_uses_same_policy_for_discovery_and_status_resolution(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)
+                   and n.name in {"_icmp_selected", "_port_selected", "_apply_device_status"}]
+        ns = {"icmp_selected_devices": policy.icmp_selected_devices, "monotonic": lambda: 1000}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<coordinator policy>", "exec"), ns)
+        coordinator = type("Coordinator", (), {n.name: ns[n.name] for n in methods})()
+        coordinator.entry = SimpleNamespace(options={"icmp_mode": "all", "port_status_devices": [OTHER]})
+        coordinator._device_status = Mock()
+        coordinator._apply_device_status(self.hosts)
+        self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {MAC, OTHER})
+        coordinator.entry.options["icmp_mode"] = "off"
+        coordinator._apply_device_status(self.hosts)
+        self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {OTHER})
+        scan = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_update_data")
+        self.assertTrue(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                            and n.func.attr == "_icmp_selected" and len(n.args) == 1
+                            and isinstance(n.args[0], ast.Name) and n.args[0].id == "indexed"
+                            for n in ast.walk(scan)))
+
+
+class IcmpSelectorTranslationTests(unittest.TestCase):
+    def test_static_options_are_localized_by_frontend_not_server_language(self):
+        import ast
+        import json
+
+        tree = ast.parse((ROOT / "config_flow.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "SnmpOptionsFlow")
+        methods = {node.name: node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)}
+        expected = {
+            "async_step_init": ("options_section",
+                                ["repeaters", "snmp", "icmp", "port_status", "fritzbox"]),
+            "async_step_icmp": ("icmp_mode", list(policy.ICMP_MODES)),
+        }
+        for method, (key, options) in expected.items():
+            with self.subTest(method=method):
+                node = methods[method]
+                configs = [call for call in ast.walk(node) if isinstance(call, ast.Call)
+                           and isinstance(call.func, ast.Attribute)
+                           and call.func.attr == "SelectSelectorConfig"]
+                self.assertEqual(len(configs), 1)
+                keywords = {kw.arg: kw.value for kw in configs[0].keywords}
+                self.assertEqual(ast.literal_eval(keywords["translation_key"]), key)
+                actual = keywords["options"]
+                if isinstance(actual, ast.Call):
+                    self.assertEqual(ast.unparse(actual), "list(ICMP_MODES)")
+                    self.assertEqual(options, list(policy.ICMP_MODES))
+                else:
+                    self.assertEqual(ast.literal_eval(actual), options)
+                self.assertFalse(any(isinstance(call, ast.Attribute) and call.attr == "_label"
+                                     for call in ast.walk(node)))
+                translations = []
+                for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
+                             ROOT / "translations" / "de.json"):
+                    labels = json.loads(path.read_text(encoding="utf-8"))["selector"][key]["options"]
+                    self.assertEqual(set(labels), set(options))
+                    self.assertTrue(all(isinstance(label, str) and label for label in labels.values()))
+                    translations.append(labels)
+                self.assertEqual(translations[0], translations[1])
+                self.assertNotEqual(translations[1], translations[2])
+
+
+class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+
+        tree = ast.parse((ROOT / "config_flow.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "SnmpOptionsFlow")
+        self.cls = cls
+        methods = [node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)
+                   and node.name in {"async_step_repeaters", "async_step_repeater_target",
+                                     "async_step_snmp", "async_step_snmp_target",
+                                     "async_step_snmp_test", "async_step_snmp_test_failed"}]
+        ns = {
+            "vol": SimpleNamespace(Schema=lambda value: value,
+                                   Required=lambda name, **kwargs: name),
+            "selector": SimpleNamespace(
+                SelectSelector=lambda value: value, SelectSelectorConfig=lambda **kwargs: kwargs,
+                SelectSelectorMode=SimpleNamespace(LIST="list", DROPDOWN="dropdown")),
+            "async_test_connection": AsyncMock(return_value="ok"),
+        }
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<management flow>", "exec"), ns)
+        self.flow = type("Flow", (), {node.name: ns[node.name] for node in methods})()
+        self.flow.config_entry = SimpleNamespace(options={"icmp_mode": "all"})
+        self.flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
+        self.flow.async_create_entry = Mock(side_effect=lambda **kwargs: kwargs)
+        self.flow._repeater_configs = lambda: {
+            "192.168.1.3": {"enabled": True, "password": "retained"},
+            "192.168.1.4": {"enabled": False}}
+        self.flow._repeater_name = lambda host: "Repeater " + host
+        self.flow._snmp_configs = lambda: {MAC: {"enabled": True, "username": "retained"},
+                                           OTHER: {"enabled": False}}
+        self.flow._snmp_hosts = lambda: {MAC: {"name": "Switch"}, OTHER: {"name": "NAS"}}
+        self.flow._save_snmp = Mock(side_effect=lambda value: value)
+        for name in ("init", "repeater_discovery", "repeater_edit", "repeater_test", "snmp_edit"):
+            setattr(self.flow, "async_step_" + name, AsyncMock(return_value=name))
+        self.probe = ns["async_test_connection"]
+
+    async def test_native_translations_cover_every_management_action(self):
+        import ast
+        import json
+
+        self.assertFalse(any(isinstance(node, ast.Attribute) and node.attr == "_label"
+                             for node in ast.walk(self.cls)))
+        for method, key in ((self.flow.async_step_repeaters, "repeater_action"),
+                            (self.flow.async_step_snmp, "snmp_action")):
+            form = await method()
+            config = form["data_schema"]["action"]
+            self.assertEqual(config["translation_key"], key)
+            for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
+                         ROOT / "translations" / "de.json"):
+                labels = json.loads(path.read_text(encoding="utf-8"))["selector"][key]["options"]
+                self.assertEqual(set(labels), set(config["options"]))
+                self.assertTrue(all(labels.values()))
+                for action in labels:
+                    self.assertRegex(action, r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
+
+    async def test_repeater_actions_filter_devices_and_preserve_credentials(self):
+        form = await self.flow.async_step_repeaters({"action": "disable"})
+        self.assertEqual(form["step_id"], "repeater_target")
+        self.assertEqual(form["data_schema"]["host"]["options"],
+                         [{"value": "192.168.1.3", "label": "Repeater 192.168.1.3 (192.168.1.3)"}])
+        result = await self.flow.async_step_repeater_target({"host": "192.168.1.3"})
+        self.assertEqual(result["data"]["repeaters"]["192.168.1.3"],
+                         {"enabled": False, "password": "retained"})
+        self.assertEqual(result["data"]["icmp_mode"], "all")
+        form = await self.flow.async_step_repeaters({"action": "enable"})
+        self.assertEqual([x["value"] for x in form["data_schema"]["host"]["options"]],
+                         ["192.168.1.4"])
+        await self.flow.async_step_repeaters({"action": "edit"})
+        await self.flow.async_step_repeater_target({"host": "192.168.1.3"})
+        self.flow.async_step_repeater_edit.assert_awaited_once_with(host="192.168.1.3")
+        await self.flow.async_step_repeaters({"action": "test"})
+        await self.flow.async_step_repeater_target({"host": "192.168.1.4"})
+        self.flow.async_step_repeater_test.assert_awaited_once_with(host="192.168.1.4")
+        await self.flow.async_step_repeaters({"action": "remove"})
+        result = await self.flow.async_step_repeater_target({"host": "192.168.1.4"})
+        self.assertEqual(set(result["data"]["repeaters"]), {"192.168.1.3"})
+
+    async def test_snmp_actions_filter_devices_and_preserve_credentials(self):
+        form = await self.flow.async_step_snmp({"action": "disable"})
+        self.assertEqual(form["step_id"], "snmp_target")
+        self.assertEqual(form["data_schema"]["mac"]["options"],
+                         [{"value": MAC, "label": f"Switch ({MAC})"}])
+        result = await self.flow.async_step_snmp_target({"mac": MAC})
+        self.assertEqual(result[MAC], {"enabled": False, "username": "retained"})
+        form = await self.flow.async_step_snmp({"action": "enable"})
+        self.assertEqual([x["value"] for x in form["data_schema"]["mac"]["options"]], [OTHER])
+        await self.flow.async_step_snmp({"action": "edit"})
+        await self.flow.async_step_snmp_target({"mac": MAC})
+        self.assertEqual(self.flow._editing_snmp_mac, MAC)
+        self.flow.async_step_snmp_edit.assert_awaited_once()
+        await self.flow.async_step_snmp({"action": "remove"})
+        self.assertEqual(set(await self.flow.async_step_snmp_target({"mac": OTHER})), {MAC})
+
+    async def test_snmp_result_uses_translated_success_and_failure_steps(self):
+        import json
+        await self.flow.async_step_snmp({"action": "test"})
+        success = await self.flow.async_step_snmp_target({"mac": MAC})
+        self.assertEqual(success["step_id"], "snmp_test")
+        self.assertEqual(success["description_placeholders"], {"device": "Switch"})
+        self.probe.return_value = "timeout"
+        failure = await self.flow.async_step_snmp_test()
+        self.assertEqual(failure["step_id"], "snmp_test_failed")
+        self.assertEqual(failure["errors"], {"base": "snmp_timeout"})
+        for path in (ROOT / "strings.json", ROOT / "translations" / "en.json",
+                     ROOT / "translations" / "de.json"):
+            steps = json.loads(path.read_text(encoding="utf-8"))["options"]["step"]
+            for key in ("snmp_test", "snmp_test_failed"):
+                self.assertIn("{device}", steps[key]["description"])
+                self.assertNotIn("{result}", steps[key]["description"])
+            self.assertIn("{host}", steps["repeater_test_failed"]["description"])
+            self.assertIn("host", steps["repeater_target"]["data"])
+            self.assertIn("mac", steps["snmp_target"]["data"])
+        back = await self.flow.async_step_snmp_test_failed({"back": True})
+        self.assertEqual(back["step_id"], "snmp")
