@@ -284,3 +284,88 @@ class RegistryHostNameTests(unittest.TestCase):
         self.router_mac.return_value = self.mac
         self.run_refresh()
         self.registry.async_update_device.assert_not_called()
+
+
+class MerossRegistryIdentityTests(unittest.TestCase):
+    def candidate(self, **metadata):
+        return {"integrations": ["meross_lan"], "own_registry": False,
+                "metadata": {"manufacturer": "Meross", "model": "MSS310",
+                             "hw_version": "2.0.0", "sw_version": "2.1.0", **metadata}}
+
+    def resolve(self, *candidates, authoritative=None):
+        return module.resolve_registry_identity(
+            {"status": "ambiguous", "candidates": list(candidates)}, authoritative or {})
+
+    def test_meross_registry_metadata_is_matched_by_network_mac(self):
+        candidate = self.candidate()
+        device = SimpleNamespace(config_entries={"meross-entry"},
+                                 identifiers={("meross_lan", "test-device")},
+                                 connections={("mac", "AA:BB:CC:DD:EE:FF")},
+                                 **candidate["metadata"])
+        tracker = SimpleNamespace(config_entries={"fritz-entry"}, identifiers=set(),
+                                  connections={("mac", "aa-bb-cc-dd-ee-ff")},
+                                  manufacturer="FRITZ!", model="FRITZ!Box Tracked device",
+                                  sw_version="old")
+        child = SimpleNamespace(config_entries={"meross-entry"},
+                                identifiers={("meross_lan", "test-child")}, connections=set(),
+                                manufacturer="Meross", model="Unrelated child")
+        observation = module.registry_observations(
+            [device, tracker, child], {"meross-entry": "meross_lan", "fritz-entry": "fritz"})
+        self.assertEqual(set(observation), {"aabbccddeeff"})
+        values, sources = module.resolve_registry_identity(observation["aabbccddeeff"], {})
+        self.assertEqual(values, {"device_manufacturer": "Meross", "device_model": "MSS310",
+                                  "device_hardware_version": "2.0.0",
+                                  "device_software_version": "2.1.0"})
+        self.assertEqual(set(sources), set(values))
+        self.assertTrue(all(source == {"source": "ha_registry", "integrations": ["meross_lan"]}
+                            for source in sources.values()))
+
+    def test_single_external_record_and_missing_optional_fields(self):
+        record = {"status": "external_registry", **self.candidate(hw_version=None, sw_version="")}
+        values, sources = module.resolve_registry_identity(record, {})
+        self.assertEqual(values, {"device_manufacturer": "Meross", "device_model": "MSS310"})
+        self.assertNotIn("device_model_id", values)
+        self.assertNotIn("device_serial_number", values)
+        self.assertEqual(set(sources), set(values))
+
+    def test_shared_own_and_unverified_domains_are_not_trusted(self):
+        own = {**self.candidate(), "own_registry": True}
+        shared = {**self.candidate(), "integrations": ["meross_lan", "fritz"]}
+        cloud = {**self.candidate(), "integrations": ["meross_cloud"]}
+        self.assertEqual(self.resolve(own, shared, cloud), ({}, {}))
+        self.assertEqual(module.resolve_registry_identity(
+            {"status": "shared_registry", **self.candidate()}, {}), ({}, {}))
+
+    def test_conflicting_identity_rejected_without_order_dependence(self):
+        meross = self.candidate()
+        shelly = RegistryIdentityTests().candidate()
+        for candidates in ((meross, shelly), (shelly, meross),
+                           (meross, self.candidate(model="Other"))):
+            self.assertEqual(self.resolve(*candidates), ({}, {}))
+        self.assertEqual(self.resolve(meross, authoritative={"device_manufacturer": "Other"}),
+                         ({}, {}))
+
+    def test_existing_protocol_metadata_wins_and_firmware_conflict_is_omitted(self):
+        values, _ = self.resolve(self.candidate(), authoritative={
+            "device_model": "MSS310", "device_firmware_version": "3.0.0"})
+        self.assertNotIn("device_model", values)
+        self.assertNotIn("device_software_version", values)
+        values, sources = self.resolve(self.candidate(), self.candidate(sw_version="2.2.0"))
+        self.assertNotIn("device_software_version", values)
+        self.assertNotIn("device_software_version", sources)
+        self.assertEqual(values["device_model"], "MSS310")
+
+    def test_firmware_updates_and_withdrawal_use_existing_projection_policy(self):
+        device = SimpleNamespace(manufacturer="Vendor", model=None, sw_version=None, hw_version=None)
+        values, _ = self.resolve(self.candidate())
+        changes, markers = module.registry_projection_changes(device, {}, values, {}, "Vendor")
+        for field, value in changes.items():
+            setattr(device, field, value)
+        newer, _ = self.resolve(self.candidate(sw_version="2.2.0"))
+        changes, markers = module.registry_projection_changes(device, markers, newer, {})
+        self.assertEqual(changes, {"sw_version": "2.2.0"})
+        device.sw_version = "2.2.0"
+        changes, markers = module.registry_projection_changes(device, markers, {}, {}, "Vendor")
+        self.assertEqual(changes, {"manufacturer": "Vendor", "model": None,
+                                   "sw_version": None, "hw_version": None})
+        self.assertEqual(markers, {})

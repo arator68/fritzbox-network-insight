@@ -103,7 +103,7 @@ def resolve_registry_software(observation, identification):
 
 # Explicit source policy, not a list of device models or MAC addresses.
 # Add another domain only after verifying its registry metadata provenance.
-DEVICE_IDENTITY_DOMAINS = frozenset({"shelly"})
+DEVICE_IDENTITY_DOMAINS = frozenset({"shelly", "meross_lan"})
 IDENTITY_FIELDS = {
     "manufacturer": "device_manufacturer",
     "model": "device_model",
