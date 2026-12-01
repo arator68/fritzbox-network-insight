@@ -471,3 +471,69 @@ assert(observers[0].disconnected);
 assert.equal(frames.size,0);
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_overview_device_click_opens_shared_details_dialog(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+const d={id:'d',name:'Device',mac:'00:11:22:33:44:55',online:true,connection_type:'wlan',
+ connection_metrics:{rx_rate:{value:0,unit:'Mbit/s'},signal_strength:{value:-60,unit:'dBm'}}};
+card._data={network_center:{schema_version:1,nodes:[d],component_ids:[],groups:[],
+ offline_ids:[],unassigned_ids:['d'],unassigned_count:1,stats:{total:1,components:0,online:1,offline:0},
+ layout_rows:[],component_edges:[]}};
+let click,focus=0,mapFocus=0;
+const tile={dataset:{device:'d'},addEventListener:(name,fn)=>{click=fn;},focus:()=>focus++};
+card._overviewRoot={innerHTML:'original overview',querySelectorAll:s=>s==='[data-device]'?[tile]:[]};
+const listeners={},header={},attrs={};
+const content={innerHTML:'',scrollLeft:0,scrollTop:0,querySelector:()=>null,querySelectorAll:()=>[]};
+const closeButton={addEventListener:(name,fn)=>listeners['button:'+name]=fn};
+const dialog={open:false,innerHTML:'',setAttribute:(k,v)=>attrs[k]=v,addEventListener:(name,fn)=>listeners[name]=fn,
+ querySelector:q=>q==='.fnc-map-close'?closeButton:q==='.fnc-map-dialog-header strong'?header:content,
+ contains:()=>false,showModal(){this.open=true;},close(){this.open=false;}};
+card.ownerDocument={createElement:()=>dialog};
+card.append=()=>{};
+card.querySelector=q=>q==='.fnc-map-toggle'?{focus:()=>mapFocus++}:null;
+card.querySelectorAll=()=>[];
+card.dispatchEvent=()=>{throw Error('must not open HA status dialog');};
+card._search='Device';card._expanded.add('switch');
+card._bindDeviceClicks(card._overviewRoot);
+click();
+assert(dialog.open);
+assert(dialog.className.includes('fnc-direct-device-dialog'));
+assert.equal(header.textContent,'Geräteinformationen');
+assert.equal(attrs['aria-label'],'Geräteinformationen');
+assert(content.innerHTML.includes('-60 dBm'));
+assert(content.innerHTML.includes('0 Mbit/s'));
+assert(!content.innerHTML.includes('data-device-back'));
+assert(!content.innerHTML.includes('fnc-map-canvas'));
+assert.equal(card._selectedDevice,'d');
+assert.equal(card._overviewRoot.innerHTML,'original overview');
+assert.equal(card._search,'Device');
+assert(card._expanded.has('switch'));
+d.connection_metrics.signal_strength.value=-62;
+card._syncMapDialog(card._view());
+assert(content.innerHTML.includes('-62 dBm'));
+listeners['button:click']();
+listeners.close();
+assert(!dialog.open);
+assert.equal(card._selectedDevice,null);
+assert.equal(focus,1);
+assert.equal(mapFocus,0);
+click();
+listeners.cancel({preventDefault(){}});
+assert.equal(focus,2);
+card._openMap();
+assert(dialog.open);
+assert.equal(dialog.className,'fnc-map-dialog');
+assert.equal(header.textContent,'Netzwerk-Map');
+assert(content.innerHTML.includes('fnc-map-canvas'));
+assert(!content.innerHTML.includes('fnc-info-body'));
+card._closeMap();
+assert.equal(mapFocus,1);
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
