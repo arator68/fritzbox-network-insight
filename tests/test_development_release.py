@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import struct
+import zlib
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -56,6 +58,29 @@ class DevelopmentReleaseTests(unittest.TestCase):
                 for name in expected - {"manifest.json"}:
                     self.assertEqual(archive.read(name), (component / name).read_bytes(), name)
         self.assertEqual(manifest_path.read_bytes(), original)
+
+    def test_brand_icons_are_valid_png_at_required_resolutions(self):
+        for name, size in (("icon.png", 256), ("icon@2x.png", 512)):
+            with self.subTest(name=name):
+                data = (ROOT / release.COMPONENT / "brand" / name).read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                pos, payload, dimensions = 8, [], None
+                while pos < len(data):
+                    length = struct.unpack_from(">I", data, pos)[0]
+                    kind = data[pos+4:pos+8]
+                    body = data[pos+8:pos+8+length]
+                    crc = struct.unpack_from(">I", data, pos+8+length)[0]
+                    self.assertEqual(zlib.crc32(kind + body), crc)
+                    if kind == b"IHDR":
+                        dimensions = struct.unpack(">IIBBBBB", body)
+                    if kind == b"IDAT":
+                        payload.append(body)
+                    pos += 12 + length
+                self.assertEqual(pos, len(data))
+                self.assertEqual(dimensions, (size, size, 8, 3, 0, 0, 0))
+                pixels = zlib.decompress(b"".join(payload))
+                self.assertEqual(len(pixels), size * (size + 1))
+                self.assertTrue(all(pixels[i] == 0 for i in range(0, len(pixels), size + 1)))
 
     def test_marketplace_metadata_matches_asset(self):
         metadata = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))

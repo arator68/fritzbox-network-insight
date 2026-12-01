@@ -13,7 +13,8 @@
 - Im Drei-Punkte-Menü der Repository-Detailseite „Vorabversionen einschließen“ aktiviert. Danach wurde `0.2.0-dev.1520` zur Installation angeboten. „Informationen aktualisieren“ ist ebenfalls in diesem Menü verfügbar.
 - Installation ohne vorheriges Entfernen der Integration, anschließend HA-Neustart. Marketplace meldet „Version 0.2.0-dev.1520 installiert“ und „FRITZ!Box Network Insight ist installiert und eingerichtet“.
 - Network Center mit 72 Geräten, 65 Verbindungen, 66 online und 6 offline angezeigt; Netzwerk-Map und Gerätezuordnung sichtbar. Bestehende Konfiguration nutzbar; bisheriger Lovelace-Ressourceneintrag mit `?v=45` unverändert und funktionsfähig. Kein vollständiger Vergleich aller Entity-IDs oder sämtlicher Einstellungen durchgeführt.
-- README-Badges werden auch im Marketplace korrekt angezeigt. Fehlendes Integrationssymbol noch zu ergänzen. Update auf das nächste Pre-Release und manueller Feature-Release-Test stehen aus.
+- README-Badges werden auch im Marketplace korrekt angezeigt. Update von `0.2.0-dev.1520` auf `0.2.0-dev.1522` im Marketplace angeboten; Nutzer bestätigt anschließend funktionierende Installation. Kein vollständiger separater Vergleich aller Einstellungen/Entitäten. Manueller Feature-Release-Test steht aus.
+- Eigenes Integrationssymbol in `brand/icon.png` (256×256) und `brand/icon@2x.png` (512×512) ergänzt, auch im Standardbranch vorgesehen. Release-Paketprüfung verlangt beide Dateien; zusätzlicher PNG-Regressionstest prüft Format, Maße, Prüfsummen und Bilddaten. Kein Eingriff in Runtime. CI und sichtbare Symbolanzeige in HA/Marketplace noch zu prüfen.
 
 ## README und Projektstatus
 
@@ -21,8 +22,8 @@
 
 ## Weitere offene Arbeiten
 
-- Marketplace-Update auf ein neueres Pre-Release und manuelles Feature-Release praktisch verifizieren.
-- Integrationssymbol für Marketplace ergänzen.
+- Manuelles Feature-Release praktisch verifizieren.
+- Anzeige des neuen Integrationssymbols in HA/Marketplace praktisch prüfen.
 - DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
 - Physischer Tablet-Praxistest.
 
