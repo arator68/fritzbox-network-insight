@@ -113,6 +113,27 @@ assert(card._overviewRoot.innerHTML.includes('.fnc-direct-device-dialog .fnc-map
 assert(card._overviewRoot.innerHTML.includes('@media(prefers-reduced-motion:reduce)'));
 assert(html.includes('data-map-zoom="fit"'));
 assert(html.includes('data-edge-index="0"'));
+card._hass={language:'en-US'};
+card.render();
+const englishOverview=card._overviewRoot.innerHTML;
+assert(englishOverview.includes('Total devices'));
+assert(englishOverview.includes('Open network map'));
+assert(englishOverview.includes('Network components and assigned devices'));
+assert(!englishOverview.includes('Geräte gesamt'));
+const englishMap=card._mapHtml(card._view());
+assert(englishMap.includes('Network topology'));
+assert(englishMap.includes('aria-label="Zoom out"'));
+assert(englishMap.includes('0 devices'));
+assert(!englishMap.includes('Einpassen'));
+assert.equal(card._metricValue('2,4 GHz'), '2.4 GHz');
+assert.equal(card._metricValue(286.8), '286.8');
+card._hass={language:'de-DE'};
+assert.equal(card._metricValue(286.8), '286,8');
+assert.equal(card._metricValue('2,4 GHz'), '2,4 GHz');
+card._hass={locale:{language:'en'}};
+assert.equal(card._t('details'), 'Device information');
+card._hass={language:'it'};
+assert.equal(card._t('details'), 'Device information');
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
 
