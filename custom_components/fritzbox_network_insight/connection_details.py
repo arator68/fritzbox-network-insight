@@ -175,13 +175,24 @@ def connection_details(
             candidates.append((switch, port))
         if len(set(candidates)) == 1:
             switch, port = candidates[0]
-            selected = {
-                "connected_to": names.get(switch, switch),
-                "connected_to_mac": switch,
-                "connected_to_port": None,
-                "peer_port": port,
-                "evidence": "fdb_reachable_via_port",
-            }
+            # The AVM/FDB path already established this upstream switch.
+            # Preserve stronger LLDP evidence only for the same exact port
+            # and an unambiguous direct neighbor. Do not change the parent
+            # selection or infer a direct cable from FDB alone.
+            matching = [
+                item for item in connections
+                if item["connected_to_mac"] == switch and item["peer_port"] == port
+            ]
+            if len(connections) == 1 and len(matching) == 1:
+                selected = matching[0]
+            else:
+                selected = {
+                    "connected_to": names.get(switch, switch),
+                    "connected_to_mac": switch,
+                    "connected_to_port": None,
+                    "peer_port": port,
+                    "evidence": "fdb_reachable_via_port",
+                }
     if selected is not None:
         result.update({
             "connected_to": selected["connected_to"],

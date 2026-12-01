@@ -101,5 +101,65 @@ class AvmParentTests(unittest.TestCase):
         snapshot["mesh_links"][1]["source_interface"] = "LAN:4"
         self.assertEqual(mod.connection_details(CLIENT, host, snapshot)["connected_to_mac"], ROUTER)
 
+    def _refined_lan_snapshot(self, lldp_port="port16"):
+        uplink = mesh(ROUTER, SWITCH, "LAN:1")
+        uplink["target_interface"] = "port1"
+        direct = lldp(SWITCH, CLIENT, lldp_port)
+        direct["target_port_id"] = CLIENT
+        direct["observed_at"] = "2026-12-01T17:15:16+00:00"
+        return dict(
+            nodes=[dict(mac=ROUTER, mesh_role="master"),
+                   dict(mac=SWITCH, device_type="switch")],
+            mesh_links=[uplink, mesh(ROUTER, CLIENT, "LAN:1")],
+            direct_links=[direct],
+            reachable_via_port=[dict(source_mac=SWITCH, target_mac=CLIENT,
+                interface_name="port16", connection="reachable_via_port")])
+
+    def test_refined_fdb_parent_preserves_matching_lldp_evidence(self):
+        snapshot = self._refined_lan_snapshot()
+        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+        self.assertEqual(result["connected_to_mac"], SWITCH)
+        self.assertEqual(result["connection_evidence"], "lldp_last_observed")
+        self.assertEqual(result["selected_connection"]["peer_port"], "port16")
+        self.assertEqual(result["selected_connection"]["observed_at"],
+                         "2026-12-01T17:15:16+00:00")
+        self.assertEqual(result["connected_to_port"], CLIENT)
+        self.assertEqual(result["connection_count"], 1)
+        self.assertEqual(result["reachable_via_switch_ports"][0]["evidence"],
+                         "fdb_reachable_via_port")
+
+    def test_refined_parent_does_not_promote_conflicting_or_missing_lldp_port(self):
+        for port in ("port17", None):
+            with self.subTest(port=port):
+                snapshot = self._refined_lan_snapshot(port)
+                result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+                self.assertEqual(result["connected_to_mac"], SWITCH)
+                self.assertEqual(result["selected_connection"]["peer_port"], "port16")
+                self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+
+    def test_refined_parent_does_not_promote_other_or_ambiguous_neighbor(self):
+        snapshot = self._refined_lan_snapshot()
+        snapshot["direct_links"][0]["source_mac"] = SECOND
+        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+        self.assertEqual(result["connected_to_mac"], SWITCH)
+        self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+        snapshot = self._refined_lan_snapshot()
+        snapshot["direct_links"].append(lldp(SECOND, CLIENT, "port16"))
+        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+        self.assertEqual(result["connected_to_mac"], SWITCH)
+        self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+
+    def test_matching_lldp_does_not_bypass_avm_path_validation(self):
+        snapshot = self._refined_lan_snapshot()
+        snapshot["mesh_links"][1]["source_interface"] = "LAN:4"
+        result = mod.connection_details(CLIENT, {"interface_type": "Ethernet"}, snapshot)
+        self.assertEqual(result["connected_to_mac"], ROUTER)
+        self.assertEqual(result["connection_evidence"], "avm_mesh")
+        snapshot = self._refined_lan_snapshot()
+        result = mod.connection_details(CLIENT, {"interface_type": "802.11"}, snapshot)
+        self.assertEqual(result["connection_type"], "wlan")
+        self.assertIsNone(result["connected_to_mac"])
+        self.assertIsNone(result["connection_evidence"])
+
 if __name__ == "__main__":
     unittest.main()
