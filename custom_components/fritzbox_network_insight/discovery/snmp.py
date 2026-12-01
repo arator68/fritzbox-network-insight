@@ -137,6 +137,7 @@ class SnmpDiscoveryAdapter:
                 "sys_descr": values.get(SYS_DESCR, ""),
                 "sys_object_id": values.get(SYS_OBJECT_ID, ""),
                 "sys_name": values.get(SYS_NAME, ""),
+                "lldp_status": str(lldp_diagnostics.get("status", "not_requested")),
                 "lldp_neighbor_count": str(len(neighbors)),
                 "lldp_diagnostics": json.dumps(lldp_diagnostics, ensure_ascii=False),
                 "lldp_neighbors": json.dumps(neighbors, ensure_ascii=False),

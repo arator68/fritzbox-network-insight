@@ -88,7 +88,7 @@ class PortStatusMonitor:
                 continue
             try:
                 times = [datetime.fromisoformat(entry["observed_at"]) for entry in entries]
-                times.append(datetime.fromisoformat(details["last_run"]))
+                times.append(datetime.fromisoformat(details.get("port_telemetry_observed_at") or details["last_run"]))
                 stamp = min(times)
                 age = (datetime.now(timezone.utc) - stamp).total_seconds()
             except (KeyError, TypeError, ValueError):

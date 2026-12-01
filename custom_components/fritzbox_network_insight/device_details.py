@@ -135,6 +135,7 @@ SNMP_SYSTEM_FIELDS = {
 # These are discovery-result summaries, not current per-port telemetry.
 SNMP_SUMMARY_FIELDS = {
     "lldp_neighbor_count": "lldp_neighbor_count",
+    "lldp_status": "lldp_status",
     "fdb_entry_count": "fdb_entry_count",
     "fdb_raw_port_count": "fdb_raw_port_count",
     "fdb_raw_status_count": "fdb_raw_status_count",
@@ -147,7 +148,10 @@ def add_snmp_details(
     details: DeviceDetails, discovery: Mapping[str, Any] | None
 ) -> None:
     """Append actual SNMP discovery values without copying secrets or raw dumps."""
-    if not isinstance(discovery, Mapping) or "snmp" not in discovery.get("protocols", ()):
+    if not isinstance(discovery, Mapping) or (
+        "snmp" not in discovery.get("protocols", ())
+        and discovery.get("port_telemetry_status") != "ok"
+    ):
         return
     observed_at = discovery.get("last_run")
     for raw_key, key in {**SNMP_SYSTEM_FIELDS, **SNMP_SUMMARY_FIELDS}.items():
@@ -167,19 +171,23 @@ def add_snmp_details(
             source="snmp_v3", observed_at=observed_at,
         )
 
+    for key in ("port_telemetry_attempt_status", "port_telemetry_attempt_reason"):
+        details.add("snmp_" + key, discovery.get(key), source="snmp_v3",
+                    observed_at=discovery.get("port_telemetry_attempt_at"))
+
     # Per-port IF-MIB data belongs to the SNMP-managed switch itself.
     # It is not evidence of a direct connection to any learned FDB MAC.
     details.add(
         "snmp_port_telemetry_status",
         discovery.get("port_telemetry_status"),
         source="snmp_v3",
-        observed_at=observed_at,
+        observed_at=discovery.get("port_telemetry_observed_at", observed_at),
     )
     details.add(
         "snmp_port_telemetry_reason",
         discovery.get("port_telemetry_reason"),
         source="snmp_v3",
-        observed_at=observed_at,
+        observed_at=discovery.get("port_telemetry_observed_at", observed_at),
     )
     try:
         column_status = json.loads(discovery.get("port_telemetry_columns", "{}"))
@@ -188,7 +196,7 @@ def add_snmp_details(
     if isinstance(column_status, dict) and column_status:
         details.add(
             "snmp_port_telemetry_columns", column_status,
-            source="snmp_v3", observed_at=observed_at,
+            source="snmp_v3", observed_at=discovery.get("port_telemetry_observed_at", observed_at),
         )
     if discovery.get("port_telemetry_status") == "ok":
         try:

@@ -45,7 +45,7 @@ class RuntimeTests(unittest.TestCase):
 
 
 class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
-    async def test_identity_recorded_without_fdb_topology_update(self):
+    async def test_automatic_identity_and_lldp_reach_shared_recorder_without_fdb(self):
         from unittest.mock import Mock
         tree = ast.parse((ROOT / "coordinator.py").read_text())
         cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
@@ -76,15 +76,15 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _topology_refresh=SimpleNamespace(note_attempt=Mock(), resolve_switch=Mock()),
             _async_save_identifications=AsyncMock(),
             async_save_discovery_summary=AsyncMock(),
-            async_record_manual_discovery=AsyncMock(),
+            async_record_manual_discovery=AsyncMock(return_value=False),
             fdb_observations={mac: [{"existing": "observation"}]})
         await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
         c._device_status.record_snmp.assert_called_once_with(mac, response)
-        c._port_status_monitor.record_snapshot.assert_called_once_with(mac, details, {mac: {"mac": mac}})
-        c._record_snmp_identity.assert_called_once_with(mac, details)
-        c._async_save_identifications.assert_awaited_once()
-        c.async_save_discovery_summary.assert_awaited_once()
-        c.async_record_manual_discovery.assert_not_awaited()
+        c.async_record_manual_discovery.assert_awaited_once_with(
+            mac, status="responded", requested=1, checked=1,
+            protocols=("snmp",), details=details, publish=False,
+            scan_hosts={mac: {"mac": mac}})
+        c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
 
 
@@ -103,12 +103,14 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
         row = {"mac":"02:00:00:00:00:02","if_index":"7"}
         details = {"fdb_status":"ok","fdb_truncated":"false",
                    "fdb_entries":json.dumps([row]),"port_telemetry_status":"ok",
-                   "port_telemetry":"[]"}
+                   "port_telemetry":json.dumps([{"if_index":7,"interface_name":"port7","reported_speed_mbps":1000}])}
         response = object()
         adapter = SimpleNamespace(async_discover_topology=AsyncMock(return_value=object()),
                                   results={mac:details}, responses={mac:response})
         build = Mock(return_value=[{"target_mac":row["mac"]}])
-        ns = {"asyncio":asyncio,"json":json,"datetime":datetime,"timezone":timezone,
+        from test_port_telemetry import module as port_module
+        ns = {"merge_port_telemetry":port_module.merge_port_telemetry,
+              "asyncio":asyncio,"json":json,"datetime":datetime,"timezone":timezone,
               "monotonic":lambda:1000,"SnmpDiscoveryAdapter":lambda configured:adapter,
               "build_fdb_observations":build,"merge_port_history":Mock(return_value=[]),
               "_LOGGER":logging.getLogger(__name__)}
@@ -126,7 +128,7 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
             port_history_store=SimpleNamespace(async_save=AsyncMock()),
             fdb_topology_store=SimpleNamespace(async_save=AsyncMock()),
             switch_port_telemetry_store=SimpleNamespace(sanitize=Mock(return_value={})),
-            _snmp_last_attempt=900)
+            _async_save_port_telemetry=AsyncMock(), _snmp_last_attempt=900)
         hosts={mac:{"mac":mac,"ip_address":"192.168.1.2"}}
         await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
         adapter.async_discover_topology.assert_awaited_once_with(hosts[mac])
@@ -142,3 +144,13 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
         await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
         self.assertEqual(c.fdb_observations[mac],[{"target_mac":row["mac"]}])
         c._topology_refresh.resolve_switch.assert_not_called()
+        self.assertEqual(c._async_save_port_telemetry.await_count, 2)
+        self.assertEqual(c.discovery_results[mac]["last_run"], "identity_time")
+        # A failed IF-MIB read also retains the previous observation timestamp.
+        stamp = c.discovery_results[mac]["port_telemetry_observed_at"]
+        details["port_telemetry_status"] = "unavailable"
+        details["port_telemetry"] = "[]"
+        await ns["_async_refresh_event_switches"](c, hosts, {mac:{}})
+        self.assertEqual(c.discovery_results[mac]["port_telemetry_observed_at"], stamp)
+        self.assertEqual(c.discovery_results[mac]["port_telemetry_attempt_status"], "unavailable")
+        self.assertEqual(c._async_save_port_telemetry.await_count, 2)

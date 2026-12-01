@@ -25,6 +25,10 @@ MAX_NEIGHBORS = 16
 WALK_TIMEOUT = 10.0
 
 
+class _IncompleteWalk(Exception):
+    """The bounded walk cannot establish a complete neighbor snapshot."""
+
+
 async def async_read_lldp(
     engine: Any, user: Any, target: Any,
     diagnostics: dict[str, Any] | None = None,
@@ -55,7 +59,7 @@ async def async_read_lldp(
                     return rows
                 rows.append((oid_text, str(value)))
                 if len(rows) >= MAX_ROWS:
-                    return rows
+                    raise _IncompleteWalk
         return rows
 
     async def _read() -> list[dict[str, str]]:
@@ -89,10 +93,15 @@ async def async_read_lldp(
             diagnostics["remote_status"] = "ok" if remote else "empty"
             diagnostics["remote_rows_count"] = len(remote)
             diagnostics["remote_duration_ms"] = round((monotonic() - phase_started) * 1000)
+        if len(remote) > MAX_NEIGHBORS or any(
+            not fields.get("chassis_id_subtype") or not fields.get("chassis_id")
+            for fields in remote.values()
+        ):
+            raise _IncompleteWalk
         neighbors = []
         for (port, remote_index), fields in sorted(
             remote.items(), key=lambda item: (int(item[0][0]), int(item[0][1]))
-        )[:MAX_NEIGHBORS]:
+        ):
             if not fields:
                 continue
             neighbors.append({
@@ -108,6 +117,12 @@ async def async_read_lldp(
         if diagnostics is not None:
             diagnostics["status"] = "ok" if neighbors else "empty"
         return neighbors
+    except _IncompleteWalk:
+        if diagnostics is not None:
+            diagnostics["status"] = "incomplete"
+            diagnostics["failed_phase"] = phase
+            diagnostics[f"{phase}_status" if phase == "remote" else "local_ports_status"] = "incomplete"
+        return []
     except TimeoutError:
         if diagnostics is not None:
             diagnostics["status"] = "timeout"

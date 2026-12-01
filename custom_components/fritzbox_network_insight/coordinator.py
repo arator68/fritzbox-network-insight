@@ -21,6 +21,7 @@ from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
 from .icmp_policy import icmp_selected_devices
 from .discovery.port_status import PortStatusMonitor
+from .discovery.port_telemetry import merge_port_telemetry
 from .topology_refresh import TopologyRefresh
 from .refresh_diagnostics import RefreshDiagnostics
 from .device_classifier import classify_device
@@ -397,26 +398,24 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
         publish: bool = True, scan_hosts: dict[str, dict[str, Any]] | None = None,
         snmp_responses: dict[str, SnmpResponse] | None = None,
-    ) -> None:
-        """Publish a manual result and update verified MAC-based identification."""
+    ) -> bool:
+        """Record independent observations; return whether fresh FDB was accepted."""
         observation_hosts = scan_hosts if scan_hosts is not None else (self.data or {})
         for response_mac, response in (snmp_responses or {}).items():
             if mac is None or response_mac == mac:
                 self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
-        if publish and mac is not None and "snmp" in protocols:
-            try:
-                self._port_status_monitor.record_snapshot(mac, result_details, observation_hosts)
-            except Exception:
-                _LOGGER.debug("Optional manual port status snapshot rejected", exc_info=True)
+        matched = None
         # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
         # This is an observation annotation, not an inferred network edge.
-        if mac is not None and "lldp_neighbors" in result_details:
+        if (mac is not None and "snmp" in protocols
+                and result_details.get("lldp_status") in {"ok", "empty"}
+                and "lldp_neighbors" in result_details):
             try:
                 raw_neighbors = json.loads(result_details["lldp_neighbors"])
-                if isinstance(raw_neighbors, list) and all(
-                    isinstance(item, dict) for item in raw_neighbors
-                ):
+                if (isinstance(raw_neighbors, list)
+                        and all(isinstance(item, dict) for item in raw_neighbors)
+                        and bool(raw_neighbors) == (result_details["lldp_status"] == "ok")):
                     matched = match_lldp_neighbors(raw_neighbors, observation_hosts)
                     result_details["lldp_neighbors"] = json.dumps(
                         matched, ensure_ascii=False
@@ -433,14 +432,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except (ValueError, TypeError):
                 _LOGGER.debug("Could not parse LLDP neighbor observations")
         topology_changed = False
-        if mac is not None and "snmp" in protocols and "lldp_neighbors" in result_details:
+        if matched is not None:
+            # An explicitly complete empty LLDP table may remove links;
+            # failures, limits and malformed results never reach here.
             try:
-                parsed = json.loads(result_details["lldp_neighbors"])
-                if isinstance(parsed, list) and all(isinstance(n, dict) for n in parsed):
-                    links = build_lldp_links(mac, parsed)
-                    if mac in self.topology_observations or links:
-                        self.topology_observations[mac] = links
-                        topology_changed = True
+                links = build_lldp_links(mac, matched)
+                if mac in self.topology_observations or links:
+                    self.topology_observations[mac] = links
+                    topology_changed = True
             except (ValueError, TypeError):
                 _LOGGER.debug("Invalid LLDP observations; retaining previous topology")
         fdb_changed = False
@@ -454,8 +453,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 entries = json.loads(result_details["fdb_entries"])
                 if isinstance(entries, list) and all(isinstance(item, dict) for item in entries):
                     observations = build_fdb_observations(mac, entries, observation_hosts)
-                    self.fdb_observations[mac] = observations
-                    fdb_changed = True
+                    # Keep the existing automatic empty-walk safeguard, and
+                    # reject malformed nonempty responses rather than erasing data.
+                    if (entries and observations) or (not entries and (
+                            publish or not self.fdb_observations.get(mac))):
+                        self.fdb_observations[mac] = observations
+                        fdb_changed = True
             except (ValueError, TypeError):
                 _LOGGER.debug("Invalid FDB observations; retaining previous topology")
 
@@ -464,14 +467,30 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if mac is not None and "snmp" in protocols else False
         )
 
-        self.discovery_results[mac] = {
+        previous_record = self.discovery_results.get(mac, {})
+        stamp = datetime.now(timezone.utc).isoformat()
+        record = {
             "status": status,
             "requested": requested,
             "checked": checked,
             "protocols": list(protocols),
             **result_details,
-            "last_run": datetime.now(timezone.utc).isoformat(),
+            "last_run": stamp,
         }
+        fresh_ports = False
+        if mac is not None:
+            fresh_ports = merge_port_telemetry(
+                previous_record, record, result_details if "snmp" in protocols else {}, stamp
+            )
+        if fdb_changed:
+            record["fdb_observed_at"] = stamp
+            if fresh_ports:
+                try:
+                    self._port_status_monitor.record_snapshot(
+                        mac, result_details, observation_hosts, timestamp=stamp)
+                except Exception:
+                    _LOGGER.debug("Optional port status snapshot rejected", exc_info=True)
+        self.discovery_results[mac] = record
         self.discovery_results[mac]["discovery_mode"] = "manual" if publish else "automatic"
         await self.async_save_discovery_summary(
             mac, self.discovery_results[mac], self.discovery_results[mac]["discovery_mode"]
@@ -479,18 +498,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         # Manual SNMP discovery runs independently of the periodic host scan.
         # Keep only complete, verified port telemetry for restart recovery.
         # Persisted readings are last-observed, never current link assertions.
-        if (mac is not None and "snmp" in protocols
-                and result_details.get("port_telemetry_status") == "ok"):
-            saved = self.switch_port_telemetry_store.sanitize({
-                mac: self.discovery_results[mac],
-            })
-            if saved:
-                try:
-                    existing = await self.switch_port_telemetry_store.async_load()
-                    existing.update(saved)
-                    await self.switch_port_telemetry_store.async_save(existing)
-                except Exception:
-                    _LOGGER.exception("Could not persist switch port telemetry")
+        if mac is not None and fresh_ports:
+            await self._async_save_port_telemetry(mac, record)
         # A manual SNMP scan must publish the switch's own IF-MIB telemetry
         # immediately. Otherwise LLDP connection sensors see stale device details
         # until the next periodic host scan.
@@ -499,7 +508,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if (
                 details is not None
                 and "snmp" in protocols
-                and result_details.get("port_telemetry_status") == "ok"
+                and fresh_ports
             ):
                 fresh = DeviceDetails(mac=mac)
                 add_snmp_details(fresh, self.discovery_results[mac])
@@ -555,6 +564,18 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     _LOGGER.exception("Could not persist LLDP topology")
         if changed:
             await self._async_save_identifications()
+        return fdb_changed
+
+    async def _async_save_port_telemetry(self, mac, record) -> None:
+        saved = self.switch_port_telemetry_store.sanitize({mac: record})
+        if saved:
+            async with self._topology_save_lock:
+                try:
+                    existing = await self.switch_port_telemetry_store.async_load()
+                    existing.update(saved)
+                    await self.switch_port_telemetry_store.async_save(existing)
+                except Exception:
+                    _LOGGER.exception("Could not persist switch port telemetry")
 
     async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]]) -> None:
         """Periodically refresh configured switches; never invent physical links.
@@ -610,42 +631,18 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if switch:
                         # Only a valid accepted FDB snapshot counts as success below.
                         self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
-                    # Fresh, complete observations only; do not seed from storage.
-                    try:
-                        self._port_status_monitor.record_snapshot(mac, details, hosts)
-                    except Exception:
-                        _LOGGER.debug("Optional port status snapshot rejected", exc_info=True)
-                    if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
-                        if self._record_snmp_identity(mac, dict(details)):
-                            await self._async_save_identifications()
-                        await self.async_save_discovery_summary(mac, {
-                            "status": "responded", "requested": 1, "checked": 1,
-                            "protocols": ["snmp"], "last_run": datetime.now(timezone.utc).isoformat(),
-                        }, "automatic")
-                        continue
-                    # An empty automatic walk must not erase previously verified
-                    # observations while Home Assistant is starting.
-                    try:
-                        fresh_fdb = json.loads(details.get("fdb_entries", "null"))
-                    except (TypeError, ValueError):
-                        continue
-                    if not isinstance(fresh_fdb, list):
-                        continue
-                    if not fresh_fdb and self.fdb_observations.get(mac):
-                        _LOGGER.warning(
-                            "Preserving %d restored FDB observations after an empty automatic SNMP walk",
-                            len(self.fdb_observations[mac]),
-                        )
-                        continue
+                    # LLDP, FDB, identity and port telemetry have independent
+                    # success criteria. The regular scan publishes only once.
                     phase = "apply_and_persist_discovery"
-                    await self.async_record_manual_discovery(
+                    fdb_accepted = await self.async_record_manual_discovery(
                         mac, status="responded", requested=1, checked=1,
                         protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
                     )
-                    phase = "resolve_refresh_event"
-                    self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
-                    if switch:
-                        self.refresh_diagnostics.finish("fdb", mac)
+                    if fdb_accepted:
+                        phase = "resolve_refresh_event"
+                        self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
+                        if switch:
+                            self.refresh_diagnostics.finish("fdb", mac)
                 except Exception as err:
                     progress = getattr(adapter, "progress", {}).get(mac, {})
                     diagnostic = {"phase": phase, "error_type": type(err).__name__,
@@ -701,6 +698,13 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if switch:
                         # Only a valid accepted FDB snapshot counts as success below.
                         self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
+                    # IF-MIB is independent of the FDB read. Preserve identity
+                    # timestamps and never present a retained snapshot as fresh.
+                    stamp = datetime.now(timezone.utc).isoformat()
+                    record = self.discovery_results.setdefault(mac, {"protocols": ["snmp"]})
+                    fresh_ports = merge_port_telemetry(dict(record), record, details, stamp)
+                    if fresh_ports:
+                        await self._async_save_port_telemetry(mac, record)
                     if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
                         continue
                     rows = json.loads(details.get("fdb_entries", "null"))
@@ -710,17 +714,17 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     if not rows and self.fdb_observations.get(mac):
                         continue
                     phase = "apply_fdb"
-                    stamp = datetime.now(timezone.utc).isoformat()
                     observations = build_fdb_observations(mac, rows, hosts, observed_at=stamp)
-                    self._port_status_monitor.record_snapshot(mac, details, hosts, timestamp=stamp)
+                    if rows and not observations:
+                        continue
+                    if fresh_ports:
+                        try:
+                            self._port_status_monitor.record_snapshot(mac, details, hosts, timestamp=stamp)
+                        except Exception:
+                            _LOGGER.debug("Optional event port status snapshot rejected", exc_info=True)
                     self.fdb_observations[mac] = observations
-                    record = self.discovery_results.setdefault(mac, {"protocols": ["snmp"]})
                     record.update({key: value for key, value in details.items() if key.startswith("fdb_")})
                     record["fdb_observed_at"] = stamp
-                    if details.get("port_telemetry_status") == "ok":
-                        record.update({key: value for key, value in details.items()
-                                       if key.startswith("port_telemetry")})
-                        record["port_telemetry_observed_at"] = stamp
                     self._topology_refresh.resolve_switch(mac, observations)
                     self.refresh_diagnostics.finish("fdb", mac)
                     phase = "persist_fdb"
@@ -728,14 +732,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         self.port_history = merge_port_history(self.port_history, observations, observed_at=stamp)
                         await self.port_history_store.async_save(self.port_history)
                         await self.fdb_topology_store.async_save(self.fdb_observations)
-                        if details.get("port_telemetry_status") == "ok":
-                            saved = self.switch_port_telemetry_store.sanitize({
-                                mac: {**record, "last_run": stamp}
-                            })
-                            if saved:
-                                existing = await self.switch_port_telemetry_store.async_load()
-                                existing.update(saved)
-                                await self.switch_port_telemetry_store.async_save(existing)
                 except Exception as err:
                     progress = getattr(adapter, "progress", {}).get(mac, {})
                     diagnostic = {"phase": phase, "error_type": type(err).__name__,

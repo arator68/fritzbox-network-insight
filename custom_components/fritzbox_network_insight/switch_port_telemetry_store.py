@@ -61,7 +61,8 @@ class SwitchPortTelemetryStore:
                         "protocols": ["snmp"],
                         "port_telemetry_status": "ok",
                         "port_telemetry": json.dumps(safe_ports),
-                        "last_run": str(observation.get("last_run") or "")[:64],
+                        "last_run": str(observation.get("port_telemetry_observed_at") or observation.get("last_run") or "")[:64],
+                        "port_telemetry_observed_at": str(observation.get("port_telemetry_observed_at") or observation.get("last_run") or "")[:64],
                     }
         return output
 
