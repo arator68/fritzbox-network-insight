@@ -222,3 +222,46 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertNotIn("rx_rate", lan)
         self.assertEqual(nodes[O]["connection_metrics"], {})
         self.assertEqual(nodes[U]["connection_metrics"], {})
+
+
+    def test_identity_sources_only_for_displayed_fields(self):
+        self.hosts[W].update({
+            "device_manufacturer": "Meross", "device_model": "mss305-un",
+            "device_hardware_version": "8.0.0", "device_software_version": "8.3.15",
+            "mac_vendor": "Chengdu Meross Technology Co., Ltd.", "mac_vendor_source": "ieee_prefix",
+            "registry_identity_sources": {
+                field: {"source": "ha_registry", "integrations": ["meross_lan"]}
+                for field in ("device_manufacturer", "device_model", "device_hardware_version",
+                              "device_software_version", "device_model_id")
+            },
+        })
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertEqual(node["identity_sources"], {
+            "device_manufacturer": "ha_registry · meross_lan",
+            "device_model": "ha_registry · meross_lan",
+            "device_hardware_version": "ha_registry · meross_lan",
+            "device_software_version": "ha_registry · meross_lan",
+            "mac_vendor": "ieee_prefix",
+        })
+        self.assertNotIn("device_model_id", node)
+        self.assertNotIn("registry_identity_sources", node)
+
+    def test_identity_source_not_inferred_from_classification_or_unselected_registry(self):
+        self.hosts[W].update({"device_type_source": "snmp_sys_object_id",
+                              "ha_registry": {"metadata": {"model": "Shelly"}},
+                              "registry_identity_sources": {"device_model": {"source": "ha_registry"}}})
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertNotIn("identity_sources", node)
+
+    def test_protocol_firmware_source_only_when_its_value_is_displayed(self):
+        self.hosts[E].update({"device_firmware_version": "1.2.3",
+                              "device_firmware_source": "entity_mib",
+                              "device_model": "Switch", "device_model_source": "snmp_sys_object_id"})
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        self.assertEqual(node["device_software_version"], "1.2.3")
+        self.assertEqual(node["identity_sources"], {"device_software_version": "entity_mib",
+                                                    "device_model": "snmp_sys_object_id"})
+        self.hosts[E]["device_software_version"] = "2.0"
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        self.assertEqual(node["device_software_version"], "2.0")
+        self.assertNotIn("device_software_version", node["identity_sources"])

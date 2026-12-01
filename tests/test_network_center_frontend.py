@@ -725,3 +725,44 @@ vm.runInContext(source,sandbox);
                                 {"entry_id": "a", "label": "FRITZ!Box 7590 AX (fritz.box)"}])
         self.assertEqual(ns["_network_center_entries"]({}), [])
         self.assertNotIn("secret", str(rows))
+
+
+    def test_device_identity_diagnostic_sources_are_localized_and_optional(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({});
+card._selectedDevice='d';
+const d={id:'d',name:'Device',device_manufacturer:'Meross',device_model:'mss305-un',
+ device_hardware_version:'8.0.0',device_software_version:'8.3.15',mac_vendor:'Vendor',
+ identity_sources:{device_manufacturer:'ha_registry · meross_lan',device_model:'ha_registry · meross_lan',
+ device_hardware_version:'ha_registry · meross_lan',device_software_version:'ha_registry · meross_lan',
+ mac_vendor:'ieee_prefix',device_model_id:'must not appear'}};
+const view={nodes:[d]};
+card._hass={language:'en'};
+let html=card._deviceInfoHtml(view);
+assert(html.includes('Manufacturer – source</dt><dd>ha_registry · meross_lan'));
+assert(html.includes('Model – source</dt><dd>ha_registry · meross_lan'));
+assert(html.includes('Hardware – source</dt><dd>ha_registry · meross_lan'));
+assert(html.includes('Firmware – source</dt><dd>ha_registry · meross_lan'));
+assert(html.includes('MAC vendor – source</dt><dd>ieee_prefix'));
+assert(!html.includes('must not appear'));
+assert(!html.split('<details')[0].includes('meross_lan'));
+card._hass={language:'de'};
+html=card._deviceInfoHtml(view);
+assert(html.includes('Hersteller – Quelle</dt><dd>ha_registry · meross_lan'));
+assert(html.includes('Firmware – Quelle</dt><dd>ha_registry · meross_lan'));
+d.identity_sources={};
+assert(!card._deviceInfoHtml(view).includes('Hersteller – Quelle'));
+d.identity_sources={device_model:'<script>'};
+assert(card._deviceInfoHtml(view).includes('&lt;script&gt;'));
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)

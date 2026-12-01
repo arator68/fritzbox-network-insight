@@ -97,6 +97,47 @@ def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, de
     return result
 
 
+_IDENTITY_FIELDS = (
+    "device_manufacturer", "device_model", "device_model_id",
+    "device_hardware_version", "device_software_version", "mac_vendor",
+)
+
+
+def _identity_sources(host, node):
+    """Project only explicit field-level provenance for displayed identity values.
+
+    A device classification, raw registry candidate or matching MAC vendor
+    does not establish the source of a different identity field.
+    """
+    registry_sources = host.get("registry_identity_sources")
+    if not isinstance(registry_sources, dict):
+        registry_sources = {}
+    result = {}
+    for field in _IDENTITY_FIELDS:
+        value = node.get(field)
+        if not isinstance(value, str) or value.strip().casefold() in {
+            "", "unknown", "unbekannt", "unavailable", "none", "n/a", "not available",
+        }:
+            continue
+        raw_field = field
+        if field == "device_software_version" and not host.get(field):
+            raw_field = "device_firmware_version"
+        record = registry_sources.get(raw_field)
+        if isinstance(record, dict) and record.get("source") == "ha_registry":
+            domains = record.get("integrations")
+            if isinstance(domains, (list, tuple)):
+                names = sorted({d.strip() for d in domains if isinstance(d, str) and d.strip()})
+                if names:
+                    result[field] = "ha_registry · " + ", ".join(names)
+                    continue
+        source = host.get(raw_field + "_source")
+        if raw_field == "device_firmware_version":
+            source = host.get("device_firmware_source") or source
+        if isinstance(source, str) and source.strip():
+            result[field] = source.strip()
+    return result
+
+
 def _component_detail_views(nodes, groups):
     """Show only the selected component and its already assigned end devices.
 
@@ -191,6 +232,13 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             value = host.get(field)
             if value is not None and value != "":
                 node[field] = value
+        if "device_software_version" not in node:
+            firmware = host.get("device_firmware_version")
+            if isinstance(firmware, str) and firmware.strip():
+                node["device_software_version"] = firmware
+        identity_sources = _identity_sources(host, node)
+        if identity_sources:
+            node["identity_sources"] = identity_sources
         if entity_ids.get(mac):
             node["status_entity_id"] = entity_ids[mac]
         nodes[mac] = node
