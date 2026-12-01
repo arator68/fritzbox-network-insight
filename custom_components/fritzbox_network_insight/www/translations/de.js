@@ -167,7 +167,7 @@ export default {
   "nc.all": "Alle Geräte",
   "nc.footer": "Datenquelle: Network Insight · topology_view. Durchgezogene Linien: zuletzt bestätigte LLDP-Verbindung. Gestrichelte Linien: gemeldete Zuordnung, keine bestätigte Direktverkabelung.",
   "nc.editor_note": "Die Karte verwendet die vorhandenen Network-Insight-Daten.",
-  "nc.entry": "Config Entry ID (optional)",
+  "nc.entry": "Netzwerkinstanz",
   "nc.title": "Titel",
   "nc.theme": "Darstellung",
   "nc.auto": "Automatisch",
@@ -183,5 +183,12 @@ export default {
   "nc.heading_color": "Überschriftenfarbe",
   "nc.background_color": "Hintergrundfarbe",
   "nc.heading_placeholder": "z. B. #00bfff (leer = Designfarbe)",
-  "nc.background_placeholder": "z. B. #111827 (leer = Designfarbe)"
+  "nc.background_placeholder": "z. B. #111827 (leer = Designfarbe)",
+  "nc.entry_auto": "Automatische Auswahl",
+  "nc.entry_loading": "Netzwerkinstanzen werden geladen …",
+  "nc.entry_error": "Netzwerkinstanzen konnten nicht geladen werden.",
+  "nc.entry_retry": "Erneut versuchen",
+  "nc.entry_missing": "Gespeicherte Instanz nicht verfügbar ({id})",
+  "nc.entry_multiple": "Bei mehreren Instanzen bitte eine auswählen.",
+  "nc.entry_empty": "Keine geladene Network-Insight-Instanz vorhanden."
 };

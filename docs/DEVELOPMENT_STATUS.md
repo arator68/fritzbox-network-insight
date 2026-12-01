@@ -1,6 +1,7 @@
 # Arbeitsstand – 01.12.2026 (Kartenübersetzungen)
 
 - Neuer Branch `fix/network-center-localization` von develop: Network Center, Netzwerk-Map, Gerätedialoge und Karten-Editor nutzen DE/EN-Sprachdateien; HA-Oberflächensprache entscheidet, Englisch als Rückfall. Sprachwechsel bei gesetztem hass-Objekt aktualisiert auch offene Dialoge. Keine Änderung der Topologie oder Messwertlogik. Frontend-Module werden über den bestehenden Integrationspfad ausgeliefert; vollständige Aktualisierung und Neustart von HA für die neue statische Registrierung erforderlich.
+- Karten-Editor: interne entry_id-Eingabe durch übersetzte Instanzauswahl ersetzt. Neuer rein lesender Dienst `network_center_entries` liefert ausschließlich IDs und Anzeigenamen geladener Instanzen; Modellname aus vorhandener Routeridentität, sonst Konfigurationstitel. Automatische Auswahl unverändert bei genau einer Instanz; gespeicherte IDs werden bei Ladefehlern nicht verworfen. `ha-form.computeLabel` übersetzt auch Feldbeschriftungen. Regressionstests für Auswahl, Fehler, Mehrsprachigkeit und datensparsame Liste ergänzt.
 - CI und HA-Praxistest für beide Sprachen noch offen. DNS-/IP-Wiederverwendung bleibt die nächste fachliche Aufgabe nach Abschluss der Lokalisierung.
 
 ---

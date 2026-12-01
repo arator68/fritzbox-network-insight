@@ -167,7 +167,7 @@ export default {
   "nc.all": "All devices",
   "nc.footer": "Data source: Network Insight · topology_view. Solid lines: last confirmed LLDP connection. Dashed lines: reported association, not confirmed direct wiring.",
   "nc.editor_note": "This card uses existing Network Insight data.",
-  "nc.entry": "Config entry ID (optional)",
+  "nc.entry": "Network instance",
   "nc.title": "Title",
   "nc.theme": "Theme",
   "nc.auto": "Automatic",
@@ -183,5 +183,12 @@ export default {
   "nc.heading_color": "Heading color",
   "nc.background_color": "Background color",
   "nc.heading_placeholder": "e.g. #00bfff (blank = design color)",
-  "nc.background_placeholder": "e.g. #111827 (blank = design color)"
+  "nc.background_placeholder": "e.g. #111827 (blank = design color)",
+  "nc.entry_auto": "Automatic selection",
+  "nc.entry_loading": "Loading network instances …",
+  "nc.entry_error": "Could not load network instances.",
+  "nc.entry_retry": "Retry",
+  "nc.entry_missing": "Saved instance unavailable ({id})",
+  "nc.entry_multiple": "Select an instance when multiple instances are available.",
+  "nc.entry_empty": "No loaded Network Insight instance available."
 };

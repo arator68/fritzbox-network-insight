@@ -707,30 +707,78 @@ window.customCards=window.customCards||[];
 if(!window.customCards.some(c=>c.type==="fritz-network-insight-map-card"))window.customCards.push({type:"fritz-network-insight-map-card",name:"FRITZ!Box Network Insight Map",description:"Network Center using existing integration data"});
 
 class FritzNetworkInsightMapCardEditor extends HTMLElement {
-  setConfig(config){this._config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",animate_connections:true,...config};this._render();}
-  set hass(hass){this._hass=hass;this._render();}
+  setConfig(config){
+    this._config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",animate_connections:true,...config};
+    this._render();this._loadEntries();
+  }
+  set hass(hass){
+    const changed=this._hass?.connection!==hass?.connection;
+    this._hass=hass;
+    if(changed){this._entries=null;this._entryError=false;this._entryRequest=null;}
+    this._render();this._loadEntries();
+  }
+  connectedCallback(){this._loadEntries();}
+  async _loadEntries(){
+    if(!this._hass||!this._config||this._entryRequest||this._entries||this._entryError)return;
+    const token={};this._entryRequest=token;
+    try{
+      const response=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"network_center_entries",service_data:{},return_response:true});
+      if(this._entryRequest!==token)return;
+      const data=response?.response??response?.service_response??response;
+      if(!Array.isArray(data?.entries))throw Error("Invalid network instance list");
+      this._entries=data.entries.filter(e=>typeof e?.entry_id==="string"&&e.entry_id&&typeof e.label==="string");
+    }catch(error){
+      if(this._entryRequest===token)this._entryError=true;
+    }finally{
+      if(this._entryRequest===token){this._entryRequest=null;this._render();}
+    }
+  }
+  _entryOptions(){
+    const t=(k,p)=>networkCenterText(this._hass,k,p);
+    const options=[{value:"",label:t("entry_auto")}];
+    for(const entry of this._entries||[])options.push({value:entry.entry_id,label:entry.label});
+    const selected=this._config?.entry_id;
+    if(selected&&!options.some(e=>e.value===selected))options.push({value:selected,label:t("entry_missing",{id:selected})});
+    return options;
+  }
   _render(){
     if(!this._hass||!this._config)return;
     const t=k=>networkCenterText(this._hass,k);
     if(!this._form){
-      this.innerHTML='<ha-form></ha-form><p style="font-size:12px;opacity:.8"></p>';
+      this.innerHTML='<ha-form></ha-form><p class="fnc-editor-entry-note" style="font-size:12px;opacity:.8" role="status"></p><button class="fnc-editor-retry" type="button" hidden></button><p class="fnc-editor-note" style="font-size:12px;opacity:.8"></p>';
       this._form=this.querySelector("ha-form");
       this._form.addEventListener("value-changed",ev=>{
-        ev.stopPropagation();this._config={...this._config,...ev.detail.value};
-        this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:this._config},bubbles:true,composed:true}));
+        ev.stopPropagation();
+        const value={...ev.detail.value};
+        // An empty selection means automatic selection. Keep the saved ID
+        // on unrelated edits, including while the list is still loading.
+        const config={...this._config,...value};
+        if(config.entry_id==="")delete config.entry_id;
+        this._config=config;
+        this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
+        this._render();
+      });
+      this.querySelector(".fnc-editor-retry").addEventListener("click",()=>{
+        this._entries=null;this._entryError=false;this._render();this._loadEntries();
       });
     }
-    const note=this.querySelector("p");if(note)note.textContent=t("editor_note");
+    const note=this.querySelector(".fnc-editor-note");note.textContent=t("editor_note");
+    const entryNote=this.querySelector(".fnc-editor-entry-note");
+    entryNote.textContent=this._entryError?t("entry_error"):!this._entries?t("entry_loading"):this._entries.length===0?t("entry_empty"):this._entries.length>1&&!this._config.entry_id?t("entry_multiple"):"";
+    const retry=this.querySelector(".fnc-editor-retry");
+    retry.hidden=!this._entryError;retry.textContent=t("entry_retry");
     const form=this._form;form.hass=this._hass;
     form.data={entry_id:this._config.entry_id||"",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
+    const labels={entry_id:"entry",title:"title",theme:"theme",design:"design",animate_connections:"animate",heading_color:"heading_color",background_color:"background_color"};
+    form.computeLabel=schema=>t(labels[schema.name]||schema.name);
     form.schema=[
-      {name:"entry_id",label:t("entry"),selector:{text:{}}},
-      {name:"title",label:t("title"),selector:{text:{}}},
-      {name:"theme",label:t("theme"),selector:{select:{mode:"dropdown",options:[{value:"auto",label:t("auto")},{value:"light",label:t("light")},{value:"dark",label:t("dark")}]}}},
-      {name:"design",label:t("design"),selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:t("modern_dark")},{value:"modern-light",label:t("modern_light")},{value:"lcars",label:t("lcars")},{value:"cyber",label:t("cyber")},{value:"custom",label:t("custom")}]}}},
-      {name:"animate_connections",label:t("animate"),selector:{boolean:{}}},
-      {name:"heading_color",label:t("heading_color"),selector:{text:{placeholder:t("heading_placeholder")}}},
-      {name:"background_color",label:t("background_color"),selector:{text:{placeholder:t("background_placeholder")}}}
+      {name:"entry_id",selector:{select:{mode:"dropdown",options:this._entryOptions()}}},
+      {name:"title",selector:{text:{}}},
+      {name:"theme",selector:{select:{mode:"dropdown",options:[{value:"auto",label:t("auto")},{value:"light",label:t("light")},{value:"dark",label:t("dark")}]}}},
+      {name:"design",selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:t("modern_dark")},{value:"modern-light",label:t("modern_light")},{value:"lcars",label:t("lcars")},{value:"cyber",label:t("cyber")},{value:"custom",label:t("custom")}]}}},
+      {name:"animate_connections",selector:{boolean:{}}},
+      {name:"heading_color",selector:{text:{placeholder:t("heading_placeholder")}}},
+      {name:"background_color",selector:{text:{placeholder:t("background_placeholder")}}}
     ];
   }
 }

@@ -641,3 +641,86 @@ assert.equal(mapFocus,1);
         self.assertEqual(set(translations[0]), set(translations[1]))
         self.assertTrue(all(v for d in translations for k, v in d.items() if k.startswith("nc.")))
         self.assertGreater(len([k for k in translations[0] if k.startswith("nc.")]), 60)
+
+    def test_editor_instance_dropdown_and_localized_form_labels(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{},
+ CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+(async()=>{
+ const editor=new (registry.get('fritz-network-insight-map-card-editor'))();
+ let handler, retry, calls=0, events=[], pending;
+ const form={addEventListener:(name,fn)=>{handler=fn;}};
+ const notes={};
+ const retryButton={addEventListener:(name,fn)=>{retry=fn;}};
+ editor.querySelector=s=>s==='ha-form'?form:s==='.fnc-editor-retry'?retryButton:(notes[s]||={});
+ editor.dispatchEvent=e=>events.push(e.detail.config);
+ editor.setConfig({entry_id:'saved'});
+ const connection={};
+ const hass={language:'en',connection,callWS:msg=>{
+  calls++;assert.equal(msg.service,'network_center_entries');
+  return new Promise((resolve,reject)=>{pending={resolve,reject};});
+ }};
+ editor.hass=hass;editor.hass=hass;
+ assert.equal(calls,1);
+ assert.equal(form.data.entry_id,'saved');
+ assert.equal(form.schema[0].selector.select.options[0].label,'Automatic selection');
+ assert(form.schema[0].selector.select.options[1].label.includes('saved'));
+ assert.equal(form.computeLabel({name:'entry_id'}),'Network instance');
+ assert.equal(form.computeLabel({name:'animate_connections'}),'Animate connection lines');
+ pending.resolve({response:{entries:[{entry_id:'saved',label:'FRITZ!Box 7590 AX'},{entry_id:'second',label:'FRITZ!Box 7530'}]}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(form.schema[0].selector.select.options.length,3);
+ assert.equal(form.schema[0].selector.select.options[1].label,'FRITZ!Box 7590 AX');
+ assert.equal(events.length,0);
+ handler({stopPropagation(){},detail:{value:{title:'Test'}}});
+ assert.equal(events.at(-1).entry_id,'saved');
+ handler({stopPropagation(){},detail:{value:{entry_id:''}}});
+ assert(!Object.hasOwn(events.at(-1),'entry_id'));
+ assert(notes['.fnc-editor-entry-note'].textContent.includes('multiple'));
+ handler({stopPropagation(){},detail:{value:{entry_id:'second'}}});
+ assert.equal(events.at(-1).entry_id,'second');
+ editor.hass={...hass,language:'de'};
+ assert.equal(calls,1);
+ assert.equal(form.computeLabel({name:'entry_id'}),'Netzwerkinstanz');
+ assert.equal(form.schema[0].selector.select.options[0].label,'Automatische Auswahl');
+ editor.hass={...hass,connection:{}};
+ pending.reject(Error('offline'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(!retryButton.hidden);
+ assert.equal(form.data.entry_id,'second');
+ assert(form.schema[0].selector.select.options.some(o=>o.value==='second'));
+ retry();
+ pending.resolve({response:{entries:[]}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(retryButton.hidden);
+ assert.equal(form.data.entry_id,'second');
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
+    def test_instance_list_uses_authoritative_router_names_and_excludes_secrets(self):
+        import ast
+        from types import SimpleNamespace
+        source = (WWW.parent / "__init__.py").read_text()
+        tree = ast.parse(source)
+        helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_network_center_entries")
+        ns = {"CONF_HOST": "host", "router_mac": lambda c, e: c.mac,
+              "router_display_name": lambda c, e, m: c.model}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "<entry helper>", "exec"), ns)
+        entry = lambda title: SimpleNamespace(title=title, data={"host": "fritz.box", "password": "secret", "username": "admin"})
+        rows = ns["_network_center_entries"]({
+            "a": SimpleNamespace(entry=entry("fritz.box"), mac="AA", model="FRITZ!Box 7590 AX"),
+            "b": SimpleNamespace(entry=entry("Backup"), mac=None, model="must not use"),
+        })
+        self.assertEqual(rows, [{"entry_id": "b", "label": "Backup"},
+                                {"entry_id": "a", "label": "FRITZ!Box 7590 AX (fritz.box)"}])
+        self.assertEqual(ns["_network_center_entries"]({}), [])
+        self.assertNotIn("secret", str(rows))
