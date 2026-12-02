@@ -224,6 +224,55 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertEqual(nodes[U]["connection_metrics"], {})
 
 
+    def avm_readings(self, port=2, speed=1000, raw_active=True, resolved=True,
+                     mesh_port="LAN:2", interface="Ethernet", master=True, extra_fdb=True):
+        self.hosts[E].update(active=raw_active, status_active=resolved,
+                             interface_type=interface, mac=E,
+                             tr064_observed_at="2026-12-02T08:11:12+00:00",
+                             raw={"X_AVM-DE_Port": port, "X_AVM-DE_Speed": speed})
+        self.details[E] = importlib.import_module(PKG + ".device_details").details_from_host(self.hosts[E])
+        self.snapshot["mesh_links"][1]["source_interface"] = mesh_port
+        self.snapshot["nodes"][0]["mesh_role"] = "master" if master else None
+        if extra_fdb:
+            self.details[E].add("lan_switch_port", {
+                "switch_mac": S, "interface_name": "2", "endpoint_access": "ethernet",
+                "switch_port_reported_speed_mbps": 2500}, source="snmp")
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        return node["connection_metrics"]
+
+    def test_avm_reported_lan_speed_uses_host_fields_not_unrelated_switch(self):
+        for port, speed in ((2, 1000), ("2", "1000")):
+            metrics = self.avm_readings(port, speed)
+            self.assertEqual(metrics["avm_lan_port"]["value"], 2)
+            self.assertEqual(metrics["avm_lan_speed"]["value"], 1000)
+            self.assertEqual(metrics["avm_lan_speed"]["source"], "tr064")
+            self.assertEqual(metrics["avm_lan_speed"]["source_field"], "X_AVM-DE_Speed")
+            self.assertEqual(metrics["avm_lan_speed"]["unit"], "Mbit/s")
+            self.assertEqual(metrics["avm_lan_speed"]["observed_at"], "2026-12-02T08:11:12+00:00")
+            self.assertNotIn("port_speed", metrics)
+            self.assertNotIn("rx_rate", metrics)
+
+    def test_avm_port_mismatch_does_not_publish(self):
+        for port in (None, 1, 0, True, "2.0", "invalid"):
+            self.assertNotIn("avm_lan_speed", self.avm_readings(port=port))
+            self.assertNotIn("avm_lan_port", self.avm_readings(port=port))
+
+    def test_avm_missing_or_invalid_speed_does_not_invent_value(self):
+        for speed in (None, 0, -1, True, 1000.5, "invalid"):
+            metrics = self.avm_readings(speed=speed)
+            self.assertIn("avm_lan_port", metrics)
+            self.assertNotIn("avm_lan_speed", metrics)
+
+    def test_avm_lan_readings_require_online_ethernet_and_master(self):
+        for kwargs in ({"raw_active":False}, {"resolved":False}, {"interface":"802.11"},
+                       {"interface":None}, {"master":False}):
+            self.assertNotIn("avm_lan_speed", self.avm_readings(**kwargs))
+
+    def test_avm_lan_readings_do_not_override_selected_switch(self):
+        metrics = self.avm_readings(port=1, mesh_port="LAN 1")
+        self.assertNotIn("avm_lan_speed", metrics)
+        self.assertEqual(metrics["port_speed"]["value"], 2500)
+
     def test_identity_sources_only_for_displayed_fields(self):
         self.hosts[W].update({
             "device_manufacturer": "Meross", "device_model": "mss305-un",

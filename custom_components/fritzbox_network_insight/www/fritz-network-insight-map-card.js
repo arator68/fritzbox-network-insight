@@ -303,6 +303,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const m=metrics[key];
       if(!m||!valid(m.value))return;
       note(t("source",{label}),m.speed_source||m.source||m.evidence);
+      if(m.source_field&&m.source==="tr064")note(t("raw_field",{label}),m.source_field);
       if(m.speed_source&&m.evidence)note(t("evidence",{label}),m.evidence);
       note(t("scope",{label}),m.measurement_scope);
     };
@@ -326,6 +327,10 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         note(t("original_port"),port.value);
       }
       lan+=metricTile(speedLabel,"port_speed");
+      lan+=metric(t("avm_lan_port"),"avm_lan_port");
+      lan+=metricTile(t("avm_lan_speed"),"avm_lan_speed");
+      sources(t("avm_lan_port"),"avm_lan_port");
+      sources(t("avm_lan_speed"),"avm_lan_speed");
       sources(t("port"),"switch_port");
       sources(t("port_speed"),"port_speed");
     }

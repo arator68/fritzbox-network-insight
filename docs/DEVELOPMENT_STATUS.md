@@ -1,3 +1,11 @@
+# Arbeitsstand – AVM LAN-Geschwindigkeitsangaben (02.12.2026)
+
+- Branch `feature/avm-lan-metrics` nach PR #75. Praxisausgabe des Home-Assistant-Geräts: TR-064 `InterfaceType=Ethernet`, `Active=1`, `X_AVM-DE_Port=2`, `X_AVM-DE_Speed=1000`; zentral ausgewählte AVM-Mesh-Verbindung zur 7590 AX, LAN:2. Die zuvor vorhandenen 1000 Mbit/s von SG3428 Port 1 sind lediglich dessen FDB-Erreichbarkeit, nicht die Geschwindigkeit dieses Geräts.
+- Host-Port und Host-Speed mit TR-064-Provenienz in bestehendem Detailmodell; gemeinsamer Backend-Reader `avm_lan_metrics` für Statusattribute `avm_lan_details` und Network Center. Nur bei aktivem Ethernet-Gerät, ausgewählter CONNECTED LAN-Verbindung zum eindeutigen Mesh-Master und identischer Portnummer. Positive gültige Integer-Werte; fehlende/mehrdeutige/abweichende Daten werden nicht ergänzt. Keine Übernahme auf WLAN oder ausgewählte Switch-Verbindungen. Keine neue Topologie, keine Änderung bestehender Switch-Port-Sensoren, keine zusätzlichen Abfragen, keine Behauptung einer direkt verifizierten Kabelverbindung oder gemessenen Nutzdatenrate.
+- Deutsch/Englisch: gemeldeter FRITZ!Box-LAN-Port und gemeldete LAN-Geschwindigkeit, Diagnose TR-064 und Rohdatenfeld. Keine LAN-RX-/TX-Werte ohne geprüfte Rohdaten. Fünf neue Backend-Regressionstests und erweiterter Frontend-Test. CI und Marketplace-Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – DNS-/IP-Wiederverwendung (02.12.2026)
 
 - Separater Branch `fix/dns-ip-ownership` auf Basis develop nach PR #74. Reproduzierter Fehler aus dem früheren PhilipsTV/Shelly-Praxistest: DNS-Cache und Zuordnung waren ausschließlich IP-basiert.
