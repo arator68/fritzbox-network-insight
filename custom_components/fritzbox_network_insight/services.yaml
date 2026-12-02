@@ -29,3 +29,22 @@ topology_view:
 network_center_entries:
   name: Network Center instances
   description: Return the IDs and display names of loaded Network Insight instances for the card editor. Read-only.
+
+switch_monitoring_diagnostics:
+  name: Switch monitoring diagnostics
+  description: >-
+    Read standard SNMP MIB counters and interface properties from one configured
+    SNMPv3 device. No sensor creation, topology modification or periodic polling.
+  fields:
+    mac:
+      name: MAC address
+      description: MAC address of a known device with enabled SNMPv3 configuration.
+      required: true
+      selector:
+        text:
+    entry_id:
+      name: Configuration entry ID
+      description: Required if multiple FRITZ!Box entries are loaded.
+      required: false
+      selector:
+        text:

@@ -1,0 +1,195 @@
+"""Exercise periodic switch scheduling and isolation without HA installation."""
+import ast
+import asyncio
+from datetime import timedelta
+import importlib.util
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
+spec = importlib.util.spec_from_file_location("switch_monitoring_model_coordinator", ROOT / "switch_monitoring_model.py")
+model = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(model)
+MAC = "00:11:22:33:44:55"
+OTHER = "00:11:22:33:44:66"
+THIRD = "00:11:22:33:44:77"
+
+
+class FakeCoordinator:
+    def __init__(self, hass, logger, **kwargs):
+        self.data = None
+        self.last_update_success = True
+        self.async_update_listeners = Mock()
+        self.init_kwargs = kwargs
+
+
+def snapshot(t, rx):
+    return {"result": "ok", "source": "snmp_v3_standard_mibs",
+            "snmp_agent_uptime_ticks": int((t+10000)*100),
+            "snmp_agent_uptime_seconds": t+10000,
+            "_uptime_sample": t, "_uptime_end_sample": t+1,
+            "_uptime_end_ticks": int((t+10001)*100),
+            "_sample_times": {"if_hc_in_octets": t+.5, "if_hc_out_octets": t+.5},
+            "interfaces": [{"if_index": 1, "if_name": "port 1", "if_admin_status": "up",
+                "if_oper_status": "up", "if_high_speed_mbps": 1000,
+                "if_counter_discontinuity_ticks": 0, "if_last_change_ticks": 0,
+                "if_hc_in_octets": str(rx), "if_hc_out_octets": str(rx)}]}
+
+
+class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        node = next(n for n in ast.parse((ROOT / "switch_monitoring_sensors.py").read_text()).body
+                    if isinstance(n, ast.ClassDef) and n.name == "SwitchMonitoringCoordinator")
+        self.read = AsyncMock()
+        self.clock = 10.0
+        self.entry = SimpleNamespace(entry_id="entry", options={"snmp_devices": {
+            MAC: {"enabled": True}, OTHER: {"enabled": True}, THIRD: {"enabled": True}}})
+        self.parent = SimpleNamespace(data={
+            MAC: {"device_type": "switch", "ip_address": "192.168.1.1"},
+            OTHER: {"device_type": "switch", "ip_address": "192.168.1.2"},
+            THIRD: {"device_type": "printer", "ip_address": "192.168.1.3"}},
+            _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True)
+
+        def select(entries, entry_id, mac):
+            host = self.parent.data.get(mac)
+            settings = self.entry.options["snmp_devices"].get(mac)
+            if not self.parent.last_update_success or not host or not settings or not settings["enabled"]:
+                return self.parent, None, None, "invalid"
+            return self.parent, host["ip_address"], dict(settings), None
+
+        ns = {"DataUpdateCoordinator": FakeCoordinator, "callback": lambda f: f,
+              "CounterHistory": model.CounterHistory, "_LOGGER": logging.getLogger(__name__),
+              "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
+              "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
+              "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
+              "monotonic": lambda: self.clock,
+              "_read_monitoring": self.read}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
+        self.coordinator = ns[node.name](None, self.entry, self.parent)
+
+    async def poll(self):
+        self.coordinator.data = await self.coordinator._async_update_data()
+        return self.coordinator.data
+
+    async def test_only_switches_and_separate_mac_baselines(self):
+        async def read(ip, settings):
+            return snapshot(10, 100 if ip.endswith(".1") else 10000)
+        self.read.side_effect = read
+        first = await self.poll()
+        self.assertEqual(set(first), {MAC, OTHER})
+        self.assertNotIn("rx_rate_mbps", first[MAC]["interfaces"][1])
+        async def read_next(ip, settings):
+            return snapshot(70, 7600 if ip.endswith(".1") else 15010000)
+        self.read.side_effect = read_next
+        second = await self.poll()
+        self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
+        self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
+
+    async def test_busy_lock_waits_then_samples_without_reset(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.read.return_value = snapshot(70, 7600)
+        await self.parent._snmp_scan_lock.acquire()
+        asyncio.get_running_loop().call_soon(self.parent._snmp_scan_lock.release)
+        result = await self.poll()
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertEqual(result[MAC]["monitoring_refresh_status"], "observed")
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
+    async def test_busy_lock_defers_without_erasing_fresh_observations(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.clock = 70
+        self.read.return_value = {**snapshot(70, 7600), "completed_at": "original"}
+        second = await self.poll()
+        self.read.reset_mock()
+        self.clock = 130
+        async with self.parent._snmp_scan_lock:
+            deferred = await self.poll()
+        self.read.assert_not_awaited()
+        self.assertEqual(deferred[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
+        self.assertEqual(deferred[MAC]["completed_at"], "original")
+        self.assertEqual(deferred[MAC]["interfaces"], second[MAC]["interfaces"])
+        self.clock = 195
+        self.read.return_value = snapshot(195, 23225)
+        result = await self.poll()
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_sample_seconds"], 125)
+
+    async def test_repeated_busy_lock_expires_observations_and_baseline(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.clock = 70
+        async with self.parent._snmp_scan_lock:
+            self.assertIn(MAC, await self.poll())
+            self.clock = 190
+            self.assertEqual(await self.poll(), {})
+        self.read.return_value = snapshot(195, 200)
+        result = await self.poll()
+        self.assertNotIn("rx_rate_mbps", result[MAC]["interfaces"][1])
+
+    async def test_busy_lock_never_retains_changed_or_failed_target(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.parent.data[MAC]["ip_address"] = "192.168.1.4"
+        self.clock = 70
+        async with self.parent._snmp_scan_lock:
+            deferred = await self.poll()
+        self.assertNotIn(MAC, deferred)
+        self.assertIn(OTHER, deferred)
+        self.read.return_value = {"result": "timeout"}
+        await self.poll()
+        async with self.parent._snmp_scan_lock:
+            self.assertEqual(await self.poll(), {})
+
+    async def test_disabled_changed_ip_and_retired_clear_data(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.entry.options["snmp_devices"][MAC]["enabled"] = False
+        self.parent.data[OTHER]["ip_address"] = "192.168.1.4"
+        self.coordinator.invalidate()
+        self.assertEqual(self.coordinator.data, {})
+        self.coordinator.async_update_listeners.assert_called_once()
+        self.entry.options["snmp_devices"][MAC]["enabled"] = True
+        self.read.return_value = snapshot(70, 200)
+        new = await self.poll()
+        self.assertNotIn("rx_rate_mbps", new[MAC]["interfaces"][1])
+        self.assertNotIn("rx_rate_mbps", new[OTHER]["interfaces"][1])
+        self.parent.retired_macs.add(MAC)
+        self.parent.data.pop(MAC)
+        self.coordinator.invalidate()
+        self.assertNotIn(MAC, self.coordinator.data)
+
+    async def test_host_scan_failure_invalidates_baselines(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.parent.last_update_success = False
+        self.coordinator.invalidate()
+        self.assertEqual(self.coordinator.data, {})
+        self.assertEqual(await self.poll(), {})
+        self.parent.last_update_success = True
+        self.read.return_value = snapshot(70, 200)
+        new = await self.poll()
+        self.assertNotIn("rx_rate_mbps", new[MAC]["interfaces"][1])
+
+    async def test_partial_switch_failure_does_not_invalidate_other_switch(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        async def read(ip, settings):
+            return {"result": "timeout"} if ip.endswith(".1") else snapshot(70, 7600)
+        self.read.side_effect = read
+        new = await self.poll()
+        self.assertEqual(new[MAC]["interfaces"], {})
+        self.assertEqual(new[OTHER]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.read.side_effect = None
+        self.read.return_value = snapshot(130, 8000)
+        new = await self.poll()
+        self.assertNotIn("rx_rate_mbps", new[MAC]["interfaces"][1])
+
+
+if __name__ == "__main__":
+    unittest.main()
