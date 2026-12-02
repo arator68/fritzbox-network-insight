@@ -1,3 +1,12 @@
+# Arbeitsstand – DNS-/IP-Wiederverwendung (02.12.2026)
+
+- Separater Branch `fix/dns-ip-ownership` auf Basis develop nach PR #74. Reproduzierter Fehler aus dem früheren PhilipsTV/Shelly-Praxistest: DNS-Cache und Zuordnung waren ausschließlich IP-basiert.
+- Zentraler `DnsIdentityResolver` in `dns.py`: genau ein aktiver TR-064-MAC-Besitzer, andere IP-Ansprüche nur bei explizit inaktiven Geräten zulässig. Keine neue DNS-Zuordnung für inaktive/unklare Geräte; gemeldete IP, FRITZ!Box-Name, MAC, Entity-IDs und Historie bleiben unverändert. DNS-Anzeige fällt bei fehlendem aktuellen Nachweis auf bestehenden TR-064-Namen zurück. IPv6-Adressen kanonisch vergleichen.
+- Positive und negative DNS-Cache-Ergebnisse (15 Minuten) nur für aktuelle MAC/IP-Bindung; bei Konflikt, Offline-Übergang, Verschwinden oder Wechsel sofort verwerfen. Vorwärtsbestätigten PTR weiterhin voraussetzen. Begrenzte lokale Historie zuletzt akzeptierter Namen pro IP verhindert Übernahme eines bekannten alten PTR durch neuen MAC-Besitzer; bei diesem Konflikt nächste Abfrage ohne Negativ-Cache. DNS beweist keine MAC-Zuordnung; unbekannte alte Upstream-PTRs nach Neustart sind ohne zusätzliche Quelle nicht sicher erkennbar. Keine zusätzliche Netzwerksuche, keine Änderungen an Topologie, SNMP/ICMP-Statusauflösung oder Frontend.
+- 13 neue Regressionstests; CI und Marketplace-Praxistest ausstehend. Main/develop bis zum Merge unverändert.
+
+---
+
 # Aktueller Entwicklungsstand – Weitere HA-Registry-Quellen (02.12.2026)
 
 - PR #74 nach `develop` gemergt (Merge-Commit `9e62b346d34d79d1d069c8a8d2677b275f839496`), geprüfter Feature-Head `bbef99e791c492fb26f5b883477644b8dac998cc`. [Validate #1562](https://github.com/arator68/fritzbox-network-insight/actions/runs/46833014385) und [manueller Marketplace-Workflow #1563](https://github.com/arator68/fritzbox-network-insight/actions/runs/46833289083) vollständig erfolgreich. Main unverändert.

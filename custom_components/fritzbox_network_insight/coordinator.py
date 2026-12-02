@@ -56,7 +56,7 @@ from .switch_port_telemetry_store import SwitchPortTelemetryStore
 from .topology.combined import build_combined_topology
 from .topology.internal_graph import build_internal_graph
 from .topology.port_history import PortHistoryStore, merge_port_history
-from .dns import resolve_dns_name
+from .dns import DnsIdentityResolver
 from .fritzbox_client import (
     FritzBoxAuthenticationError,
     FritzBoxClient,
@@ -118,8 +118,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
-        self._dns_cache: dict[str, tuple[float, str | None]] = {}
-        self._dns_semaphore = asyncio.Semaphore(4)
+        self._dns_resolver = DnsIdentityResolver()
         super().__init__(
             hass,
             _LOGGER,
@@ -850,47 +849,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if str(node.get("mesh_role") or "").lower() == "slave":
                     host["device_manufacturer"] = "AVM"
 
-        # DNS is optional metadata: lookup failures never fail the FRITZ!Box scan.
-        # Cache positive and negative results for 15 minutes per IP address.
-        addresses = {
-            host["ip_address"]
-            for host in hosts
-            if host.get("ip_address")
-        }
-        now = monotonic()
-        expired = [
-            ip for ip, (expiry, _) in self._dns_cache.items()
-            if expiry <= now
-        ]
-        for ip in expired:
-            del self._dns_cache[ip]
-
-        async def _resolve(ip: str) -> None:
-            if ip in self._dns_cache:
-                return
-            async with self._dns_semaphore:
-                try:
-                    name = await self.hass.async_add_executor_job(
-                        resolve_dns_name, ip
-                    )
-                except Exception:
-                    _LOGGER.debug("DNS lookup failed for %s", ip, exc_info=True)
-                    name = None
-                self._dns_cache[ip] = (monotonic() + 900, name)
-
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*(_resolve(ip) for ip in addresses)), timeout=8
-            )
-        except TimeoutError:
-            _LOGGER.debug("DNS enrichment timed out; continuing host scan")
-        for host in indexed.values():
-            ip = host.get("ip_address")
-            host["dns_name"] = (
-                self._dns_cache[ip][1]
-                if ip and ip in self._dns_cache
-                else None
-            )
+        # Resolve optional names against the current MAC/IP ownership snapshot.
+        await self._dns_resolver.async_enrich(self.hass, indexed)
         for mac, host in indexed.items():
             indexed[mac] = await self._discovery.async_enrich(host)
         now_tplink = monotonic()
