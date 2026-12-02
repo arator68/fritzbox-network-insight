@@ -55,6 +55,21 @@ class PortStatusMonitor:
         self._snapshots = {}
         self._seen_live = set()
 
+    def forget(self, macs):
+        """Discard retired identities and bindings without altering other ports."""
+        self.bindings = {key: value for key, value in self.bindings.items()
+                         if key[0] not in macs and key[1] not in macs}
+        self._states = {key: value for key, value in self._states.items()
+                        if key[0] not in macs and key[1] not in macs}
+        self.attempts = {key: value for key, value in self.attempts.items() if key[0] not in macs}
+        self._seen_live.difference_update(macs)
+        self._snapshots = {
+            switch: ([row for row in rows if str(row.get("mac") or "").upper() not in macs],
+                     ports, observed, stamp)
+            for switch, (rows, ports, observed, stamp) in self._snapshots.items()
+            if switch not in macs
+        }
+
     def record_snapshot(self, switch, details, hosts, *, now=None, timestamp=None):
         if (details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false"
                 or details.get("port_telemetry_status") != "ok"):

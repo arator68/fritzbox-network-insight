@@ -176,7 +176,7 @@ class IcmpPolicyTests(unittest.TestCase):
         coordinator.entry.options["icmp_mode"] = "off"
         coordinator._apply_device_status(self.hosts)
         self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {OTHER})
-        scan = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_update_data")
+        scan = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_collect_data")
         self.assertTrue(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                             and n.func.attr == "_icmp_selected" and len(n.args) == 1
                             and isinstance(n.args[0], ast.Name) and n.args[0].id == "indexed"

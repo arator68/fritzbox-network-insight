@@ -34,6 +34,13 @@ class TopologyRefresh:
         self.switches = {}
         self.last_attempt = {}
 
+    def forget(self, macs):
+        for mac in macs:
+            self.mesh.pop(mac, None)
+            self.last_attempt.pop(mac, None)
+        self.switches = {key: event for key, event in self.switches.items()
+                         if not macs.intersection(key)}
+
     def record(self, previous, current, fdb, configured, now):
         changes = transitions(previous, current)
         enabled = {mac for mac, host in current.items()

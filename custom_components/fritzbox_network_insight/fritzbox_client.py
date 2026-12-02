@@ -11,11 +11,12 @@ from fritzconnection import FritzConnection
 from fritzconnection.core.exceptions import (
     FritzAuthorizationError,
     FritzConnectionException,
+    FritzLookUpError,
     FritzSecurityError,
 )
 from fritzconnection.lib.fritzhosts import FritzHosts
 
-from .device import normalize_host
+from .device import normalize_host, normalize_mac
 from .router_monitoring import read_router_metrics
 
 
@@ -75,3 +76,46 @@ class FritzBoxClient:
                 # MAC address is the stable identity; retain the first record.
                 unique.setdefault(host["mac"], host)
         return sorted(unique.values(), key=lambda item: item["mac"])
+
+    def verify_missing_hosts(self, macs, control_mac):
+        """Check only missing MACs, with a known host as positive control.
+
+        fritzconnection maps SOAP error 714 (NoSuchEntryInArray) to
+        FritzLookUpError. All other errors are inconclusive, including
+        FritzArgumentError, authorization and transport errors. Never use
+        get_host_status(), which conflates argument and lookup errors.
+        """
+        candidates = tuple(mac for mac in macs if normalize_mac(mac) == mac and mac != control_mac)
+        results = dict.fromkeys(candidates, "unverified")
+        if not candidates or normalize_mac(control_mac) != control_mac or not control_mac:
+            return results
+        try:
+            connection = FritzConnection(
+                address=self.host, user=self.username, password=self.password,
+                timeout=self.timeout,
+            )
+            fritz_hosts = FritzHosts(connection)
+
+            def control_ok():
+                response = fritz_hosts.get_specific_host_entry(control_mac)
+                return isinstance(response, dict) and "NewActive" in response
+
+            if not control_ok():
+                return results
+            for mac in candidates:
+                try:
+                    fritz_hosts.get_specific_host_entry(mac)
+                except FritzLookUpError:
+                    results[mac] = "absent"
+                except Exception:
+                    # Abort the batch on an inconclusive response. Even an
+                    # earlier negative cannot be trusted without final control.
+                    return dict.fromkeys(candidates, "unverified")
+                else:
+                    # A returned entry, including inactive, is not absence.
+                    results[mac] = "present"
+            if control_ok():
+                return results
+        except Exception:
+            _LOGGER.debug("Could not verify missing TR-064 hosts", exc_info=True)
+        return dict.fromkeys(candidates, "unverified")

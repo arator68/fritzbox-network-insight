@@ -58,7 +58,7 @@ class DnsOwnershipTests(TestCase):
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                    and node.name == "FritzBoxDataUpdateCoordinator")
         update = next(node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)
-                      and node.name == "_async_update_data")
+                      and node.name == "_async_collect_data")
         self.assertTrue(any(isinstance(node, ast.Await)
                             and ast.unparse(node.value) ==
                             "self._dns_resolver.async_enrich(self.hass, indexed)"

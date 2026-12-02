@@ -9,6 +9,19 @@ class RefreshDiagnostics:
     def __init__(self):
         self.records = {}
         self._started = {}
+        self._cleanup = {}
+
+    def set_cleanup(self, result):
+        self._cleanup = dict(result)
+
+    def forget(self, macs):
+        def retired(target):
+            return isinstance(target, str) and target.split("/", 1)[0] in macs
+        for records in self.records.values():
+            for target in list(records):
+                if retired(target):
+                    records.pop(target, None)
+        self._started = {key: stamp for key, stamp in self._started.items() if not retired(key[1])}
 
     def attempt(self, source, target="router"):
         record = self.records.setdefault(source, {}).setdefault(target, {})
@@ -45,4 +58,6 @@ class RefreshDiagnostics:
         if successes:
             result["last_success"] = max(successes)
         result["targets"] = {key: dict(row) for key, row in sorted(records.items())}
+        if source == "tr064" and self._cleanup:
+            result["cleanup"] = dict(self._cleanup)
         return result

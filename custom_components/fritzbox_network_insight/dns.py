@@ -79,6 +79,11 @@ class DnsIdentityResolver:
         self._semaphore = asyncio.Semaphore(4)
         self._lock = asyncio.Lock()
 
+    def forget(self, macs):
+        self._cache = {ip: row for ip, row in self._cache.items() if row[0] not in macs}
+        # Retain bounded name/owner history: it protects a future IP owner
+        # from a previously observed stale upstream PTR.
+
     async def async_enrich(self, hass, hosts):
         async with self._lock:
             owners = dns_address_owners(hosts)
