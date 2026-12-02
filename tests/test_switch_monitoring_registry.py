@@ -85,6 +85,69 @@ class RegistryPlanTests(unittest.TestCase):
             self.assertEqual(self.plan(entity(options=options)),
                              ({(MAC, 49153, "rx_bytes")}, []))
 
+    def test_observed_default_voice_options_allow_cleanup(self):
+        computed = object()
+        options = {
+            "conversation": {"should_expose": False},
+            "cloud.alexa": {"should_expose": False},
+            "cloud.google_assistant": {"should_expose": False},
+        }
+        # Reproduce the registry shape supplied by the SG3428 practice test,
+        # with the deserialized computed-name sentinel used by HA.
+        duplex = entity("duplex", aliases=[computed], options=options,
+                        name=None, icon=None, area_id=None, labels=set(),
+                        categories={}, hidden_by=None, device_class=None,
+                        original_device_class="enum", capabilities={
+                            "options": ["unknown", "half", "full"]})
+        byte_counter = entity("rx_bytes", aliases=[computed], options={
+            **options, "sensor.private": {"suggested_unit_of_measurement": "GB"}})
+        self.assertEqual(m.optional_registry_plan([duplex, byte_counter], "entry",
+                         DOMAIN, OPTIONAL, computed_alias=computed),
+                         (set(), [duplex.entity_id, byte_counter.entity_id]))
+
+    def test_exposed_entities_and_nondefault_voice_options_preserved(self):
+        for key in ("conversation", "cloud.alexa", "cloud.google_assistant"):
+            for value in ({"should_expose": True},
+                          {"should_expose": False, "other": 1},
+                          {"should_expose": 0}, {"should_expose": None},
+                          {"should_expose": "false"}):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(self.plan(entity("duplex", options={key: value})),
+                                     ({(MAC, 49153, "duplex")}, []))
+
+    def test_default_voice_options_do_not_override_user_protection(self):
+        options = {"conversation": {"should_expose": False}}
+        for changes in ({"disabled_by": None}, {"disabled_by": "user"},
+                        {"name": "Custom duplex"}, {"aliases": ["my alias"]}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.plan(entity("duplex", options=options, **changes)),
+                                 ({(MAC, 49153, "duplex")}, []))
+        for custom in ({"new.integration": {"should_expose": False}},
+                       {"sensor": {"display_precision": 2}},
+                       {"sensor.private": {"suggested_unit_of_measurement": "GB"}},
+                       {"conversation": None}):
+            self.assertEqual(self.plan(entity("duplex", options={**options, **custom})),
+                             ({(MAC, 49153, "duplex")}, []))
+
+    def test_full_port_registry_keeps_active_metrics(self):
+        computed = object()
+        options = {"conversation": {"should_expose": False},
+                   "cloud.alexa": {"should_expose": False},
+                   "cloud.google_assistant": {"should_expose": False}}
+        # Synthetic 28-port + VLAN scenario matching 230 optional entities:
+        # 8 metrics per physical port, 6 for the VLAN without EtherLike metrics.
+        old = [entity(metric, index, aliases=[computed], options=options)
+               for index in range(49153, 49181) for metric in sorted(OPTIONAL)]
+        old.extend(entity(metric, 1, aliases=[computed], options=options)
+                   for metric in sorted(OPTIONAL - {"duplex", "fcs_errors"}))
+        active = [entity("status", 49153, disabled_by=None),
+                  entity("rx_rate", 49153, disabled_by=None)]
+        retained, removed = m.optional_registry_plan(old + active, "entry", DOMAIN,
+                                                     OPTIONAL, computed_alias=computed)
+        self.assertEqual(retained, set())
+        self.assertEqual(len(removed), 230)
+        self.assertEqual(set(removed), {entry.entity_id for entry in old})
+
     def test_scope_and_exact_identity(self):
         candidates = [
             entity(config_entry_id="other"), entity(platform="other"),

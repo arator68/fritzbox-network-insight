@@ -4,6 +4,7 @@ No topology, vendor heuristics, persistent baselines or device traffic attributi
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import math
 import re
 
@@ -187,18 +188,34 @@ def _custom_aliases(entity, computed_alias):
     return not (len(aliases) == 1 and aliases[0] is computed_alias)
 
 
+# Observed in the SG3428 development build's actual HA entity registry.
+# An unexposed entity does not represent an active voice-assistant integration.
+_DEFAULT_UNEXPOSED = {"conversation", "cloud.alexa", "cloud.google_assistant"}
+
+
 def _custom_options(entity, metric):
     options = getattr(entity, "options", None)
     if not options:
         return False
-    # SensorEntity.get_initial_entity_options may initialize a private unit
-    # suggestion. This is internal metadata, not the user-selected sensor unit.
-    if metric not in {"rx_bytes", "tx_bytes"} or set(options) != {"sensor.private"}:
+    if not isinstance(options, Mapping):
         return True
-    private = options["sensor.private"]
-    return not (set(private) == {"suggested_unit_of_measurement"}
-                and isinstance(private["suggested_unit_of_measurement"], str)
-                and bool(private["suggested_unit_of_measurement"]))
+    for key, value in options.items():
+        if not isinstance(value, Mapping):
+            return True
+        # Accept only the exact, observed unexposed structure. Explicit exposure,
+        # additional settings and unknown namespaces remain protected.
+        if (key in _DEFAULT_UNEXPOSED and set(value) == {"should_expose"}
+                and value["should_expose"] is False):
+            continue
+        # SensorEntity.get_initial_entity_options may initialize a private
+        # unit suggestion, not the user-selected sensor unit.
+        if (key == "sensor.private" and metric in {"rx_bytes", "tx_bytes"}
+                and set(value) == {"suggested_unit_of_measurement"}
+                and isinstance(value["suggested_unit_of_measurement"], str)
+                and bool(value["suggested_unit_of_measurement"])):
+            continue
+        return True
+    return False
 
 
 def optional_registry_plan(entries, entry_id, domain, optional_metrics,
