@@ -175,7 +175,7 @@
         "name": "SNMP agent uptime"
       },
       "switch_if_status": {
-        "name": "{interface} link status",
+        "name": "{interface}",
         "state": {
           "up": "Up",
           "down": "Down",
@@ -225,6 +225,18 @@
           "full": "Full duplex",
           "half": "Half duplex",
           "unknown": "Unknown"
+        }
+      },
+      "switch_physical_port": {
+        "name": "Port {port}",
+        "state": {
+          "up": "Up",
+          "down": "Down",
+          "testing": "Testing",
+          "unknown": "Unknown",
+          "dormant": "Dormant",
+          "not_present": "Not present",
+          "lower_layer_down": "Lower layer down"
         }
       }
     }

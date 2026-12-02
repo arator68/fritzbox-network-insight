@@ -175,7 +175,7 @@
         "name": "SNMP-Betriebszeit"
       },
       "switch_if_status": {
-        "name": "{interface} Verbindungsstatus",
+        "name": "{interface}",
         "state": {
           "up": "Verbunden",
           "down": "Getrennt",
@@ -225,6 +225,18 @@
           "full": "Vollduplex",
           "half": "Halbduplex",
           "unknown": "Unbekannt"
+        }
+      },
+      "switch_physical_port": {
+        "name": "Port {port}",
+        "state": {
+          "up": "Verbunden",
+          "down": "Getrennt",
+          "testing": "Test",
+          "unknown": "Unbekannt",
+          "dormant": "Ruhend",
+          "not_present": "Nicht vorhanden",
+          "lower_layer_down": "Untergeordnete Verbindung getrennt"
         }
       }
     }
