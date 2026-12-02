@@ -1,4 +1,5 @@
 """Safe absence tracking and MAC-scoped automatic lifecycle cleanup."""
+import ast
 import asyncio
 import importlib
 from pathlib import Path
@@ -186,3 +187,36 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(A, c.device_identifications)
         self.assertIn(A, c.discovery_results)
         c._dns_resolver.forget.assert_not_called()
+
+
+class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)
+                  and node.name == "_async_update_data")
+        self.cleanup = AsyncMock()
+        ns = {"Any": object, "async_cleanup_missing_devices": self.cleanup, "_LOGGER": Mock()}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<update>", "exec"), ns)
+        self.update = ns[fn.name]
+        self.coordinator = NS(_device_lifecycle_lock=asyncio.Lock(), retired_macs={A},
+                              _missing_devices=model.MissingDeviceTracker(),
+                              _async_collect_data=AsyncMock(return_value={B: {"active": False}}))
+
+    async def test_cleanup_after_complete_collection(self):
+        self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})
+        self.cleanup.assert_awaited_once_with(self.coordinator, {B: {"active": False}})
+        self.assertEqual(self.coordinator.retired_macs, set())
+
+    async def test_failed_collection_resets_and_never_removes(self):
+        self.coordinator._missing_devices.observe({A, B}, {B}, complete=True)
+        self.coordinator._async_collect_data.side_effect = OSError("unreachable")
+        with self.assertRaises(OSError):
+            await self.update(self.coordinator)
+        self.cleanup.assert_not_awaited()
+        self.assertEqual(self.coordinator._missing_devices.counts, {})
+
+    async def test_cleanup_failure_does_not_break_monitoring(self):
+        self.cleanup.side_effect = OSError("storage unavailable")
+        self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})

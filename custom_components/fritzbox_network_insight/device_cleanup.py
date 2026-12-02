@@ -9,10 +9,10 @@ from __future__ import annotations
 import logging
 import re
 
+from .const import DOMAIN
 from .device import normalize_mac
 
 _LOGGER = logging.getLogger(__name__)
-DOMAIN = "fritzbox_network_insight"
 MISSING_SCAN_LIMIT = 3
 _HOST_ID = re.compile(r"host_([0-9a-fA-F]{12})_.+")
 

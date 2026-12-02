@@ -62,7 +62,7 @@ class FritzBoxClient:
             fritz_hosts = FritzHosts(connection)
             before = self._host_count(fritz_hosts)
             raw_hosts = fritz_hosts.get_hosts_attributes()
-            after = self._host_count(fritz_hosts)
+            after = self._host_count(fritz_hosts) if before is not None else None
             model = getattr(connection, "modelname", None)
             if isinstance(model, str) and model.strip():
                 self.router_model = model.strip()

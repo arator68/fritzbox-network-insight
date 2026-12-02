@@ -768,7 +768,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.refresh_diagnostics.attempt("tr064")
         try:
             hosts = await self.hass.async_add_executor_job(self.client.get_hosts)
-            self.refresh_diagnostics.finish("tr064")
+            self.refresh_diagnostics.finish("tr064", reason=None if self.client.last_host_scan_complete
+                                            else "cleanup_unverified_host_list")
         except FritzBoxAuthenticationError as err:
             self.refresh_diagnostics.finish("tr064", result="failed")
             _LOGGER.error("Authentication with the configured FRITZ!Box was rejected")
