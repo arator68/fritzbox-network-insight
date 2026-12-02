@@ -145,6 +145,11 @@ _XIAOMI_VERSION = re.compile(
 
 def _source_metadata(domain, metadata):
     """Return safe source fields without altering the raw registry observation."""
+    if domain == "dreame_vacuum":
+        # Upstream returns "Linux" when hw_ver is absent; not hardware metadata.
+        if _normalized_identity(metadata.get("hw_version")) == "linux":
+            return {key: value for key, value in metadata.items() if key != "hw_version"}
+        return metadata
     if domain != "xiaomi_miot":
         return metadata
     result = dict(metadata)

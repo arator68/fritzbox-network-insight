@@ -736,6 +736,22 @@ class VacuumXiaomiRegistryIdentityTests(unittest.TestCase):
                 device.connections = {("mac", "invalid")}
                 self.assertEqual(self.resolve(device), ({}, {}))
 
+    def test_dreame_linux_hardware_fallback_is_not_hardware_identity(self):
+        for fallback in ("Linux", " linux "):
+            with self.subTest(fallback=fallback):
+                observation = self.observe(self.device("dreame_vacuum", self.mac,
+                                                       hw_version=fallback))
+                values, sources = module.resolve_registry_identity(observation, {})
+                self.assertNotIn("device_hardware_version", values)
+                self.assertNotIn("device_hardware_version", sources)
+                self.assertEqual(values["device_software_version"], "4.3.9")
+                self.assertEqual(observation["metadata"]["hw_version"], fallback)
+        values, sources = self.resolve(self.device("dreame_vacuum", self.mac,
+                                                    hw_version="test-hardware"))
+        self.assertEqual(values["device_hardware_version"], "test-hardware")
+        self.assertEqual(sources["device_hardware_version"]["integrations"],
+                         ["dreame_vacuum"])
+
     def test_roborock_dock_without_mac_does_not_supply_identity(self):
         vacuum = self.device("roborock", self.mac)
         dock = self.device("roborock", model="Dock", model_id="Dock")
