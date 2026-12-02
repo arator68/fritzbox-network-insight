@@ -1,3 +1,13 @@
+# Arbeitsstand – Kompakte Switch-Entitäten (02.12.2026)
+
+- Branch `feature/compact-switch-entities` auf Basis develop nach PR #78. Nutzerwunsch: statt fünf Entitäten pro aktivem Port eine bestehende Status-Entität mit sämtlichen bereits verfügbaren Attributen; SNMP-Agent-Uptime bleibt separat. Keine Änderung der SNMP-Abfrage, Berechnungen, Topologie, Karte oder Intervalle.
+- MAC/ifIndex/Status-Unique-ID und Entity-ID unverändert. Anzeigename aus tatsächlichem ifName/ifDescription und ifConnectorPresent=true; nur eindeutig erkannte numerische Ethernet-/Portnamen werden zu „Port N“ gekürzt. Doppelte Portnummern in Stack-/Slot-Pfaden behalten den vollständigen Pfad; mehrdeutige Pfade und logische/unbestätigte Schnittstellen behalten den gemeldeten Namen. Keine Modelltabellen, kein aus ifIndex errechneter Port. Übersetzungen de/en, Statuswerte unverändert.
+- Keine automatische Neuanlage separater RX-/TX-Raten-/Auslastungsentitäten oder optionaler Rohzähler. Migration entfernt die vier bisher standardmäßig aktiven redundanten Metriken im eigenen ConfigEntry, sofern Standard-ID, keine Benutzeranpassung und disabled_by=None/integration; die früheren optionalen Sensoren weiterhin nur bei disabled_by=integration und unverändert. Benutzerdefinierte, explizit deaktivierte, freigegebene oder bewusst aktivierte frühere optionale Rohzähler bleiben erhalten. Bekannte HA-Standardaliase/-Optionen berücksichtigt, bei Datenraten auch interne Einheiten-Metadaten. Keine fremden Entitäten.
+- Vorhandene Automationen/Dashboards, die direkt auf entfernte Rate-/Auslastungs-IDs zugreifen, müssen ggf. auf die Attribute der Status-Entität umgestellt werden; Referenzen werden nicht automatisch migriert. Keine Löschung von Recorder-Historie durch die Integration. Eigenständige HA-Langzeitstatistiken für die vier entfallenden Sensoren werden nicht weitergeführt. Attribute bleiben für Templates/Automationen/Karte verfügbar.
+- SG3428 mit 29 beobachteten Schnittstellen + Uptime: 30 reguläre Monitoring-Entitäten statt 70 bei 10 Schnittstellen mit Rate-/Auslastungswerten; andere vorhandene Entitäten und geschützte Legacy-Sensoren nicht mitgerechnet. Tatsächlicher Registry-Bestand und Praxistest nach Installation offen.
+
+---
+
 # Aktueller Entwicklungsstand – Standardisierte Switch-Überwachung (02.12.2026)
 
 - Branch `feature/standard-switch-monitoring` auf Basis develop nach PR #77. Phase 1: gezielte, ausschließlich lesende Diagnose der tatsächlich verfügbaren Standard-MIBs; noch keine periodische Telemetrie, keine zusätzlichen Entitäten und keine neue Karten-/Topologielogik.

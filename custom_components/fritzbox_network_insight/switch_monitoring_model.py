@@ -172,7 +172,10 @@ class CounterHistory:
         return result
 
 
-# Legacy experimental optional entities had exactly this stable unique ID.
+# Retired standalone metrics from the first switch-monitoring implementation.
+REDUNDANT_RATE_METRICS = frozenset({"rx_rate", "tx_rate", "rx_utilization", "tx_utilization"})
+
+# Legacy standalone entities had exactly this stable unique ID.
 _OPTIONAL_ID = re.compile(r"host_([0-9a-f]{12})_switch_if_([1-9][0-9]{0,9})_([a-z_]+)")
 _CUSTOM_FIELDS = ("name", "icon", "area_id", "labels", "categories",
                   "hidden_by", "device_class")
@@ -209,7 +212,7 @@ def _custom_options(entity, metric):
             continue
         # SensorEntity.get_initial_entity_options may initialize a private
         # unit suggestion, not the user-selected sensor unit.
-        if (key == "sensor.private" and metric in {"rx_bytes", "tx_bytes"}
+        if (key == "sensor.private" and metric in {"rx_bytes", "tx_bytes", "rx_rate", "tx_rate"}
                 and set(value) == {"suggested_unit_of_measurement"}
                 and isinstance(value["suggested_unit_of_measurement"], str)
                 and bool(value["suggested_unit_of_measurement"])):
@@ -219,12 +222,14 @@ def _custom_options(entity, metric):
 
 
 def optional_registry_plan(entries, entry_id, domain, optional_metrics,
-                           *, computed_alias=_NO_COMPUTED_ALIAS):
+                           *, computed_alias=_NO_COMPUTED_ALIAS,
+                           default_active_metrics=frozenset()):
     """Plan a scoped migration without deleting user-enabled/customized entities.
 
-    New optional entities are not registered automatically. Raw fields remain
-    present in each interface status sensor. Retained legacy entities keep their
-    stable IDs, including explicit user-disabled ones.
+    New standalone metrics are not registered automatically. Raw fields remain
+    present in each interface status sensor. Explicitly retired default-active
+    metrics may be removed even when enabled; other enabled legacy metrics and
+    all customized or explicitly disabled entries are preserved.
     """
     retained = set()
     obsolete = []
@@ -237,7 +242,7 @@ def optional_registry_plan(entries, entry_id, domain, optional_metrics,
             continue
         compact, index_text, metric = match.groups()
         index = int(index_text)
-        if metric not in optional_metrics or index >= 2 ** 31:
+        if metric not in (set(optional_metrics) | set(default_active_metrics)) or index >= 2 ** 31:
             continue
         mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
         identity = (mac, index, metric)
@@ -246,8 +251,54 @@ def optional_registry_plan(entries, entry_id, domain, optional_metrics,
                       or any(getattr(entity, key, None) for key in _CUSTOM_FIELDS)
                       or _custom_aliases(entity, computed_alias)
                       or _custom_options(entity, metric))
-        if entity.disabled_by == "integration" and not customized:
+        default_state = (entity.disabled_by == "integration"
+                         or (metric in default_active_metrics and entity.disabled_by is None))
+        if default_state and not customized:
             obsolete.append(entity.entity_id)
         else:
             retained.add(identity)
     return retained, obsolete
+
+
+# Parse an explicit physical interface name, never a vendor/model port table
+# or an arithmetic transformation of ifIndex. Ambiguous names stay unshortened.
+_PORT_NAME = re.compile(
+    r"(?:(?:[a-z][a-z0-9-]*ethernet|ethernet|eth|ge|xe|te|gi|fa|port)\s*)?"
+    r"([0-9]+(?:/[0-9]+){0,3})", re.IGNORECASE | re.ASCII)
+
+
+def interface_labels(interfaces):
+    """Return display labels from observed names; shorten only unique ports.
+
+    Results map ifIndex to (translation key, placeholder text). A logical or
+    unverified interface keeps its full reported name. Stack members with
+    repeated terminal port numbers retain their full observed port path.
+    """
+    labels = {}
+    paths = {}
+    for index, row in interfaces.items():
+        name = row.get("if_name") or row.get("if_description") or str(index)
+        labels[index] = ("switch_if_status", name)
+        if row.get("if_connector_present") is not True:
+            continue
+        observed_paths = set()
+        for field in ("if_name", "if_description"):
+            text = row.get(field)
+            match = _PORT_NAME.fullmatch(text.strip()) if isinstance(text, str) else None
+            if match:
+                observed_paths.add(match.group(1))
+        if len(observed_paths) == 1:
+            paths[index] = observed_paths.pop()
+    terminal_counts = {}
+    path_counts = {}
+    for path in paths.values():
+        terminal = path.rsplit("/", 1)[-1]
+        terminal_counts[terminal] = terminal_counts.get(terminal, 0) + 1
+        path_counts[path] = path_counts.get(path, 0) + 1
+    for index, path in paths.items():
+        if path_counts[path] != 1:
+            continue
+        terminal = path.rsplit("/", 1)[-1]
+        labels[index] = ("switch_physical_port",
+                         terminal if terminal_counts[terminal] == 1 else path)
+    return labels

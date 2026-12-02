@@ -14,14 +14,18 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .const import DOMAIN
 from .discovery.switch_monitoring import _read_monitoring, select_target
-from .switch_monitoring_model import CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP
+from .switch_monitoring_model import (
+    CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP,
+    REDUNDANT_RATE_METRICS, interface_labels,
+)
 
 _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
 MAX_PARALLEL_SWITCHES = 2
 SNMP_LOCK_WAIT = 15
 
-# field -> (snapshot key, unit, device class, default enabled)
+# field -> (snapshot key, unit, device class, legacy default enabled)
+# Non-status metrics exist only to preserve user-customized legacy entities.
 METRICS = {
     "status": ("if_oper_status", None, SensorDeviceClass.ENUM, True),
     "rx_rate": ("rx_rate_mbps", "Mbit/s", SensorDeviceClass.DATA_RATE, True),
@@ -179,7 +183,7 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, mac, index, metric, interface=None):
+    def __init__(self, coordinator, mac, index, metric, interface=None, *, status_label=None):
         super().__init__(coordinator)
         self._mac, self._index, self._metric = mac, index, metric
         compact = mac.replace(":", "").lower()
@@ -201,6 +205,14 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
             self._attr_entity_registry_enabled_default = enabled
             if metric == "status":
                 self._attr_options = STATUS_OPTIONS
+                if status_label is not None:
+                    key, label = status_label
+                    self._attr_translation_key = key
+                    self._attr_translation_placeholders = (
+                        {"port": label} if key == "switch_physical_port"
+                        else {"interface": label}
+                    )
+                    self._attr_icon = "mdi:ethernet" if key == "switch_physical_port" else "mdi:lan-connect"
             elif metric == "duplex":
                 self._attr_options = ["unknown", "half", "full"]
             elif metric.endswith(("_rate", "_utilization")):
@@ -251,12 +263,14 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     registered = set()
     registry = er.async_get(hass)
     optional_metrics = {metric for metric, spec in METRICS.items() if not spec[3]}
-    # Migrate only untouched, integration-disabled entities from the initial
-    # development build. Keep explicitly enabled/disabled or customized entities.
+    # The user-approved compact model retires the four default-active rate
+    # sensors too. Preserve customized/explicitly disabled legacy entities
+    # and the previously protected enabled optional raw-counter sensors.
     retained_optional, obsolete = optional_registry_plan(
         er.async_entries_for_config_entry(registry, entry.entry_id),
         entry.entry_id, DOMAIN, optional_metrics,
         computed_alias=getattr(er, "COMPUTED_NAME", object()),
+        default_active_metrics=REDUNDANT_RATE_METRICS,
     )
     for entity_id in obsolete:
         registry.async_remove(entity_id)
@@ -275,16 +289,21 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
             if snapshot.get("snmp_agent_uptime_seconds") is not None and identity not in registered:
                 registered.add(identity)
                 new.append(SwitchMonitoringSensor(coordinator, mac, None, "uptime"))
-            for index, row in snapshot.get("interfaces", {}).items():
+            interfaces = snapshot.get("interfaces", {})
+            labels = interface_labels(interfaces)
+            for index, row in interfaces.items():
                 label = row.get("if_name") or row.get("if_description") or str(index)
                 for metric in METRICS:
                     identity = (mac, index, metric)
-                    if metric in optional_metrics and identity not in retained_optional:
+                    if metric != "status" and identity not in retained_optional:
                         continue
                     if identity in registered or metric_value(row, metric) is None:
                         continue
                     registered.add(identity)
-                    new.append(SwitchMonitoringSensor(coordinator, mac, index, metric, label))
+                    new.append(SwitchMonitoringSensor(
+                        coordinator, mac, index, metric, label,
+                        status_label=labels[index] if metric == "status" else None,
+                    ))
         if new:
             async_add_entities(new)
 
