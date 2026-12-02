@@ -377,5 +377,21 @@
         "back": "Zurück"
       }
     }
+  },
+  "services": {
+    "switch_monitoring_diagnostics": {
+      "name": "Switch-Überwachungsdiagnose",
+      "description": "Standardisierte SNMP-Zähler und Schnittstelleneigenschaften eines konfigurierten SNMPv3-Geräts einmalig auslesen. Keine Sensoranlage, Topologieänderung oder regelmäßige Abfrage.",
+      "fields": {
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse eines bekannten Geräts mit aktivierter SNMPv3-Konfiguration."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrags-ID",
+          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        }
+      }
+    }
   }
 }

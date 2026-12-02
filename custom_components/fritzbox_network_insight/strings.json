@@ -377,5 +377,21 @@
         "back": "Back"
       }
     }
+  },
+  "services": {
+    "switch_monitoring_diagnostics": {
+      "name": "Switch monitoring diagnostics",
+      "description": "Read standard SNMP counters and interface properties once from a configured SNMPv3 device. No sensor creation, topology changes or periodic polling.",
+      "fields": {
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known device with enabled SNMPv3 configuration."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    }
   }
 }
