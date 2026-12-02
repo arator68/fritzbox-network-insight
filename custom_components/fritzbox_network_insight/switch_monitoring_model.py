@@ -173,11 +173,36 @@ class CounterHistory:
 
 # Legacy experimental optional entities had exactly this stable unique ID.
 _OPTIONAL_ID = re.compile(r"host_([0-9a-f]{12})_switch_if_([1-9][0-9]{0,9})_([a-z_]+)")
-_CUSTOM_FIELDS = ("name", "icon", "area_id", "labels", "aliases", "categories",
-                  "options", "hidden_by", "device_class")
+_CUSTOM_FIELDS = ("name", "icon", "area_id", "labels", "categories",
+                  "hidden_by", "device_class")
+_NO_COMPUTED_ALIAS = object()
 
 
-def optional_registry_plan(entries, entry_id, domain, optional_metrics):
+def _custom_aliases(entity, computed_alias):
+    aliases = getattr(entity, "aliases", None)
+    if not aliases:
+        return False
+    # Recent HA releases automatically register a computed-name sentinel.
+    # Compare by identity; a literal user alias is never treated as a default.
+    return not (len(aliases) == 1 and aliases[0] is computed_alias)
+
+
+def _custom_options(entity, metric):
+    options = getattr(entity, "options", None)
+    if not options:
+        return False
+    # SensorEntity.get_initial_entity_options may initialize a private unit
+    # suggestion. This is internal metadata, not the user-selected sensor unit.
+    if metric not in {"rx_bytes", "tx_bytes"} or set(options) != {"sensor.private"}:
+        return True
+    private = options["sensor.private"]
+    return not (set(private) == {"suggested_unit_of_measurement"}
+                and isinstance(private["suggested_unit_of_measurement"], str)
+                and bool(private["suggested_unit_of_measurement"]))
+
+
+def optional_registry_plan(entries, entry_id, domain, optional_metrics,
+                           *, computed_alias=_NO_COMPUTED_ALIAS):
     """Plan a scoped migration without deleting user-enabled/customized entities.
 
     New optional entities are not registered automatically. Raw fields remain
@@ -201,7 +226,9 @@ def optional_registry_plan(entries, entry_id, domain, optional_metrics):
         identity = (mac, index, metric)
         expected_entity_id = f"sensor.{domain}_{compact}_switch_if_{index}_{metric}"
         customized = (entity.entity_id != expected_entity_id
-                      or any(getattr(entity, key, None) for key in _CUSTOM_FIELDS))
+                      or any(getattr(entity, key, None) for key in _CUSTOM_FIELDS)
+                      or _custom_aliases(entity, computed_alias)
+                      or _custom_options(entity, metric))
         if entity.disabled_by == "integration" and not customized:
             obsolete.append(entity.entity_id)
         else:

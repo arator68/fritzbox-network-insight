@@ -56,6 +56,35 @@ class RegistryPlanTests(unittest.TestCase):
                 self.assertEqual(self.plan(entity(**changes)),
                                  ({(MAC, 49153, "rx_bytes")}, []))
 
+    def test_ha_default_computed_alias_is_not_customization(self):
+        computed = object()
+        old = [entity(metric, aliases=[computed]) for metric in sorted(OPTIONAL)]
+        retained, removed = m.optional_registry_plan(old, "entry", DOMAIN, OPTIONAL,
+                                                    computed_alias=computed)
+        self.assertEqual(retained, set())
+        self.assertEqual(set(removed), {e.entity_id for e in old})
+
+    def test_computed_alias_with_custom_alias_is_preserved(self):
+        computed = object()
+        entry = entity(aliases=[computed, "My port counter"])
+        self.assertEqual(m.optional_registry_plan([entry], "entry", DOMAIN, OPTIONAL,
+                                                 computed_alias=computed),
+                         ({(MAC, 49153, "rx_bytes")}, []))
+        self.assertEqual(self.plan(entity(aliases=["0"])),
+                         ({(MAC, 49153, "rx_bytes")}, []))
+
+    def test_ha_private_unit_suggestion_is_not_customization(self):
+        entry = entity(options={"sensor.private": {"suggested_unit_of_measurement": "GB"}})
+        self.assertEqual(self.plan(entry), (set(), [entry.entity_id]))
+
+    def test_user_sensor_options_and_unknown_private_metadata_preserved(self):
+        for options in ({"sensor.private": {"suggested_unit_of_measurement": "GB"},
+                         "sensor": {"unit_of_measurement": "MB"}},
+                        {"sensor.private": {"suggested_unit_of_measurement": "GB", "other": 1}},
+                        {"sensor.private": {"suggested_unit_of_measurement": None}}):
+            self.assertEqual(self.plan(entity(options=options)),
+                             ({(MAC, 49153, "rx_bytes")}, []))
+
     def test_scope_and_exact_identity(self):
         candidates = [
             entity(config_entry_id="other"), entity(platform="other"),

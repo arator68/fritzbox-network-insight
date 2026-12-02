@@ -217,9 +217,13 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     retained_optional, obsolete = optional_registry_plan(
         er.async_entries_for_config_entry(registry, entry.entry_id),
         entry.entry_id, DOMAIN, optional_metrics,
+        computed_alias=getattr(er, "COMPUTED_NAME", object()),
     )
     for entity_id in obsolete:
         registry.async_remove(entity_id)
+    if obsolete or retained_optional:
+        _LOGGER.info("Switch monitoring registry migration: removed=%d retained=%d",
+                     len(obsolete), len(retained_optional))
 
     @callback
     def add_entities():
