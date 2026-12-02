@@ -1,8 +1,9 @@
 """Fail-closed lifecycle cleanup, scoped to the current integration entry.
 
-Absence means a MAC is missing from three consecutive independently
-count-verified complete TR-064 host lists. Offline and unknown hosts are
-still present. IP addresses are never used as deletion identifiers.
+Absence requires a missing MAC in a successful nonempty TR-064 list and
+three consecutive explicit negative GetSpecificHostEntry responses.
+Offline and unknown hosts are still present. IP addresses are never used
+as deletion identifiers.
 """
 from __future__ import annotations
 
@@ -14,13 +15,8 @@ from .device import normalize_mac
 
 _LOGGER = logging.getLogger(__name__)
 MISSING_SCAN_LIMIT = 3
+MAX_VERIFICATIONS = 8
 _HOST_ID = re.compile(r"host_([0-9a-fA-F]{12})_.+")
-
-
-def complete_host_list(before, after, raw_count, unique_count):
-    """Reject empty, changing, incomplete, duplicate or unverified host lists."""
-    return (type(before) is int and type(after) is int
-            and 0 < before == after == raw_count == unique_count)
 
 
 class MissingDeviceTracker:
@@ -28,15 +24,30 @@ class MissingDeviceTracker:
 
     def __init__(self):
         self.counts = {}
+        self._cursor = ""
 
     def reset(self):
         self.counts.clear()
+        self._cursor = ""
 
-    def observe(self, known, present, *, complete, protected=()):
-        if not complete or not present:
+    def candidates(self, known, present, protected=()):
+        """Bound checks per cycle; finish pending confirmations first."""
+        absent = set(known) - set(present) - set(protected)
+        pending = sorted(absent & self.counts.keys())
+        fresh = sorted(absent - self.counts.keys())
+        rotated = [mac for mac in fresh if mac > self._cursor] + [
+            mac for mac in fresh if mac <= self._cursor]
+        selected = (pending + rotated)[:MAX_VERIFICATIONS]
+        new = [mac for mac in selected if mac not in self.counts]
+        if new:
+            self._cursor = new[-1]
+        return selected
+
+    def observe(self, known, present, *, confirmed, protected=()):
+        if not present:
             self.reset()
             return set()
-        absent = set(known) - set(present) - set(protected)
+        absent = (set(known) - set(present) - set(protected)) & set(confirmed)
         self.counts = {mac: min(self.counts.get(mac, 0) + 1, MISSING_SCAN_LIMIT)
                        for mac in absent}
         return {mac for mac, count in self.counts.items() if count >= MISSING_SCAN_LIMIT}
@@ -226,15 +237,35 @@ async def async_cleanup_missing_devices(coordinator, hosts):
             known.add(mac)
     for records in (coordinator.discovery_summaries, coordinator.discovery_results):
         known.update(mac for mac in records if mac and normalize_mac(mac) == mac)
-    # Unknown, empty or partially normalized scans cannot advance the streak.
-    retired = coordinator._missing_devices.observe(
-        known, hosts, complete=coordinator.client.last_host_scan_complete,
-        protected=protected)
+    tracker = coordinator._missing_devices
+    if not hosts:
+        tracker.reset()
+        coordinator.refresh_diagnostics.set_cleanup({"result": "empty_host_list", "pending": {}})
+        return
+    candidates = tracker.candidates(known, hosts, protected)
+    if not candidates:
+        tracker.observe(known, hosts, confirmed=(), protected=protected)
+        coordinator.refresh_diagnostics.set_cleanup({"result": "no_candidates", "pending": {}})
+        return
+
+    # A successful direct query for a listed MAC before and after the batch
+    # establishes that the service is working. Prefer an active host.
+    control = min(hosts, key=lambda mac: (hosts[mac].get("active") is not True, mac))
+    results = await coordinator.hass.async_add_executor_job(
+        coordinator.client.verify_missing_hosts, candidates, control)
+    confirmed = {mac for mac in candidates if results.get(mac) == "absent"}
+    retired = tracker.observe(known, hosts, confirmed=confirmed, protected=protected)
+    diagnostics = {"result": "confirmed_absence" if confirmed else "no_confirmed_absence",
+                   "checked": results, "pending": dict(tracker.counts)}
+    coordinator.refresh_diagnostics.set_cleanup(diagnostics)
     if not retired:
         return
     await purge_device_data(coordinator, retired)
     removed = remove_owned_registry_entries(coordinator.hass, entry_id, retired)
     coordinator.retired_macs.update(removed)
-    coordinator._missing_devices.forget(removed)
+    tracker.forget(removed)
+    coordinator.refresh_diagnostics.set_cleanup({
+        **diagnostics, "result": "removed", "removed": sorted(removed),
+        "pending": dict(tracker.counts)})
     _LOGGER.info("Automatically removed %d absent network device(s): %s",
                  len(removed), ", ".join(sorted(removed)))

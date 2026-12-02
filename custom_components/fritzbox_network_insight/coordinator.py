@@ -755,11 +755,14 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 indexed = await self._async_collect_data()
             except BaseException:
                 self._missing_devices.reset()
+                self.refresh_diagnostics.set_cleanup({"result": "scan_failed", "pending": {}})
                 raise
             try:
                 await async_cleanup_missing_devices(self, indexed)
             except Exception:
                 # A failed cleanup must not prevent normal network monitoring.
+                self.refresh_diagnostics.set_cleanup({"result": "cleanup_failed",
+                                                      "pending": dict(self._missing_devices.counts)})
                 _LOGGER.exception("Automatic device cleanup failed; will retry")
             return indexed
 
@@ -768,8 +771,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.refresh_diagnostics.attempt("tr064")
         try:
             hosts = await self.hass.async_add_executor_job(self.client.get_hosts)
-            self.refresh_diagnostics.finish("tr064", reason=None if self.client.last_host_scan_complete
-                                            else "cleanup_unverified_host_list")
+            self.refresh_diagnostics.finish("tr064")
         except FritzBoxAuthenticationError as err:
             self.refresh_diagnostics.finish("tr064", result="failed")
             _LOGGER.error("Authentication with the configured FRITZ!Box was rejected")

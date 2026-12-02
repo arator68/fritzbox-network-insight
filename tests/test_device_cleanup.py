@@ -33,34 +33,44 @@ def device(mac, entries=None):
 
 
 class MissingDeviceTests(unittest.TestCase):
-    def test_only_complete_nonempty_unique_host_list(self):
-        self.assertTrue(model.complete_host_list(10, 10, 10, 10))
-        for args in ((0, 0, 0, 0), (10, 11, 10, 10), (10, 10, 9, 9),
-                     (10, 10, 10, 9), (None, 10, 10, 10), (True, True, 1, 1)):
-            self.assertFalse(model.complete_host_list(*args))
-
     def test_three_successive_missing_scans_and_offline_kept(self):
         tracker = model.MissingDeviceTracker()
         hosts = {B: {"active": False}, C: {"active": None}}
         for _ in range(2):
-            self.assertEqual(tracker.observe({A, B, C}, hosts, complete=True), set())
-        self.assertEqual(tracker.observe({A, B, C}, hosts, complete=True), {A})
+            self.assertEqual(tracker.observe({A, B, C}, hosts, confirmed={A}), set())
+        self.assertEqual(tracker.observe({A, B, C}, hosts, confirmed={A}), {A})
 
     def test_failed_partial_or_empty_scan_resets_streak(self):
         for present, complete in (({B}, False), (set(), True)):
             tracker = model.MissingDeviceTracker()
             for _ in range(2):
-                tracker.observe({A, B}, {B}, complete=True)
-            self.assertEqual(tracker.observe({A, B}, present, complete=complete), set())
-            self.assertEqual(tracker.observe({A, B}, {B}, complete=True), set())
+                tracker.observe({A, B}, {B}, confirmed={A})
+            self.assertEqual(tracker.observe({A, B}, present, confirmed={A} if complete else set()), set())
+            self.assertEqual(tracker.observe({A, B}, {B}, confirmed={A}), set())
 
     def test_return_and_restart_reset_streak(self):
         tracker = model.MissingDeviceTracker()
-        tracker.observe({A, B}, {B}, complete=True)
-        tracker.observe({A, B}, {A, B}, complete=True)
-        tracker.observe({A, B}, {B}, complete=True)
-        self.assertEqual(tracker.observe({A, B}, {B}, complete=True), set())
-        self.assertEqual(model.MissingDeviceTracker().observe({A, B}, {B}, complete=True), set())
+        tracker.observe({A, B}, {B}, confirmed={A})
+        tracker.observe({A, B}, {A, B}, confirmed={A})
+        tracker.observe({A, B}, {B}, confirmed={A})
+        self.assertEqual(tracker.observe({A, B}, {B}, confirmed={A}), set())
+        self.assertEqual(model.MissingDeviceTracker().observe({A, B}, {B}, confirmed={A}), set())
+
+    def test_unconfirmed_absence_or_present_reply_never_advances(self):
+        tracker = model.MissingDeviceTracker()
+        for _ in range(5):
+            self.assertEqual(tracker.observe({A, B}, {B}, confirmed=set()), set())
+        self.assertEqual(tracker.counts, {})
+
+    def test_bounded_candidates_rotate_and_prioritize_pending(self):
+        tracker = model.MissingDeviceTracker()
+        known = {f"02:00:00:00:00:{i:02X}" for i in range(20)}
+        first = tracker.candidates(known, {B})
+        self.assertEqual(len(first), model.MAX_VERIFICATIONS)
+        tracker.observe(known, {B}, confirmed={first[0]})
+        second = tracker.candidates(known, {B})
+        self.assertEqual(second[0], first[0])
+        self.assertFalse(set(first[1:]) & set(second))
 
     def test_registry_only_orphan_and_protected_global_router(self):
         central = NS(platform=DOMAIN, config_entry_id=ENTRY, device_id=B, unique_id="entry_overview")
@@ -70,7 +80,7 @@ class MissingDeviceTests(unittest.TestCase):
         self.assertEqual(protected, {B})
         tracker = model.MissingDeviceTracker()
         for _ in range(3):
-            result = tracker.observe(known, {C}, complete=True, protected=protected)
+            result = tracker.observe(known, {C}, confirmed={A}, protected=protected)
         self.assertEqual(result, {A})
 
     def test_registry_only_device_without_entities_is_candidate(self):
@@ -80,7 +90,7 @@ class MissingDeviceTests(unittest.TestCase):
         tracker = model.MissingDeviceTracker()
         hosts = {B: {"ip_address": "192.168.178.9", "active": True}}
         for _ in range(3):
-            result = tracker.observe({A, B}, hosts, complete=True)
+            result = tracker.observe({A, B}, hosts, confirmed={A})
         self.assertEqual(result, {A})
 
     def test_topology_removes_both_directions_and_exact_chassis(self):
@@ -202,6 +212,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.update = ns[fn.name]
         self.coordinator = NS(_device_lifecycle_lock=asyncio.Lock(), retired_macs={A},
                               _missing_devices=model.MissingDeviceTracker(),
+                              refresh_diagnostics=NS(set_cleanup=Mock()),
                               _async_collect_data=AsyncMock(return_value={B: {"active": False}}))
 
     async def test_cleanup_after_complete_collection(self):
@@ -210,7 +221,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.coordinator.retired_macs, set())
 
     async def test_failed_collection_resets_and_never_removes(self):
-        self.coordinator._missing_devices.observe({A, B}, {B}, complete=True)
+        self.coordinator._missing_devices.observe({A, B}, {B}, confirmed={A})
         self.coordinator._async_collect_data.side_effect = OSError("unreachable")
         with self.assertRaises(OSError):
             await self.update(self.coordinator)
@@ -220,3 +231,52 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_failure_does_not_break_monitoring(self):
         self.cleanup.side_effect = OSError("storage unavailable")
         self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})
+
+
+class DirectVerificationTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse((ROOT / "fritzbox_client.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxClient")
+        fn = next(node for node in cls.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "verify_missing_hosts")
+        self.Lookup = type("FritzLookUpError", (Exception,), {})
+        self.hosts = Mock()
+        self.connection = Mock()
+        ns = {"FritzConnection": self.connection, "FritzHosts": Mock(return_value=self.hosts),
+              "FritzLookUpError": self.Lookup, "normalize_mac": model.normalize_mac,
+              "_LOGGER": Mock()}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<verify>", "exec"), ns)
+        self.verify = ns[fn.name]
+        self.client = NS(host="router", username="user", password="secret", timeout=10)
+        self.ok = {"NewActive": True}
+
+    def test_explicit_714_between_successful_controls(self):
+        self.hosts.get_specific_host_entry.side_effect = [self.ok, self.Lookup(), self.ok]
+        self.assertEqual(self.verify(self.client, [A], B), {A: "absent"})
+        self.assertEqual([call.args[0] for call in self.hosts.get_specific_host_entry.call_args_list],
+                         [B, A, B])
+
+    def test_offline_entry_is_present(self):
+        self.hosts.get_specific_host_entry.side_effect = [self.ok, {"NewActive": False}, self.ok]
+        self.assertEqual(self.verify(self.client, [A], B), {A: "present"})
+
+    def test_other_errors_never_confirm_absence(self):
+        for error in (TimeoutError(), ValueError(), KeyError(), OSError()):
+            self.hosts.get_specific_host_entry.side_effect = [self.ok, error]
+            self.assertEqual(self.verify(self.client, [A], B), {A: "unverified"})
+
+    def test_control_failure_rejects_all_negatives(self):
+        for final in (self.Lookup(), TimeoutError(), {}):
+            self.hosts.get_specific_host_entry.side_effect = [self.ok, self.Lookup(), final]
+            self.assertEqual(self.verify(self.client, [A], B), {A: "unverified"})
+        self.hosts.get_specific_host_entry.side_effect = self.Lookup()
+        self.assertEqual(self.verify(self.client, [A], B), {A: "unverified"})
+
+    def test_connection_failure_never_confirms_absence(self):
+        self.connection.side_effect = OSError()
+        self.assertEqual(self.verify(self.client, [A], B), {A: "unverified"})
+
+    def test_control_mac_never_a_candidate(self):
+        self.assertEqual(self.verify(self.client, [B], B), {})
+        self.connection.assert_not_called()

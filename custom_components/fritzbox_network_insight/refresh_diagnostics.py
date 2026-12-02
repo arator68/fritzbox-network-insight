@@ -9,6 +9,10 @@ class RefreshDiagnostics:
     def __init__(self):
         self.records = {}
         self._started = {}
+        self._cleanup = {}
+
+    def set_cleanup(self, result):
+        self._cleanup = dict(result)
 
     def forget(self, macs):
         def retired(target):
@@ -54,4 +58,6 @@ class RefreshDiagnostics:
         if successes:
             result["last_success"] = max(successes)
         result["targets"] = {key: dict(row) for key, row in sorted(records.items())}
+        if source == "tr064" and self._cleanup:
+            result["cleanup"] = dict(self._cleanup)
         return result
