@@ -1,9 +1,15 @@
-# Arbeitsstand – DNS-/IP-Wiederverwendung (02.12.2026)
+# Aktueller Entwicklungsstand – DNS-/IP-Wiederverwendung (02.12.2026)
 
 - Separater Branch `fix/dns-ip-ownership` auf Basis develop nach PR #74. Reproduzierter Fehler aus dem früheren PhilipsTV/Shelly-Praxistest: DNS-Cache und Zuordnung waren ausschließlich IP-basiert.
 - Zentraler `DnsIdentityResolver` in `dns.py`: genau ein aktiver TR-064-MAC-Besitzer, andere IP-Ansprüche nur bei explizit inaktiven Geräten zulässig. Keine neue DNS-Zuordnung für inaktive/unklare Geräte; gemeldete IP, FRITZ!Box-Name, MAC, Entity-IDs und Historie bleiben unverändert. DNS-Anzeige fällt bei fehlendem aktuellen Nachweis auf bestehenden TR-064-Namen zurück. IPv6-Adressen kanonisch vergleichen.
 - Positive und negative DNS-Cache-Ergebnisse (15 Minuten) nur für aktuelle MAC/IP-Bindung; bei Konflikt, Offline-Übergang, Verschwinden oder Wechsel sofort verwerfen. Vorwärtsbestätigten PTR weiterhin voraussetzen. Begrenzte lokale Historie zuletzt akzeptierter Namen pro IP verhindert Übernahme eines bekannten alten PTR durch neuen MAC-Besitzer; bei diesem Konflikt nächste Abfrage ohne Negativ-Cache. DNS beweist keine MAC-Zuordnung; unbekannte alte Upstream-PTRs nach Neustart sind ohne zusätzliche Quelle nicht sicher erkennbar. Keine zusätzliche Netzwerksuche, keine Änderungen an Topologie, SNMP/ICMP-Statusauflösung oder Frontend.
-- 13 neue Regressionstests; CI und Marketplace-Praxistest ausstehend. Main/develop bis zum Merge unverändert.
+- 13 neue Regressionstests; erster CI-Lauf #1567/#1568 wegen ungültiger ausgeschriebener IPv6-Testadresse fehlgeschlagen (438/439 bestanden); Testfixture in Commit `edaaa9ae6353fd21af18c9095ce5c3da2df9ab26` korrigiert, produktive Logik unverändert. [Validate #1570](https://github.com/arator68/fritzbox-network-insight/actions/runs/46836102216) und [Marketplace #1571](https://github.com/arator68/fritzbox-network-insight/actions/runs/46836336031) erfolgreich, alle 439 Tests und Hassfest bestanden.
+- HA-Praxistest 02.12.2026: aktive Shelly-Steckdose 192.168.178.23 mit korrektem DNS-Namen; inaktiver PhilipsTV 192.168.178.35 mit DNS null und erhaltenem Namen/IP. Brother-Scanner 192.168.178.71 zunächst offline (DNS null), nach Einschalten online (DNS Brother-Scanner.koch.local), MAC/IP/Name/Hersteller/Modell unverändert, LAN/FDB-Erreichbarkeit über SG3428 Port 1/0/6 wieder vorhanden. IP-Kollisionen und Besitzerwechsel durch Regressionstests geprüft, nicht künstlich im produktiven Netzwerk erzeugt.
+- [PR #75](https://github.com/arator68/fritzbox-network-insight/pull/75) nach develop gemergt (Merge-Commit `ad6014e3bc3deff63f3dc5052db64893826018b3`). Main unverändert; abschließende develop-Validierung nach Merge/Dokumentationscommit noch zu prüfen.
+
+## Weitere offene Arbeiten
+
+- Physischer Tablet-Praxistest.
 
 ---
 
