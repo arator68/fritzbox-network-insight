@@ -48,7 +48,7 @@ class DnsOwnershipTests(TestCase):
     def test_invalid_and_equivalent_addresses(self):
         for ip in (None, "", "invalid", "0.0.0.0", "::", "127.0.0.1", "ff02::1"):
             self.assertEqual(dns.dns_address_owners({A: host(A, ip)}), {})
-        hosts = {A: host(A, "fd00::1"), B: host(B, "fd00:0:0:0:0:0:1")}
+        hosts = {A: host(A, "fd00::1"), B: host(B, "fd00:0000:0000:0000:0000:0000:0000:0001")}
         self.assertEqual(dns.dns_address_owners(hosts), {})
         hosts[B]["active"] = False
         self.assertEqual(dns.dns_address_owners(hosts), {"fd00::1": A})
