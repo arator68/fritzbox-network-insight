@@ -46,6 +46,11 @@ class DeviceStatusResolver:
         self._last_tr064: dict[str, bool | None] = {}
         self._contradicted_port_loss = {}
 
+    def forget(self, macs):
+        for records in (self._snmp, self._icmp, self._last_tr064, self._contradicted_port_loss):
+            for mac in macs:
+                records.pop(mac, None)
+
     def record_snmp(self, mac: str, response: SnmpResponse) -> None:
         previous = self._snmp.get(mac)
         if previous is None or response.observed_monotonic > previous.observed_monotonic:

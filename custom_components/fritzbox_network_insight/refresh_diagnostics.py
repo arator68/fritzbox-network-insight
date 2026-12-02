@@ -10,6 +10,15 @@ class RefreshDiagnostics:
         self.records = {}
         self._started = {}
 
+    def forget(self, macs):
+        def retired(target):
+            return isinstance(target, str) and target.split("/", 1)[0] in macs
+        for records in self.records.values():
+            for target in list(records):
+                if retired(target):
+                    records.pop(target, None)
+        self._started = {key: stamp for key, stamp in self._started.items() if not retired(key[1])}
+
     def attempt(self, source, target="router"):
         record = self.records.setdefault(source, {}).setdefault(target, {})
         for key in ("last_completed", "duration_seconds", "phase", "error_type", "reason", "worker_phase"):

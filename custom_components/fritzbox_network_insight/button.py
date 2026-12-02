@@ -63,6 +63,7 @@ async def async_setup_entry(
 
     @callback
     def _add_new_hosts() -> None:
+        known_macs.difference_update(coordinator.retired_macs)
         new_buttons: list[ButtonEntity] = []
         for mac in sorted((coordinator.data or {})):
             if mac not in known_macs:
@@ -103,10 +104,12 @@ class DiscoverAllButton(
     async def async_press(self) -> None:
         """Perform discovery only on explicit button press."""
         result = await self._runner().async_run(dict(self.coordinator.data or {}))
-        await self.coordinator.async_record_manual_discovery(
-            None, status=result.status, requested=result.requested, checked=result.checked, protocols=result.protocols, details=result.details,
-            snmp_responses=result.snmp_responses,
-        )
+        async with self.coordinator._device_lifecycle_lock:
+            await self.coordinator.async_record_manual_discovery(
+                None, status=result.status, requested=result.requested, checked=result.checked,
+                protocols=result.protocols, details=result.details,
+                snmp_responses=result.snmp_responses,
+            )
         _LOGGER.info(
             "Manual discovery for all devices: %s (%d requested, %d checked)",
             result.status, result.requested, result.checked,
@@ -145,10 +148,12 @@ class DiscoverHostButton(
         result = await self._runner().async_run(
             dict(self.coordinator.data or {}), self._mac
         )
-        await self.coordinator.async_record_manual_discovery(
-            self._mac, status=result.status, requested=result.requested, checked=result.checked, protocols=result.protocols, details=result.details,
-            snmp_responses=result.snmp_responses,
-        )
+        async with self.coordinator._device_lifecycle_lock:
+            await self.coordinator.async_record_manual_discovery(
+                self._mac, status=result.status, requested=result.requested, checked=result.checked,
+                protocols=result.protocols, details=result.details,
+                snmp_responses=result.snmp_responses,
+            )
         _LOGGER.info(
             "Manual discovery for %s: %s (%d checked)",
             self._mac, result.status, result.checked,

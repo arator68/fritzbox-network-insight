@@ -1,0 +1,188 @@
+"""Safe absence tracking and MAC-scoped automatic lifecycle cleanup."""
+import asyncio
+import importlib
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+PKG = "_device_cleanup_test"
+package = types.ModuleType(PKG)
+package.__path__ = [str(ROOT)]
+sys.modules[PKG] = package
+model = importlib.import_module(PKG + ".device_cleanup")
+NS = types.SimpleNamespace
+A = "D8:3A:DD:BA:FD:84"
+B = "D8:3A:DD:BA:FD:83"
+C = "D8:3A:DD:BA:FD:85"
+DOMAIN = model.DOMAIN
+ENTRY = "network-insight"
+
+
+def entity(mac, name="status", *, entry=ENTRY, platform=DOMAIN, device=None):
+    return NS(platform=platform, config_entry_id=entry, device_id=device or mac,
+              unique_id=f"host_{mac.replace(':', '').lower()}_{name}",
+              entity_id=f"sensor.{mac.replace(':', '').lower()}_{name}")
+
+
+def device(mac, entries=None):
+    return NS(id=mac, identifiers={(DOMAIN, mac)}, config_entries=entries or {ENTRY})
+
+
+class MissingDeviceTests(unittest.TestCase):
+    def test_only_complete_nonempty_unique_host_list(self):
+        self.assertTrue(model.complete_host_list(10, 10, 10, 10))
+        for args in ((0, 0, 0, 0), (10, 11, 10, 10), (10, 10, 9, 9),
+                     (10, 10, 10, 9), (None, 10, 10, 10), (True, True, 1, 1)):
+            self.assertFalse(model.complete_host_list(*args))
+
+    def test_three_successive_missing_scans_and_offline_kept(self):
+        tracker = model.MissingDeviceTracker()
+        hosts = {B: {"active": False}, C: {"active": None}}
+        for _ in range(2):
+            self.assertEqual(tracker.observe({A, B, C}, hosts, complete=True), set())
+        self.assertEqual(tracker.observe({A, B, C}, hosts, complete=True), {A})
+
+    def test_failed_partial_or_empty_scan_resets_streak(self):
+        for present, complete in (({B}, False), (set(), True)):
+            tracker = model.MissingDeviceTracker()
+            for _ in range(2):
+                tracker.observe({A, B}, {B}, complete=True)
+            self.assertEqual(tracker.observe({A, B}, present, complete=complete), set())
+            self.assertEqual(tracker.observe({A, B}, {B}, complete=True), set())
+
+    def test_return_and_restart_reset_streak(self):
+        tracker = model.MissingDeviceTracker()
+        tracker.observe({A, B}, {B}, complete=True)
+        tracker.observe({A, B}, {A, B}, complete=True)
+        tracker.observe({A, B}, {B}, complete=True)
+        self.assertEqual(tracker.observe({A, B}, {B}, complete=True), set())
+        self.assertEqual(model.MissingDeviceTracker().observe({A, B}, {B}, complete=True), set())
+
+    def test_registry_only_orphan_and_protected_global_router(self):
+        central = NS(platform=DOMAIN, config_entry_id=ENTRY, device_id=B, unique_id="entry_overview")
+        known, protected = model.registry_inventory([entity(A), central,
+            entity(C, entry="foreign")], [device(A), device(B)], ENTRY)
+        self.assertEqual(known, {A, B})
+        self.assertEqual(protected, {B})
+        tracker = model.MissingDeviceTracker()
+        for _ in range(3):
+            result = tracker.observe(known, {C}, complete=True, protected=protected)
+        self.assertEqual(result, {A})
+
+    def test_registry_only_device_without_entities_is_candidate(self):
+        self.assertEqual(model.registry_inventory([], [device(A)], ENTRY), ({A}, set()))
+
+    def test_ip_reuse_is_not_identity(self):
+        tracker = model.MissingDeviceTracker()
+        hosts = {B: {"ip_address": "192.168.178.9", "active": True}}
+        for _ in range(3):
+            result = tracker.observe({A, B}, hosts, complete=True)
+        self.assertEqual(result, {A})
+
+    def test_topology_removes_both_directions_and_exact_chassis(self):
+        rows = {A: [{"source_mac": A, "target_mac": B}],
+                B: [{"source_mac": B, "target_mac": A},
+                    {"source_mac": B, "target_chassis_mac": A},
+                    {"source_mac": B, "target_mac": C}]}
+        self.assertEqual(model.prune_topology(rows, {A}), {B: [rows[B][2]]})
+        mesh = {"nodes": [{"mac": A}, {"mac": B}],
+                "links": rows[B], "aliases": {A: A, B: B, C: A}}
+        result = model.prune_mesh(mesh, {A})
+        self.assertEqual(result["nodes"], [{"mac": B}])
+        self.assertEqual(result["aliases"], {B: B})
+        self.assertEqual(result["links"], [rows[B][2]])
+
+
+class RegistryTests(unittest.TestCase):
+    def test_only_own_entities_and_devices_removed(self):
+        e1, e2, foreign = entity(A), entity(A, "ip"), entity(A, "foreign", entry="other", platform="other")
+        other = entity(B)
+        rows = [e1, e2, foreign, other]
+        devs = [device(A), device(B)]
+        registry = NS(async_remove=Mock(side_effect=lambda eid: rows.__setitem__(slice(None), [e for e in rows if e.entity_id != eid])))
+        devices = NS(async_get=lambda id: next((d for d in devs if d.id == id), None),
+                     async_remove_device=Mock(), async_update_device=Mock())
+        er = NS(async_get=lambda hass: registry,
+                async_entries_for_config_entry=lambda reg, entry: [e for e in rows if e.config_entry_id == entry],
+                async_entries_for_device=lambda reg, id, **kw: [e for e in rows if e.device_id == id])
+        dr = NS(async_get=lambda hass: devices, async_entries_for_config_entry=lambda reg, entry: devs)
+        helper = types.ModuleType("homeassistant.helpers")
+        helper.entity_registry, helper.device_registry = er, dr
+        with patch.dict(sys.modules, {"homeassistant": types.ModuleType("homeassistant"),
+                                      "homeassistant.helpers": helper}):
+            self.assertEqual(model.remove_owned_registry_entries(None, ENTRY, {A}), {A})
+            self.assertEqual(rows, [foreign, other])
+            devices.async_remove_device.assert_not_called()
+            rows.remove(foreign)
+            model.remove_owned_registry_entries(None, ENTRY, {A})
+            devices.async_remove_device.assert_called_once_with(A)
+
+    def test_shared_legacy_device_detaches_only_our_entry(self):
+        owned, foreign = entity(A), entity(A, "foreign", entry="other", platform="other")
+        rows = [owned, foreign]
+        d = device(A, {ENTRY, "other"})
+        registry = NS(async_remove=Mock(side_effect=lambda eid: rows.remove(owned)))
+        devices = NS(async_get=lambda id: d, async_remove_device=Mock(), async_update_device=Mock())
+        er = NS(async_get=lambda hass: registry, async_entries_for_config_entry=lambda reg, e: [owned],
+                async_entries_for_device=lambda reg, id, **kw: list(rows))
+        dr = NS(async_get=lambda hass: devices, async_entries_for_config_entry=lambda reg, e: [d])
+        helper = types.ModuleType("homeassistant.helpers")
+        helper.entity_registry, helper.device_registry = er, dr
+        with patch.dict(sys.modules, {"homeassistant": types.ModuleType("homeassistant"),
+                                      "homeassistant.helpers": helper}):
+            model.remove_owned_registry_entries(None, ENTRY, {A})
+        self.assertEqual(rows, [foreign])
+        devices.async_remove_device.assert_not_called()
+        devices.async_update_device.assert_called_once_with(A, remove_config_entry_id=ENTRY)
+
+
+class StorageTests(unittest.IsolatedAsyncioTestCase):
+    def coordinator(self):
+        def store():
+            return NS(async_save=AsyncMock(), async_load=AsyncMock(return_value={A: {}, B: {}}))
+        values = {A: {"name": "removed"}, B: {"name": "kept"}}
+        records = {B: [{"source_mac": B, "target_mac": A},
+                       {"source_mac": B, "target_mac": C}]}
+        return NS(
+            _identification_save_lock=asyncio.Lock(), _topology_save_lock=asyncio.Lock(),
+            _discovery_summary_lock=asyncio.Lock(),
+            device_identifications=dict(values), discovery_summaries={**values, None: {"status": "global"}},
+            topology_observations=records, fdb_observations=records,
+            port_history=list(records[B]), discovery_results=dict(values),
+            device_details=dict(values), _wlan_observations=dict(values), _mesh_wlan_details=dict(values),
+            _mesh_refresh_pending=dict(values), _tplink_identities=dict(values),
+            _icmp_discovery=NS(attempts=dict(values)),
+            _repeater_client_values={"ap": dict(values)}, _repeater_diag_values={},
+            entry=NS(options={}), mesh_topology={"nodes": [{"mac": A}, {"mac": B}], "links": [], "aliases": {}},
+            _device_status=NS(forget=Mock()), _port_status_monitor=NS(forget=Mock()),
+            _topology_refresh=NS(forget=Mock()), refresh_diagnostics=NS(forget=Mock()),
+            _dns_resolver=NS(forget=Mock()),
+            identification_store=store(), discovery_summary_store=store(), topology_store=store(),
+            fdb_topology_store=store(), port_history_store=store(), switch_port_telemetry_store=store())
+
+    async def test_purge_all_persistent_stores_and_preserve_unrelated_mac(self):
+        c = self.coordinator()
+        await model.purge_device_data(c, {A})
+        self.assertEqual(set(c.device_identifications), {B})
+        self.assertEqual(set(c.discovery_summaries), {B, None})
+        self.assertEqual(set(c.discovery_results), {B})
+        self.assertEqual(c.fdb_observations[B], [{"source_mac": B, "target_mac": C}])
+        self.assertEqual(c.port_history, c.fdb_observations[B])
+        c.switch_port_telemetry_store.async_save.assert_awaited_once_with({B: {}})
+        c.discovery_summary_store.async_save.assert_awaited_once_with({B: {"name": "kept"}, "global": {"status": "global"}})
+        for store in (c.identification_store, c.topology_store, c.fdb_topology_store, c.port_history_store):
+            store.async_save.assert_awaited_once()
+        c._dns_resolver.forget.assert_called_once_with({A})
+        self.assertEqual(c._repeater_client_values["ap"], {B: {"name": "kept"}})
+
+    async def test_storage_failure_leaves_in_memory_state_for_retry(self):
+        c = self.coordinator()
+        c.port_history_store.async_save.side_effect = OSError("disk unavailable")
+        with self.assertRaises(OSError):
+            await model.purge_device_data(c, {A})
+        self.assertIn(A, c.device_identifications)
+        self.assertIn(A, c.discovery_results)
+        c._dns_resolver.forget.assert_not_called()

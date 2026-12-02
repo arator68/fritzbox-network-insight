@@ -16,6 +16,7 @@ from fritzconnection.core.exceptions import (
 from fritzconnection.lib.fritzhosts import FritzHosts
 
 from .device import normalize_host
+from .device_cleanup import complete_host_list
 from .router_monitoring import read_router_metrics
 
 
@@ -46,9 +47,11 @@ class FritzBoxClient:
         self.timeout = timeout
         self.router_metrics: dict[str, Any] = {}
         self.router_model: str | None = None
+        self.last_host_scan_complete = False
 
     def get_hosts(self) -> list[dict[str, Any]]:
         """Connect and return normalized hosts."""
+        self.last_host_scan_complete = False
         try:
             connection = FritzConnection(
                 address=self.host,
@@ -56,7 +59,10 @@ class FritzBoxClient:
                 password=self.password,
                 timeout=self.timeout,
             )
-            raw_hosts = FritzHosts(connection).get_hosts_attributes()
+            fritz_hosts = FritzHosts(connection)
+            before = self._host_count(fritz_hosts)
+            raw_hosts = fritz_hosts.get_hosts_attributes()
+            after = self._host_count(fritz_hosts)
             model = getattr(connection, "modelname", None)
             if isinstance(model, str) and model.strip():
                 self.router_model = model.strip()
@@ -74,4 +80,16 @@ class FritzBoxClient:
             if host is not None:
                 # MAC address is the stable identity; retain the first record.
                 unique.setdefault(host["mac"], host)
+        self.last_host_scan_complete = complete_host_list(before, after, len(raw_hosts), len(unique))
+        if not self.last_host_scan_complete:
+            _LOGGER.debug("Host scan not verified complete; automatic cleanup suspended")
         return sorted(unique.values(), key=lambda item: item["mac"])
+
+    @staticmethod
+    def _host_count(fritz_hosts):
+        """A missing count never turns a normal host scan into a failed scan."""
+        try:
+            return fritz_hosts.host_numbers
+        except Exception:
+            _LOGGER.debug("TR-064 host count unavailable", exc_info=True)
+            return None

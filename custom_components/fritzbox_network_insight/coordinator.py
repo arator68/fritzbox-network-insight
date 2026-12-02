@@ -57,6 +57,7 @@ from .topology.combined import build_combined_topology
 from .topology.internal_graph import build_internal_graph
 from .topology.port_history import PortHistoryStore, merge_port_history
 from .dns import DnsIdentityResolver
+from .device_cleanup import MissingDeviceTracker, async_cleanup_missing_devices
 from .fritzbox_client import (
     FritzBoxAuthenticationError,
     FritzBoxClient,
@@ -119,6 +120,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
         self._dns_resolver = DnsIdentityResolver()
+        self._missing_devices = MissingDeviceTracker()
+        self._device_lifecycle_lock = asyncio.Lock()
+        self.retired_macs: set[str] = set()
         super().__init__(
             hass,
             _LOGGER,
@@ -400,8 +404,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     ) -> bool:
         """Record independent observations; return whether fresh FDB was accepted."""
         observation_hosts = scan_hosts if scan_hosts is not None else (self.data or {})
+        if mac is not None and mac not in observation_hosts:
+            return False  # A late manual result must not restore a retired device.
         for response_mac, response in (snmp_responses or {}).items():
-            if mac is None or response_mac == mac:
+            if response_mac in observation_hosts and (mac is None or response_mac == mac):
                 self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
         matched = None
@@ -742,6 +748,22 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                                     mac, phase, type(err).__name__, progress.get("phase"))
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
+        """Retire missing devices only after a fully successful coordinator cycle."""
+        async with self._device_lifecycle_lock:
+            self.retired_macs.clear()
+            try:
+                indexed = await self._async_collect_data()
+            except BaseException:
+                self._missing_devices.reset()
+                raise
+            try:
+                await async_cleanup_missing_devices(self, indexed)
+            except Exception:
+                # A failed cleanup must not prevent normal network monitoring.
+                _LOGGER.exception("Automatic device cleanup failed; will retry")
+            return indexed
+
+    async def _async_collect_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
         self.refresh_diagnostics.attempt("tr064")
         try:

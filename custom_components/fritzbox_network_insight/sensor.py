@@ -243,6 +243,13 @@ async def async_setup_entry(
     @callback
     def _add_new_hosts() -> None:
         """Add entities for devices first seen during a later scan."""
+        retired = coordinator.retired_macs
+        known_macs.difference_update(retired)
+        registered_ip_macs.difference_update(retired)
+        wlan_macs.difference_update(retired)
+        for registered_set in (registered_connection_sensors, registered_wlan_metrics,
+                               registered_wlan_metadata):
+            registered_set.difference_update({key for key in registered_set if key[0] in retired})
         _prune_wlan_lan_sensors()
         new_entities: list[SensorEntity] = _router_metric_entities() + _refresh_entities()
         for mac in sorted((coordinator.data or {}).keys()):

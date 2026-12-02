@@ -1,3 +1,13 @@
+# Arbeitsstand – Automatische Gerätebereinigung (02.12.2026)
+
+- Branch `feature/automatic-device-cleanup`. Anlass: ehemaliges OpenCCU-Macvlan-Gerät `D8:3A:DD:BA:FD:84` nach Entfernen des Helpers nicht mehr in der FRITZ!Box vorhanden, HA-Gerät/Entitäten blieben als „Nicht gefunden“ erhalten.
+- Zentrale, automatische Bereinigung nach drei aufeinanderfolgenden vollständigen erfolgreichen TR-064-Abfragen. Vollständigkeit: Geräteanzahl vor und nach XML-Hostliste identisch, nicht leer, Anzahl normalisierter eindeutiger MACs identisch. Fehler, unbestätigte/inkonsistente Liste und Wiederkehr setzen die Serie zurück; Neustart beginnt bei null. Alle noch gemeldeten Geräte (auch offline/unbekannt) bleiben. MAC als einziger Löschschlüssel, keine IP-basierte Löschung; zentraler Router und globale Entitäten geschützt.
+- Registry-only Altgeräte werden auch nach Neustart erkannt. HA-Registry-APIs statt direkter .storage-Manipulation, ausschließlich eigene Entitäten und eigene Geräte; bei gemeinsamem Legacy-Gerät nur eigene Zuordnung lösen, fremde/Kind-Entitäten schützen. Registrierungs-Caches von Sensoren/Buttons zurücksetzen, erneutes Auftauchen legt stabile MAC-basierte Entitäten neu an. Fehler bei Speicherung verhindern Registry-Löschung und ermöglichen Wiederholung.
+- MAC-bezogene Identifikationen, Discovery-Ergebnisse, LLDP-/FDB-Bezüge, Port-Historie, persistierte Switch-Port-Telemetrie und Laufzeit-Caches bereinigen; explizite Benutzeroptionen und begrenzte DNS-PTR-Konflikthistorie bewusst erhalten (Schutz neuer IP-Besitzer). Rohe Quellen-Snapshots bleiben Diagnosebeobachtungen, keine aktuelle Zuordnung. Kein Löschen der HA-Recorder-Historie. Keine neue Topologieberechnung oder neue Oberfläche/Übersetzungsstrings.
+- Zusätzliche Regressionstests für Vollständigkeit, Ausfall, Offline/Unbekannt, Wiederkehr, IP-Wiederverwendung, Registry-Isolation, Persistenz. CI und Marketplace-Praxistest offen.
+
+---
+
 # Aktueller Entwicklungsstand – AVM LAN-Geschwindigkeitsangaben (02.12.2026)
 
 - Branch `feature/avm-lan-metrics` nach PR #75. Praxisausgabe des Home-Assistant-Geräts: TR-064 `InterfaceType=Ethernet`, `Active=1`, `X_AVM-DE_Port=2`, `X_AVM-DE_Speed=1000`; zentral ausgewählte AVM-Mesh-Verbindung zur 7590 AX, LAN:2. Die zuvor vorhandenen 1000 Mbit/s von SG3428 Port 1 sind lediglich dessen FDB-Erreichbarkeit, nicht die Geschwindigkeit dieses Geräts.
