@@ -210,6 +210,14 @@ def _custom_options(entity, metric):
         if (key in _DEFAULT_UNEXPOSED and set(value) == {"should_expose"}
                 and value["should_expose"] is False):
             continue
+        # The retired rate and utilization entities themselves suggested two
+        # decimals. HA stores this integration default in the public sensor
+        # options namespace, independently of any user display_precision.
+        if (key == "sensor" and metric in REDUNDANT_RATE_METRICS
+                and set(value) == {"suggested_display_precision"}
+                and type(value["suggested_display_precision"]) is int
+                and value["suggested_display_precision"] == 2):
+            continue
         # SensorEntity.get_initial_entity_options may initialize a private
         # unit suggestion, not the user-selected sensor unit.
         if (key == "sensor.private" and metric in {"rx_bytes", "tx_bytes", "rx_rate", "tx_rate"}

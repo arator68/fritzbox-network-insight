@@ -154,7 +154,8 @@ class RegistryPlanTests(unittest.TestCase):
                    "cloud.alexa": {"should_expose": False},
                    "cloud.google_assistant": {"should_expose": False}}
         active_rates = [entity(metric, index, disabled_by=None, aliases=[computed],
-                               options={**options, **({"sensor.private": {
+                               options={**options, "sensor": {"suggested_display_precision": 2},
+                                        **({"sensor.private": {
                                    "suggested_unit_of_measurement": "Mbit/s"}}
                                    if metric.endswith("_rate") else {})})
                         for index in (1, 49153, 49154, 49155, 49156, 49159, 49160,
@@ -186,6 +187,41 @@ class RegistryPlanTests(unittest.TestCase):
         self.assertEqual(m.optional_registry_plan(candidates, "entry", DOMAIN, OPTIONAL,
                          default_active_metrics=m.REDUNDANT_RATE_METRICS),
                          ({(MAC, 49153, "rx_bytes")}, []))
+
+    def test_observed_precision_metadata_is_not_customization(self):
+        computed = object()
+        options = {"sensor": {"suggested_display_precision": 2},
+                   "conversation": {"should_expose": False},
+                   "cloud.alexa": {"should_expose": False},
+                   "cloud.google_assistant": {"should_expose": False}}
+        candidates = [entity(metric, disabled_by=None, aliases=[computed],
+                             options=options, device_class=None, name=None,
+                             original_device_class=None,
+                             capabilities={"state_class": "measurement"})
+                      for metric in sorted(m.REDUNDANT_RATE_METRICS)]
+        self.assertEqual(m.optional_registry_plan(candidates, "entry", DOMAIN,
+                         OPTIONAL, computed_alias=computed,
+                         default_active_metrics=m.REDUNDANT_RATE_METRICS),
+                         (set(), [candidate.entity_id for candidate in candidates]))
+
+    def test_custom_precision_and_unrecognized_options_remain_protected(self):
+        for metric in m.REDUNDANT_RATE_METRICS:
+            for sensor_options in (
+                {"suggested_display_precision": 2, "display_precision": 2},
+                {"suggested_display_precision": 3},
+                {"suggested_display_precision": 2.0},
+                {"suggested_display_precision": "2"},
+                {"suggested_display_precision": 2, "unit_of_measurement": "kbit/s"},
+                {"suggested_display_precision": 2, "unknown": False},
+            ):
+                candidate = entity(metric, disabled_by=None,
+                                   options={"sensor": sensor_options})
+                self.assertEqual(m.optional_registry_plan([candidate], "entry",
+                    DOMAIN, OPTIONAL, default_active_metrics=m.REDUNDANT_RATE_METRICS),
+                    ({(MAC, 49153, metric)}, []))
+        # The exception must not apply to the older optional raw counters.
+        candidate = entity("rx_bytes", options={"sensor": {"suggested_display_precision": 2}})
+        self.assertEqual(self.plan(candidate), ({(MAC, 49153, "rx_bytes")}, []))
 
     def test_scope_and_exact_identity(self):
         candidates = [
