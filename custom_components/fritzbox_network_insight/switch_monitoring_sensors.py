@@ -8,11 +8,12 @@ import logging
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
 from .discovery.switch_monitoring import _read_monitoring, select_target
-from .switch_monitoring_model import CounterHistory, uint
+from .switch_monitoring_model import CounterHistory, uint, optional_registry_plan
 
 _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
@@ -209,6 +210,16 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     """Subscribe before the first interval; discover supported entities dynamically."""
     coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
     registered = set()
+    registry = er.async_get(hass)
+    optional_metrics = {metric for metric, spec in METRICS.items() if not spec[3]}
+    # Migrate only untouched, integration-disabled entities from the initial
+    # development build. Keep explicitly enabled/disabled or customized entities.
+    retained_optional, obsolete = optional_registry_plan(
+        er.async_entries_for_config_entry(registry, entry.entry_id),
+        entry.entry_id, DOMAIN, optional_metrics,
+    )
+    for entity_id in obsolete:
+        registry.async_remove(entity_id)
 
     @callback
     def add_entities():
@@ -225,6 +236,8 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
                 label = row.get("if_name") or row.get("if_description") or str(index)
                 for metric in METRICS:
                     identity = (mac, index, metric)
+                    if metric in optional_metrics and identity not in retained_optional:
+                        continue
                     if identity in registered or metric_value(row, metric) is None:
                         continue
                     registered.add(identity)
@@ -235,6 +248,8 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     @callback
     def parent_updated():
         registered.difference_update({key for key in registered if key[0] in parent.retired_macs})
+        retained_optional.difference_update({key for key in retained_optional
+                                             if key[0] in parent.retired_macs})
         coordinator.invalidate()
 
     entry.async_on_unload(parent.async_add_listener(parent_updated))

@@ -5,6 +5,7 @@ No topology, vendor heuristics, persistent baselines or device traffic attributi
 from __future__ import annotations
 
 import math
+import re
 
 MAX_SAMPLE_GAP = 180.0
 MIN_SAMPLE_GAP = 1.0
@@ -168,3 +169,41 @@ class CounterHistory:
         result = derive_snapshot(previous if previous_generation == target_generation else None, snapshot)
         self._previous[mac] = (target_generation, snapshot)
         return result
+
+
+# Legacy experimental optional entities had exactly this stable unique ID.
+_OPTIONAL_ID = re.compile(r"host_([0-9a-f]{12})_switch_if_([1-9][0-9]{0,9})_([a-z_]+)")
+_CUSTOM_FIELDS = ("name", "icon", "area_id", "labels", "aliases", "categories",
+                  "options", "hidden_by", "device_class")
+
+
+def optional_registry_plan(entries, entry_id, domain, optional_metrics):
+    """Plan a scoped migration without deleting user-enabled/customized entities.
+
+    New optional entities are not registered automatically. Raw fields remain
+    present in each interface status sensor. Retained legacy entities keep their
+    stable IDs, including explicit user-disabled ones.
+    """
+    retained = set()
+    obsolete = []
+    for entity in entries:
+        if (entity.config_entry_id != entry_id or entity.platform != domain
+                or entity.domain != "sensor"):
+            continue
+        match = _OPTIONAL_ID.fullmatch(entity.unique_id or "")
+        if match is None:
+            continue
+        compact, index_text, metric = match.groups()
+        index = int(index_text)
+        if metric not in optional_metrics or index >= 2 ** 31:
+            continue
+        mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
+        identity = (mac, index, metric)
+        expected_entity_id = f"sensor.{domain}_{compact}_switch_if_{index}_{metric}"
+        customized = (entity.entity_id != expected_entity_id
+                      or any(getattr(entity, key, None) for key in _CUSTOM_FIELDS))
+        if entity.disabled_by == "integration" and not customized:
+            obsolete.append(entity.entity_id)
+        else:
+            retained.add(identity)
+    return retained, obsolete
