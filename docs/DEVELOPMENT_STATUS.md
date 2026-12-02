@@ -1,3 +1,11 @@
+# Arbeitsstand – Weitere HA-Registry-Quellen (02.12.2026)
+
+- Feature-Branch `feature/vacuum-xiaomi-registry-sources`, [PR #74](https://github.com/arator68/fritzbox-network-insight/pull/74): sieben zusätzliche verifizierte Registry-Domains (`dreame_vacuum`, `roborock`, `xiaomi_miot`, `xiaomi_miio`, `ecovacs`, `androidtv`, `tasmota`); insgesamt 20 explizit zugelassene Quellen. Upstream-Gerätemetadaten geprüft. MAC muss im Netzwerk und im HA-Register übereinstimmen, Hersteller sowie Modell oder Modell-ID müssen vorhanden sein; keine Übernahme aus eigenen/geteilten oder widersprüchlichen Datensätzen. Bestehende Protokollinformationen haben Vorrang. Xiaomi Miot: eindeutige kombinierte Versionsangaben trennen, Proxy-Untergeräte nicht als unabhängige Quellen verwenden. Android-TV-Softwareversion nicht als Firmware ausgeben.
+- 17 zusätzliche Regressionstests im gesamten Feature-Branch. Keine zusätzlichen Cloud-Abfragen, Zugangsdaten, Bibliotheken, Änderungen an Topologie, Entity-IDs, Karte oder Konfiguration. VeSync, Tuya, LocalTuya und Tuya Local bleiben zurückgestellt.
+- CI für erweiterten Branch, manueller Marketplace-Pre-Release und HA-Praxistest offen; erst danach nach develop mergen.
+
+---
+
 # Aktueller Entwicklungsstand – CI-Wartung Node.js 24 (01.12.2026)
 
 - [PR #73](https://github.com/arator68/fritzbox-network-insight/pull/73) nach `develop` gemergt (Merge-Commit `6659d0d089d840e9c7df790f2cdd17a167d59ec5`).

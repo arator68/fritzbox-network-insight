@@ -117,6 +117,7 @@ DEVICE_IDENTITY_DOMAINS = frozenset({
     "shelly", "meross_lan", "reolink", "tapo_control", "tplink",
     "synology_dsm", "hue", "brother", "sonos", "esphome", "wled",
     "androidtv_remote", "samsungtv", "dreame_vacuum", "roborock", "xiaomi_miot",
+    "xiaomi_miio", "ecovacs", "androidtv", "tasmota",
 })
 IDENTITY_FIELDS = {
     "manufacturer": "device_manufacturer",
