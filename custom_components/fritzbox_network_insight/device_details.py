@@ -118,11 +118,15 @@ def details_from_host(host: Mapping[str, Any]) -> DeviceDetails:
         for raw_key, semantic_key in TR064_RAW_FIELDS.items():
             if raw_key in raw:
                 details.add(semantic_key, raw[raw_key], source="tr064")
+    if isinstance(raw, Mapping) and "X_AVM-DE_Port" in raw:
+        details.add("tr064_host_port", raw["X_AVM-DE_Port"], source="tr064",
+                    observed_at=host.get("tr064_observed_at"))
     # X_AVM-DE_Speed is a host-list rate, not a proven LAN port rate.
     # Do not mislabel WLAN host rates as LAN speeds or RX/TX rates.
     if isinstance(raw, Mapping) and "X_AVM-DE_Speed" in raw:
         details.add(
-            "tr064_host_speed_mbps", raw["X_AVM-DE_Speed"], source="tr064"
+            "tr064_host_speed_mbps", raw["X_AVM-DE_Speed"], source="tr064",
+            observed_at=host.get("tr064_observed_at")
         )
     return details
 

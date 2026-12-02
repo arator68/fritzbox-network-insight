@@ -13,7 +13,7 @@ from .device import normalize_mac
 from .wlan_connection_metadata import connection_metadata
 from .wlan_device_attributes import wlan_details_attribute
 from .wlan_metric_sensors import WLAN_METRICS, metric_observation
-from .lan_port_metadata import lan_port_reading
+from .lan_port_metadata import lan_port_reading, avm_lan_metrics
 
 
 def _signal(rows):
@@ -89,6 +89,7 @@ def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, de
                 unit = "dBm"
             result[key] = {**observation, "unit": unit}
     elif kind == "lan" or (kind == "unknown" and selected and selected.get("evidence") == "lldp_last_observed"):
+        result.update(avm_lan_metrics(mac, connection, snapshot, details))
         for key in ("switch_port", "port_speed"):
             value, attrs = lan_port_reading(mac, key, selected, snapshot, details)
             if value is not None:
