@@ -44,6 +44,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         node = next(n for n in ast.parse((ROOT / "switch_monitoring_sensors.py").read_text()).body
                     if isinstance(n, ast.ClassDef) and n.name == "SwitchMonitoringCoordinator")
         self.read = AsyncMock()
+        self.clock = 10.0
         self.entry = SimpleNamespace(entry_id="entry", options={"snmp_devices": {
             MAC: {"enabled": True}, OTHER: {"enabled": True}, THIRD: {"enabled": True}}})
         self.parent = SimpleNamespace(data={
@@ -63,6 +64,8 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "CounterHistory": model.CounterHistory, "_LOGGER": logging.getLogger(__name__),
               "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
               "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
+              "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
+              "monotonic": lambda: self.clock,
               "_read_monitoring": self.read}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
         self.coordinator = ns[node.name](None, self.entry, self.parent)
@@ -86,16 +89,62 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
         self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
 
-    async def test_busy_lock_drops_rates_and_skips_poll(self):
+    async def test_busy_lock_waits_then_samples_without_reset(self):
         self.read.return_value = snapshot(10, 100)
         await self.poll()
+        self.read.return_value = snapshot(70, 7600)
+        await self.parent._snmp_scan_lock.acquire()
+        asyncio.get_running_loop().call_soon(self.parent._snmp_scan_lock.release)
+        result = await self.poll()
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertEqual(result[MAC]["monitoring_refresh_status"], "observed")
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
+    async def test_busy_lock_defers_without_erasing_fresh_observations(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.clock = 70
+        self.read.return_value = {**snapshot(70, 7600), "completed_at": "original"}
+        second = await self.poll()
         self.read.reset_mock()
+        self.clock = 130
         async with self.parent._snmp_scan_lock:
-            self.assertEqual(await self.poll(), {})
+            deferred = await self.poll()
         self.read.assert_not_awaited()
-        self.read.return_value = snapshot(70, 200)
+        self.assertEqual(deferred[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
+        self.assertEqual(deferred[MAC]["completed_at"], "original")
+        self.assertEqual(deferred[MAC]["interfaces"], second[MAC]["interfaces"])
+        self.clock = 195
+        self.read.return_value = snapshot(195, 23225)
+        result = await self.poll()
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertEqual(result[MAC]["interfaces"][1]["rx_sample_seconds"], 125)
+
+    async def test_repeated_busy_lock_expires_observations_and_baseline(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.clock = 70
+        async with self.parent._snmp_scan_lock:
+            self.assertIn(MAC, await self.poll())
+            self.clock = 190
+            self.assertEqual(await self.poll(), {})
+        self.read.return_value = snapshot(195, 200)
         result = await self.poll()
         self.assertNotIn("rx_rate_mbps", result[MAC]["interfaces"][1])
+
+    async def test_busy_lock_never_retains_changed_or_failed_target(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.parent.data[MAC]["ip_address"] = "192.168.1.4"
+        self.clock = 70
+        async with self.parent._snmp_scan_lock:
+            deferred = await self.poll()
+        self.assertNotIn(MAC, deferred)
+        self.assertIn(OTHER, deferred)
+        self.read.return_value = {"result": "timeout"}
+        await self.poll()
+        async with self.parent._snmp_scan_lock:
+            self.assertEqual(await self.poll(), {})
 
     async def test_disabled_changed_ip_and_retired_clear_data(self):
         self.read.return_value = snapshot(10, 100)

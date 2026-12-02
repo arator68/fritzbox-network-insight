@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 import logging
+from time import monotonic
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.core import callback
@@ -13,11 +14,12 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .const import DOMAIN
 from .discovery.switch_monitoring import _read_monitoring, select_target
-from .switch_monitoring_model import CounterHistory, uint, optional_registry_plan
+from .switch_monitoring_model import CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP
 
 _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
 MAX_PARALLEL_SWITCHES = 2
+SNMP_LOCK_WAIT = 15
 
 # field -> (snapshot key, unit, device class, default enabled)
 METRICS = {
@@ -52,6 +54,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self.history = CounterHistory()
         # Generation only in memory; no settings or secrets in published data.
         self._generations = {}
+        self._last_observed = {}
         self._revision = 0
 
     def target(self, mac):
@@ -82,6 +85,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             for mac in invalid:
                 self.history.forget(mac)
                 self._generations.pop(mac, None)
+                self._last_observed.pop(mac, None)
             self.data = {mac: value for mac, value in previous.items() if mac not in invalid}
             self.async_update_listeners()
 
@@ -90,11 +94,9 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self.history.retain(targets)
         self._generations = {mac: generation for mac, generation in self._generations.items()
                              if mac in targets}
+        self._last_observed = {mac: observed for mac, observed in self._last_observed.items()
+                               if mac in targets}
         if not targets:
-            return {}
-        if self.parent._snmp_scan_lock.locked():
-            self.history.retain(())
-            self._generations.clear()
             return {}
         semaphore = asyncio.Semaphore(MAX_PARALLEL_SWITCHES)
         revision = self._revision
@@ -111,21 +113,57 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                     snapshot = {"result": "snmp_error"}
             return mac, target, snapshot
 
-        async with self.parent._snmp_scan_lock:
+        # A busy local lock is not a failed SNMP measurement. Wait for the
+        # topology reader, with a bound so polling cannot hang indefinitely.
+        lock = self.parent._snmp_scan_lock
+        try:
+            async with asyncio.timeout(SNMP_LOCK_WAIT):
+                await lock.acquire()
+        except TimeoutError:
+            return self._deferred_snapshot(targets, revision)
+        try:
             samples = await asyncio.gather(*(sample(mac, target) for mac, target in targets.items()))
+        finally:
+            lock.release()
         # A concurrent main scan might have removed or changed a target.
         if revision != self._revision:
             self.history.retain(())
             self._generations.clear()
+            self._last_observed.clear()
             return {}
         result = {}
         for mac, target, snapshot in samples:
             if self.target(mac) != target:
                 self.history.forget(mac)
                 self._generations.pop(mac, None)
+                self._last_observed.pop(mac, None)
                 continue
             self._generations[mac] = target
             result[mac] = self.history.observe(mac, target, snapshot)
+            if snapshot.get("result") in {"ok", "partial"}:
+                self._last_observed[mac] = monotonic()
+                result[mac]["monitoring_refresh_status"] = "observed"
+            else:
+                self._last_observed.pop(mac, None)
+                result[mac]["monitoring_refresh_status"] = "failed"
+        return result
+
+    def _deferred_snapshot(self, targets, revision):
+        """Keep bounded last observations on local contention, not on SNMP failure."""
+        now = monotonic()
+        result = {}
+        if revision == self._revision:
+            for mac, snapshot in (self.data or {}).items():
+                observed = self._last_observed.get(mac)
+                if (mac in targets and mac not in self.parent.retired_macs
+                        and self.target(mac) == targets[mac] == self._generations.get(mac)
+                        and observed is not None and 0 <= now - observed < MAX_SAMPLE_GAP
+                        and snapshot.get("result") in {"ok", "partial"}):
+                    # Preserve original completed_at and measurement interval.
+                    result[mac] = {**snapshot, "monitoring_refresh_status": "deferred_snmp_busy"}
+        self.history.retain(result)
+        self._generations = {mac: self._generations[mac] for mac in result}
+        self._last_observed = {mac: self._last_observed[mac] for mac in result}
         return result
 
 
@@ -190,7 +228,8 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         snapshot = self._snapshot()
-        attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at")}
+        attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at"),
+                      "monitoring_refresh_status": snapshot.get("monitoring_refresh_status")}
         if self._index is not None:
             row = self._row()
             if self._metric == "status":
