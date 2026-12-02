@@ -1,6 +1,6 @@
 """On-demand read-only standard SNMP monitoring diagnostics.
 
-No topology inference, sensor creation, persistent state or background polling.
+Shared read-only reader for diagnostics and independently scheduled monitoring.
 RFC 2863 (IF-MIB), RFC 3635 (EtherLike-MIB), RFC 3418 (SNMPv2-MIB).
 """
 from __future__ import annotations
@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Mapping
 from datetime import datetime, timezone
 import ipaddress
+from time import monotonic
 
 from ..device import normalize_mac
 
@@ -31,6 +32,8 @@ COLUMNS = {
     "if_type": (f"{IF_TABLE}.3", "positive"),
     "if_admin_status": (f"{IF_TABLE}.7", "admin"),
     "if_oper_status": (f"{IF_TABLE}.8", "oper"),
+    "if_last_change_ticks": (f"{IF_TABLE}.9", "uint32"),
+    "if_connector_present": (f"{IFX_TABLE}.17", "connector"),
     "if_high_speed_mbps": (f"{IFX_TABLE}.15", "uint32"),
     "if_speed_bps": (f"{IF_TABLE}.5", "uint32"),
     "if_hc_in_octets": (f"{IFX_TABLE}.6", "counter64"),
@@ -50,6 +53,7 @@ ENUMS = {
     "oper": {1: "up", 2: "down", 3: "testing", 4: "unknown", 5: "dormant",
              6: "not_present", 7: "lower_layer_down"},
     "duplex": {1: "unknown", 2: "half", 3: "full"},
+    "connector": {1: True, 2: False},
 }
 EXCEPTIONS = {"NoSuchObject", "NoSuchInstance", "EndOfMibView"}
 
@@ -130,19 +134,28 @@ def assemble_interfaces(columns):
 async def collect_standard_monitoring(read_scalar, read_column):
     """Build one timestamped snapshot with independent per-column outcomes."""
     started = datetime.now(timezone.utc).isoformat()
+    uptime_started = monotonic()
     uptime, uptime_status = await read_scalar(SYS_UPTIME)
+    uptime_sample = monotonic()
+    sample_times = {}
     values = {}
     statuses = {"sys_up_time": uptime_status}
     semaphore = asyncio.Semaphore(MAX_PARALLEL_COLUMNS)
 
     async def probe(field, base, kind):
         async with semaphore:
+            before = monotonic()
             raw, status = await read_column(base)
+            after = monotonic()
         if status == "ok":
+            sample_times[field] = (before + after) / 2
             values[field], status = parse_column(base, kind, raw)
         statuses[field] = status
 
     await asyncio.gather(*(probe(field, *spec) for field, spec in COLUMNS.items()))
+    end_uptime, end_status = await read_scalar(SYS_UPTIME)
+    end_sample = monotonic()
+    statuses["sys_up_time_end"] = end_status
     rows, interface_status = assemble_interfaces(values)
     result = {
         "result": "ok" if rows else "partial" if uptime is not None else "unavailable",
@@ -153,6 +166,10 @@ async def collect_standard_monitoring(read_scalar, read_column):
         "interface_count": len(rows),
         "columns": statuses,
         "interfaces": rows,
+        "_sample_times": sample_times,
+        "_uptime_sample": (uptime_started + uptime_sample) / 2,
+        "_uptime_end_sample": end_sample,
+        "_uptime_end_ticks": end_uptime,
     }
     if uptime is not None:
         result["snmp_agent_uptime_ticks"] = uptime
@@ -282,4 +299,5 @@ async def async_switch_monitoring_diagnostics(coordinators, entry_id, requested_
             result = await asyncio.to_thread(lambda: asyncio.run(_read_monitoring(ip, settings)))
         except Exception:
             return {"result": "snmp_error"}
-    return {"mac": normalize_mac(requested_mac), "ip_address": str(ip), **result}
+    return {"mac": normalize_mac(requested_mac), "ip_address": str(ip),
+            **{key: value for key, value in result.items() if not key.startswith("_")}}

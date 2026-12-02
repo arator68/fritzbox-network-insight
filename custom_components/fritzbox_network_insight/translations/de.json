@@ -170,6 +170,62 @@
       },
       "refresh_tplink": {
         "name": "Letzte TP-Link-Erkennung"
+      },
+      "switch_agent_uptime": {
+        "name": "SNMP-Betriebszeit"
+      },
+      "switch_if_status": {
+        "name": "{interface} Verbindungsstatus",
+        "state": {
+          "up": "Verbunden",
+          "down": "Getrennt",
+          "testing": "Test",
+          "unknown": "Unbekannt",
+          "dormant": "Ruhend",
+          "not_present": "Nicht vorhanden",
+          "lower_layer_down": "Untergeordnete Verbindung getrennt"
+        }
+      },
+      "switch_if_rx_rate": {
+        "name": "{interface} RX-Datenrate"
+      },
+      "switch_if_tx_rate": {
+        "name": "{interface} TX-Datenrate"
+      },
+      "switch_if_rx_utilization": {
+        "name": "{interface} RX-Auslastung"
+      },
+      "switch_if_tx_utilization": {
+        "name": "{interface} TX-Auslastung"
+      },
+      "switch_if_rx_bytes": {
+        "name": "{interface} Empfangene Bytes"
+      },
+      "switch_if_tx_bytes": {
+        "name": "{interface} Gesendete Bytes"
+      },
+      "switch_if_rx_errors": {
+        "name": "{interface} Empfangsfehler"
+      },
+      "switch_if_tx_errors": {
+        "name": "{interface} Sendefehler"
+      },
+      "switch_if_rx_discards": {
+        "name": "{interface} Verworfene Empfangspakete"
+      },
+      "switch_if_tx_discards": {
+        "name": "{interface} Verworfene Sendepakete"
+      },
+      "switch_if_fcs_errors": {
+        "name": "{interface} FCS-Fehler"
+      },
+      "switch_if_duplex": {
+        "name": "{interface} Duplex",
+        "state": {
+          "full": "Vollduplex",
+          "half": "Halbduplex",
+          "unknown": "Unbekannt"
+        }
       }
     }
   },

@@ -1,0 +1,170 @@
+"""Pure standard SNMP counter continuity and per-interface telemetry.
+
+No topology, vendor heuristics, persistent baselines or device traffic attribution.
+"""
+from __future__ import annotations
+
+import math
+
+MAX_SAMPLE_GAP = 180.0
+MIN_SAMPLE_GAP = 1.0
+COUNTERS = {"rx": "if_hc_in_octets", "tx": "if_hc_out_octets"}
+UPTIME = "snmp_agent_uptime_ticks"
+DISCONTINUITY = "if_counter_discontinuity_ticks"
+LAST_CHANGE = "if_last_change_ticks"
+
+
+def uint(value, bits=32):
+    if type(value) is int:
+        number = value
+    elif (isinstance(value, str) and value.isascii() and value.isdecimal()
+          and len(value) <= 20):
+        number = int(value)
+    else:
+        return None
+    return number if 0 <= number < 2 ** bits else None
+
+
+def number(value):
+    return value if type(value) in (float, int) and math.isfinite(value) else None
+
+
+def speed_bps(row):
+    high = uint(row.get("if_high_speed_mbps"))
+    legacy = uint(row.get("if_speed_bps"))
+    if high:
+        return high * 1_000_000
+    if legacy and legacy != 2 ** 32 - 1:
+        return legacy
+    return None
+
+
+def uptime_continuous(before, after, elapsed):
+    a, b = uint(before), uint(after)
+    if a is None or b is None or elapsed is None or elapsed < 0:
+        return False
+    # Deliberately suppress rates on 32-bit uptime wrap as well as restarts.
+    # A small tolerance covers response latency and TimeTicks quantization.
+    return b >= a and abs((b - a) / 100 - elapsed) <= max(2.0, elapsed * 0.05)
+
+
+def epoch_valid(snapshot):
+    start = number(snapshot.get("_uptime_sample"))
+    end = number(snapshot.get("_uptime_end_sample"))
+    return (start is not None and end is not None
+            and uptime_continuous(snapshot.get(UPTIME), snapshot.get("_uptime_end_ticks"),
+                                  end - start))
+
+
+def same_epoch(previous, current):
+    start = number(previous.get("_uptime_sample"))
+    end = number(current.get("_uptime_sample"))
+    return (epoch_valid(previous) and epoch_valid(current)
+            and start is not None and end is not None
+            and MIN_SAMPLE_GAP <= end - start <= MAX_SAMPLE_GAP
+            and uptime_continuous(previous.get(UPTIME), current.get(UPTIME), end - start))
+
+
+def index_rows(snapshot):
+    output = {}
+    duplicates = set()
+    for row in snapshot.get("interfaces", []):
+        if not isinstance(row, dict):
+            continue
+        index = row.get("if_index")
+        if type(index) is not int or not 0 < index < 2 ** 31:
+            continue
+        if index in output:
+            duplicates.add(index)
+        output[index] = row
+    return {index: row for index, row in output.items() if index not in duplicates}
+
+
+def stable_interface(previous, current):
+    if (previous.get("if_oper_status") != "up" or current.get("if_oper_status") != "up"
+            or previous.get("if_admin_status") != "up" or current.get("if_admin_status") != "up"):
+        return False
+    if not (previous.get("if_name") or previous.get("if_description")):
+        return False
+    if any(previous.get(field) != current.get(field) for field in
+           ("if_name", "if_description", "if_type", "if_connector_present",
+            "dot3_duplex_status")):
+        return False
+    # Do not assume missing discontinuity or link-change markers mean zero.
+    for field in (DISCONTINUITY, LAST_CHANGE):
+        old, new = uint(previous.get(field)), uint(current.get(field))
+        if old is None or new is None or old != new:
+            return False
+    speed = speed_bps(current)
+    return speed is not None and speed == speed_bps(previous)
+
+
+def rate_for(field, previous_row, row, previous, current):
+    before = uint(previous_row.get(field), 64)
+    after = uint(row.get(field), 64)
+    t0 = number(previous.get("_sample_times", {}).get(field))
+    t1 = number(current.get("_sample_times", {}).get(field))
+    if before is None or after is None or after < before or t0 is None or t1 is None:
+        return None
+    elapsed = t1 - t0
+    if not MIN_SAMPLE_GAP <= elapsed <= MAX_SAMPLE_GAP:
+        return None
+    # Counter walks are timestamped at their midpoint, not at the configured interval.
+    bps = (after - before) * 8 / elapsed
+    speed = speed_bps(row)
+    if speed is None or bps > speed:
+        return None
+    return bps, elapsed
+
+
+def derive_snapshot(previous, current):
+    """Only current valid values; never copy previous values into a new sample."""
+    result = {key: value for key, value in current.items()
+              if not key.startswith("_") and key != "interfaces"}
+    rows = index_rows(current)
+    old = index_rows(previous) if previous else {}
+    epoch = bool(previous and same_epoch(previous, current))
+    interfaces = {}
+    for index, row in rows.items():
+        measured = dict(row)
+        connector = row.get("if_connector_present")
+        measured["interface_scope"] = ("physical_connector" if connector is True
+                                       else "no_physical_connector" if connector is False
+                                       else "unknown")
+        speed = speed_bps(row)
+        if speed is not None:
+            measured["reported_speed_bps"] = speed
+        if epoch and index in old and stable_interface(old[index], row):
+            for direction, field in COUNTERS.items():
+                rate = rate_for(field, old[index], row, previous, current)
+                if rate is not None:
+                    bps, elapsed = rate
+                    measured[f"{direction}_rate_mbps"] = round(bps / 1_000_000, 6)
+                    measured[f"{direction}_utilization_percent"] = round(bps / speed * 100, 4)
+                    measured[f"{direction}_sample_seconds"] = round(elapsed, 3)
+        interfaces[index] = measured
+    result["interfaces"] = interfaces
+    return result
+
+
+class CounterHistory:
+    """Runtime-only baseline per MAC and current target generation."""
+
+    def __init__(self):
+        self._previous = {}
+
+    def forget(self, mac):
+        self._previous.pop(mac, None)
+
+    def retain(self, macs):
+        for mac in set(self._previous) - set(macs):
+            self.forget(mac)
+
+    def observe(self, mac, target_generation, snapshot):
+        previous_generation, previous = self._previous.get(mac, (None, None))
+        if (snapshot.get("result") != "ok" or not epoch_valid(snapshot)):
+            self.forget(mac)
+            return derive_snapshot(None, snapshot)
+        result = derive_snapshot(previous if previous_generation == target_generation else None, snapshot)
+        self._previous[mac] = (target_generation, snapshot)
+        return result

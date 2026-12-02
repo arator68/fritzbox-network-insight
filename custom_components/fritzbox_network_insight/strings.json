@@ -170,6 +170,62 @@
       },
       "refresh_tplink": {
         "name": "Last TP-Link discovery"
+      },
+      "switch_agent_uptime": {
+        "name": "SNMP agent uptime"
+      },
+      "switch_if_status": {
+        "name": "{interface} link status",
+        "state": {
+          "up": "Up",
+          "down": "Down",
+          "testing": "Testing",
+          "unknown": "Unknown",
+          "dormant": "Dormant",
+          "not_present": "Not present",
+          "lower_layer_down": "Lower layer down"
+        }
+      },
+      "switch_if_rx_rate": {
+        "name": "{interface} RX rate"
+      },
+      "switch_if_tx_rate": {
+        "name": "{interface} TX rate"
+      },
+      "switch_if_rx_utilization": {
+        "name": "{interface} RX utilization"
+      },
+      "switch_if_tx_utilization": {
+        "name": "{interface} TX utilization"
+      },
+      "switch_if_rx_bytes": {
+        "name": "{interface} received bytes"
+      },
+      "switch_if_tx_bytes": {
+        "name": "{interface} transmitted bytes"
+      },
+      "switch_if_rx_errors": {
+        "name": "{interface} receive errors"
+      },
+      "switch_if_tx_errors": {
+        "name": "{interface} transmit errors"
+      },
+      "switch_if_rx_discards": {
+        "name": "{interface} receive discards"
+      },
+      "switch_if_tx_discards": {
+        "name": "{interface} transmit discards"
+      },
+      "switch_if_fcs_errors": {
+        "name": "{interface} FCS errors"
+      },
+      "switch_if_duplex": {
+        "name": "{interface} duplex",
+        "state": {
+          "full": "Full duplex",
+          "half": "Half duplex",
+          "unknown": "Unknown"
+        }
       }
     }
   },

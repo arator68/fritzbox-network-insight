@@ -1,0 +1,241 @@
+"""Independent periodic standard SNMP switch monitoring and HA sensors."""
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+import logging
+
+from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
+from homeassistant.core import callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
+
+from .const import DOMAIN
+from .discovery.switch_monitoring import _read_monitoring, select_target
+from .switch_monitoring_model import CounterHistory, uint
+
+_LOGGER = logging.getLogger(__name__)
+SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
+MAX_PARALLEL_SWITCHES = 2
+
+# field -> (snapshot key, unit, device class, default enabled)
+METRICS = {
+    "status": ("if_oper_status", None, SensorDeviceClass.ENUM, True),
+    "rx_rate": ("rx_rate_mbps", "Mbit/s", SensorDeviceClass.DATA_RATE, True),
+    "tx_rate": ("tx_rate_mbps", "Mbit/s", SensorDeviceClass.DATA_RATE, True),
+    "rx_utilization": ("rx_utilization_percent", "%", None, True),
+    "tx_utilization": ("tx_utilization_percent", "%", None, True),
+    "rx_bytes": ("if_hc_in_octets", "B", SensorDeviceClass.DATA_SIZE, False),
+    "tx_bytes": ("if_hc_out_octets", "B", SensorDeviceClass.DATA_SIZE, False),
+    "rx_errors": ("if_in_errors", None, None, False),
+    "tx_errors": ("if_out_errors", None, None, False),
+    "rx_discards": ("if_in_discards", None, None, False),
+    "tx_discards": ("if_out_discards", None, None, False),
+    "fcs_errors": ("dot3_fcs_errors", None, None, False),
+    "duplex": ("dot3_duplex_status", None, SensorDeviceClass.ENUM, False),
+}
+COUNTER_METRICS = {"rx_bytes", "tx_bytes", "rx_errors", "tx_errors", "rx_discards",
+                   "tx_discards", "fcs_errors"}
+STATUS_OPTIONS = ["up", "down", "testing", "unknown", "dormant", "not_present", "lower_layer_down"]
+
+
+class SwitchMonitoringCoordinator(DataUpdateCoordinator):
+    """Do not couple expensive monitoring to the main host/topology refresh."""
+
+    def __init__(self, hass, entry, parent):
+        super().__init__(hass, _LOGGER, config_entry=entry,
+                         name=f"{DOMAIN}_switch_monitoring_{entry.entry_id}",
+                         update_interval=SWITCH_SCAN_INTERVAL)
+        self.parent = parent
+        self.entry = entry
+        self.history = CounterHistory()
+        # Generation only in memory; no settings or secrets in published data.
+        self._generations = {}
+        self._revision = 0
+
+    def target(self, mac):
+        host = (self.parent.data or {}).get(mac, {})
+        if host.get("device_type") != "switch":
+            return None
+        _, ip, settings, error = select_target({self.entry.entry_id: self.parent},
+                                               self.entry.entry_id, mac)
+        return None if error else (ip, settings)
+
+    def targets(self):
+        configured = self.entry.options.get("snmp_devices", {})
+        if not isinstance(configured, dict):
+            return {}
+        return {mac: target for mac in sorted(configured)
+                if (target := self.target(mac)) is not None}
+
+    @callback
+    def invalidate(self):
+        """Immediately discard retired, disabled, failed or changed host identities."""
+        targets = self.targets()
+        previous = self.data or {}
+        invalid = {mac for mac in set(previous) | set(self._generations)
+                   if mac not in targets or self._generations.get(mac) != targets[mac]
+                   or mac in self.parent.retired_macs}
+        if invalid:
+            self._revision += 1
+            for mac in invalid:
+                self.history.forget(mac)
+                self._generations.pop(mac, None)
+            self.data = {mac: value for mac, value in previous.items() if mac not in invalid}
+            self.async_update_listeners()
+
+    async def _async_update_data(self):
+        targets = self.targets()
+        self.history.retain(targets)
+        self._generations = {mac: generation for mac, generation in self._generations.items()
+                             if mac in targets}
+        if not targets:
+            return {}
+        if self.parent._snmp_scan_lock.locked():
+            self.history.retain(())
+            self._generations.clear()
+            return {}
+        semaphore = asyncio.Semaphore(MAX_PARALLEL_SWITCHES)
+        revision = self._revision
+
+        async def sample(mac, target):
+            ip, settings = target
+            async with semaphore:
+                if self.target(mac) != target:
+                    return mac, target, {"result": "target_changed"}
+                try:
+                    snapshot = await asyncio.to_thread(
+                        lambda: asyncio.run(_read_monitoring(ip, settings)))
+                except Exception:
+                    snapshot = {"result": "snmp_error"}
+            return mac, target, snapshot
+
+        async with self.parent._snmp_scan_lock:
+            samples = await asyncio.gather(*(sample(mac, target) for mac, target in targets.items()))
+        # A concurrent main scan might have removed or changed a target.
+        if revision != self._revision:
+            self.history.retain(())
+            self._generations.clear()
+            return {}
+        result = {}
+        for mac, target, snapshot in samples:
+            if self.target(mac) != target:
+                self.history.forget(mac)
+                self._generations.pop(mac, None)
+                continue
+            self._generations[mac] = target
+            result[mac] = self.history.observe(mac, target, snapshot)
+        return result
+
+
+def metric_value(row, metric):
+    value = row.get(METRICS[metric][0])
+    if metric in COUNTER_METRICS:
+        return uint(value, 64 if metric in {"rx_bytes", "tx_bytes"} else 32)
+    return value
+
+
+class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
+    """One current standard metric on the switch, not a downstream end device."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, mac, index, metric, interface=None):
+        super().__init__(coordinator)
+        self._mac, self._index, self._metric = mac, index, metric
+        compact = mac.replace(":", "").lower()
+        suffix = "switch_agent_uptime" if index is None else f"switch_if_{index}_{metric}"
+        self._attr_unique_id = f"host_{compact}_{suffix}"
+        self.entity_id = f"sensor.{DOMAIN}_{compact}_{suffix}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, mac)}, connections={("mac", mac)})
+        if index is None:
+            self._attr_translation_key = "switch_agent_uptime"
+            self._attr_native_unit_of_measurement = "s"
+            self._attr_device_class = SensorDeviceClass.DURATION
+            self._attr_icon = "mdi:clock-outline"
+        else:
+            self._attr_translation_key = f"switch_if_{metric}"
+            self._attr_translation_placeholders = {"interface": interface}
+            _, unit, device_class, enabled = METRICS[metric]
+            self._attr_native_unit_of_measurement = unit
+            self._attr_device_class = device_class
+            self._attr_entity_registry_enabled_default = enabled
+            if metric == "status":
+                self._attr_options = STATUS_OPTIONS
+            elif metric == "duplex":
+                self._attr_options = ["unknown", "half", "full"]
+            elif metric.endswith(("_rate", "_utilization")):
+                self._attr_state_class = SensorStateClass.MEASUREMENT
+                self._attr_suggested_display_precision = 2
+            # Raw counters are not lifetime totals and may wrap; no TOTAL
+            # state class until wrap/reset handling is explicitly implemented.
+
+    def _snapshot(self):
+        return (self.coordinator.data or {}).get(self._mac, {})
+
+    def _row(self):
+        return self._snapshot().get("interfaces", {}).get(self._index, {})
+
+    @property
+    def native_value(self):
+        if self._index is None:
+            return self._snapshot().get("snmp_agent_uptime_seconds")
+        return metric_value(self._row(), self._metric)
+
+    @property
+    def available(self):
+        return super().available and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        snapshot = self._snapshot()
+        attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at")}
+        if self._index is not None:
+            row = self._row()
+            if self._metric == "status":
+                attributes.update(row)
+            else:
+                attributes.update({key: row.get(key) for key in
+                                   ("if_index", "if_name", "if_description", "interface_scope",
+                                    "reported_speed_bps")})
+                if self._metric.endswith(("_rate", "_utilization")):
+                    direction = self._metric.split("_", 1)[0]
+                    attributes["sample_seconds"] = row.get(f"{direction}_sample_seconds")
+                    attributes["measurement_scope"] = "switch_interface"
+        return {key: value for key, value in attributes.items() if value is not None}
+
+
+def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
+    """Subscribe before the first interval; discover supported entities dynamically."""
+    coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
+    registered = set()
+
+    @callback
+    def add_entities():
+        registered.difference_update({key for key in registered if key[0] in parent.retired_macs})
+        new = []
+        for mac, snapshot in sorted((coordinator.data or {}).items()):
+            if mac in parent.retired_macs:
+                continue
+            identity = (mac, None, "uptime")
+            if snapshot.get("snmp_agent_uptime_seconds") is not None and identity not in registered:
+                registered.add(identity)
+                new.append(SwitchMonitoringSensor(coordinator, mac, None, "uptime"))
+            for index, row in snapshot.get("interfaces", {}).items():
+                label = row.get("if_name") or row.get("if_description") or str(index)
+                for metric in METRICS:
+                    identity = (mac, index, metric)
+                    if identity in registered or metric_value(row, metric) is None:
+                        continue
+                    registered.add(identity)
+                    new.append(SwitchMonitoringSensor(coordinator, mac, index, metric, label))
+        if new:
+            async_add_entities(new)
+
+    @callback
+    def parent_updated():
+        registered.difference_update({key for key in registered if key[0] in parent.retired_macs})
+        coordinator.invalidate()
+
+    entry.async_on_unload(parent.async_add_listener(parent_updated))
+    entry.async_on_unload(coordinator.async_add_listener(add_entities))

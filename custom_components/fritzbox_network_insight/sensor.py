@@ -30,6 +30,7 @@ from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
 from .wlan_metric_sensors import WLAN_METRICS, metric_observation
 from .wlan_connection_metadata import connection_metadata
+from .switch_monitoring_sensors import async_setup_switch_monitoring
 
 VISIBLE_WLAN_METRICS = (
     "channel", "channel_width", "signal_strength",
@@ -294,6 +295,7 @@ async def async_setup_entry(
             async_add_entities(new_entities)
 
     entry.async_on_unload(coordinator.async_add_listener(_add_new_hosts))
+    async_setup_switch_monitoring(hass, entry, coordinator, async_add_entities)
 
 
 def _host_ip(host):
