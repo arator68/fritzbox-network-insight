@@ -10,6 +10,13 @@ def normalize_mac(value):
     return value if re.fullmatch(r"[0-9a-f]{12}", value) else None
 
 
+def _proxy_marker(device, domains):
+    """Keep Xiaomi gateway children visible diagnostically, but not trusted."""
+    if "xiaomi_miot" in domains and getattr(device, "via_device_id", None):
+        return {"proxied": True}
+    return {}
+
+
 def registry_observations(devices, entry_domains):
     matches = {}
     for device in devices:
@@ -28,6 +35,7 @@ def registry_observations(devices, entry_domains):
         if len(candidates) != 1:
             result[mac] = {"status": "ambiguous", "candidates": [
                 {"integrations": domains, "own_registry": own,
+                 **_proxy_marker(device, domains),
                  "metadata": {field: value for field in FIELDS
                               if isinstance(value := getattr(device, field, None), str) and value.strip()}}
                 for device, domains, own in candidates
@@ -37,6 +45,7 @@ def registry_observations(devices, entry_domains):
         result[mac] = {
             "status": "shared_registry" if own else "external_registry",
             "integrations": domains,
+            **_proxy_marker(device, domains),
             "metadata": {field: value for field in FIELDS
                          if isinstance(value := getattr(device, field, None), str) and value.strip()},
         }
@@ -82,9 +91,10 @@ def resolve_registry_software(observation, identification):
     versions = {}
     for candidate in candidates:
         domains = candidate.get("integrations", [])
-        if candidate.get("own_registry") or len(domains) != 1 or DOMAIN in domains:
+        if (candidate.get("own_registry") or candidate.get("proxied")
+                or len(domains) != 1 or DOMAIN in domains):
             continue
-        metadata = candidate.get("metadata", {})
+        metadata = _source_metadata(domains[0], candidate.get("metadata", {}))
         if (_normalized_identity(metadata.get("manufacturer")) != manufacturer
                 or model not in {_normalized_model(metadata.get("model")),
                                  _normalized_model(metadata.get("model_id"))}
@@ -106,7 +116,7 @@ def resolve_registry_software(observation, identification):
 DEVICE_IDENTITY_DOMAINS = frozenset({
     "shelly", "meross_lan", "reolink", "tapo_control", "tplink",
     "synology_dsm", "hue", "brother", "sonos", "esphome", "wled",
-    "androidtv_remote", "samsungtv",
+    "androidtv_remote", "samsungtv", "dreame_vacuum", "roborock", "xiaomi_miot",
 })
 IDENTITY_FIELDS = {
     "manufacturer": "device_manufacturer",
@@ -121,6 +131,37 @@ IDENTITY_FIELDS = {
 def _usable_value(value):
     return (isinstance(value, str) and 0 < len(value.strip()) <= 256
             and value.strip().casefold() not in {"unknown", "none", "n/a", "not available", "unbekannt"})
+
+
+# Xiaomi Miot's sw_version is formatted as firmware[@hardware][ updater].
+# Only accept the upstream format when its components are unambiguous.
+_XIAOMI_VERSION = re.compile(
+    r"(?P<software>[0-9][0-9A-Za-z._+-]*)"
+    r"(?:@(?P<hardware>[0-9A-Za-z][0-9A-Za-z._+-]*))?"
+    r"(?: (?:🛜|☁️|\(local\)|\(cloud\)))?"
+)
+
+
+def _source_metadata(domain, metadata):
+    """Return safe source fields without altering the raw registry observation."""
+    if domain != "xiaomi_miot":
+        return metadata
+    result = dict(metadata)
+    version = result.pop("sw_version", None)
+    if not _usable_value(version):
+        return result
+    match = _XIAOMI_VERSION.fullmatch(version.strip())
+    if not match:
+        return result
+    result["sw_version"] = match["software"]
+    hardware = match["hardware"]
+    if _usable_value(hardware):
+        existing = result.get("hw_version")
+        if not _usable_value(existing):
+            result["hw_version"] = hardware
+        elif existing.strip() != hardware:
+            result.pop("hw_version", None)
+    return result
 
 
 def resolve_registry_identity(observation, authoritative):
@@ -141,9 +182,10 @@ def resolve_registry_identity(observation, authoritative):
     trusted = []
     for candidate in candidates:
         domains = candidate.get("integrations", [])
-        if candidate.get("own_registry") or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS:
+        if (candidate.get("own_registry") or candidate.get("proxied")
+                or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS):
             continue
-        metadata = candidate.get("metadata", {})
+        metadata = _source_metadata(domains[0], candidate.get("metadata", {}))
         if not _usable_value(metadata.get("manufacturer")) or not any(
             _usable_value(metadata.get(key)) for key in ("model", "model_id")
         ):

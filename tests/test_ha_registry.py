@@ -680,3 +680,134 @@ class AdditionalNetworkRegistryIdentityTests(unittest.TestCase):
                 device = self.device(domain, self.mac, **metadata)
                 device.config_entries.add(module.DOMAIN + "-entry")
                 self.assertEqual(self.resolve([device]), ({}, {}))
+
+
+class VacuumXiaomiRegistryIdentityTests(unittest.TestCase):
+    mac = "AA:BB:CC:DD:EE:06"
+    fixtures = {
+        "dreame_vacuum": {"manufacturer": "Dreame", "model": "dreame.vacuum.test",
+                          "serial_number": "TEST-DREAME", "sw_version": "4.3.9",
+                          "hw_version": "test-hardware"},
+        "roborock": {"manufacturer": "Roborock", "model": "roborock.vacuum.test",
+                     "model_id": "roborock.vacuum.test", "serial_number": "TEST-ROBOROCK",
+                     "sw_version": "3.2.1"},
+        "xiaomi_miot": {"manufacturer": "example", "model": "example.device.test",
+                        "sw_version": "2.1.8"},
+    }
+
+    def device(self, domain, mac=None, **overrides):
+        return SimpleNamespace(
+            config_entries={domain + "-entry"},
+            identifiers={(domain, "test-identifier")},
+            connections={("mac", mac)} if mac else set(),
+            name="same-name", **{**self.fixtures[domain], **overrides},
+        )
+
+    def observe(self, *devices):
+        domains = {entry: entry.removesuffix("-entry")
+                   for device in devices for entry in device.config_entries}
+        return module.registry_observations(devices, domains).get(
+            module.normalize_mac(self.mac))
+
+    def resolve(self, *devices, authoritative=None):
+        return module.resolve_registry_identity(self.observe(*devices), authoritative or {})
+
+    def test_all_three_domains_and_exact_field_provenance(self):
+        for domain, metadata in self.fixtures.items():
+            with self.subTest(domain=domain):
+                values, sources = self.resolve(self.device(domain, self.mac))
+                expected = {module.IDENTITY_FIELDS[key]: value
+                            for key, value in metadata.items()}
+                self.assertEqual(values, expected)
+                self.assertEqual(set(sources), set(expected))
+                self.assertTrue(all(source == {"source": "ha_registry",
+                                               "integrations": [domain]}
+                                    for source in sources.values()))
+
+    def test_matching_network_mac_required(self):
+        for domain in self.fixtures:
+            with self.subTest(domain=domain):
+                device = self.device(domain)
+                device.identifiers = {(domain, self.mac)}
+                device.connections = {("bluetooth", self.mac)}
+                self.assertEqual(self.resolve(device), ({}, {}))
+                device.connections = {("mac", "AA:BB:CC:DD:EE:07")}
+                self.assertEqual(self.resolve(device), ({}, {}))
+                device.connections = {("mac", "invalid")}
+                self.assertEqual(self.resolve(device), ({}, {}))
+
+    def test_roborock_dock_without_mac_does_not_supply_identity(self):
+        vacuum = self.device("roborock", self.mac)
+        dock = self.device("roborock", model="Dock", model_id="Dock")
+        dock.identifiers = {("roborock", "test-identifier_dock")}
+        values, _ = self.resolve(vacuum, dock)
+        self.assertEqual(values["device_model"], self.fixtures["roborock"]["model"])
+
+    def test_xiaomi_composite_versions_are_separated_without_mutating_observation(self):
+        for decorated in ("2.1.8@1.0 ☁️", "2.1.8@1.0 🛜",
+                          "2.1.8@1.0", "2.1.8@1.0 (local)"):
+            with self.subTest(decorated=decorated):
+                observation = self.observe(self.device("xiaomi_miot", self.mac,
+                                                       sw_version=decorated))
+                values, sources = module.resolve_registry_identity(observation, {})
+                self.assertEqual(values["device_software_version"], "2.1.8")
+                self.assertEqual(values["device_hardware_version"], "1.0")
+                self.assertEqual(sources["device_hardware_version"]["integrations"],
+                                 ["xiaomi_miot"])
+                self.assertEqual(observation["metadata"]["sw_version"], decorated)
+
+    def test_xiaomi_invalid_or_unknown_version_not_invented(self):
+        for version in (None, "None@1.0", "unknown", "2.1.8@1.0@2.0",
+                        "2.1.8 (unexpected)", "2.1.8@"):
+            with self.subTest(version=version):
+                values, _ = self.resolve(self.device("xiaomi_miot", self.mac,
+                                                     sw_version=version))
+                self.assertNotIn("device_software_version", values)
+                self.assertNotIn("device_hardware_version", values)
+                self.assertIn("device_model", values)
+        values, _ = self.resolve(self.device("xiaomi_miot", self.mac,
+                                             sw_version="2.1.8@unknown"))
+        self.assertEqual(values["device_software_version"], "2.1.8")
+        self.assertNotIn("device_hardware_version", values)
+
+    def test_xiaomi_hardware_conflict_and_protocol_precedence(self):
+        device = self.device("xiaomi_miot", self.mac, sw_version="2.1.8@1.0",
+                             hw_version="2.0")
+        values, _ = self.resolve(device)
+        self.assertNotIn("device_hardware_version", values)
+        values, _ = self.resolve(device, authoritative={"device_firmware_version": "3.0"})
+        self.assertNotIn("device_software_version", values)
+
+    def test_xiaomi_proxy_is_not_trusted_even_with_matching_mac(self):
+        proxy = self.device("xiaomi_miot", self.mac)
+        proxy.via_device_id = "gateway"
+        self.assertTrue(self.observe(proxy)["proxied"])
+        self.assertEqual(self.resolve(proxy), ({}, {}))
+        vacuum = self.device("dreame_vacuum", self.mac)
+        values, sources = self.resolve(proxy, vacuum)
+        self.assertEqual(values["device_manufacturer"], "Dreame")
+        self.assertEqual(sources["device_model"]["integrations"], ["dreame_vacuum"])
+
+    def test_shared_and_conflicting_records_are_rejected(self):
+        for domain in self.fixtures:
+            with self.subTest(domain=domain):
+                device = self.device(domain, self.mac)
+                device.config_entries.add(module.DOMAIN + "-entry")
+                self.assertEqual(self.resolve(device), ({}, {}))
+        dreame = self.device("dreame_vacuum", self.mac)
+        roborock = self.device("roborock", self.mac)
+        self.assertEqual(self.resolve(dreame, roborock), ({}, {}))
+        self.assertEqual(self.resolve(roborock, dreame), ({}, {}))
+        self.assertEqual(self.resolve(dreame, authoritative={"device_model": "different"}),
+                         ({}, {}))
+
+    def test_xiaomi_legacy_software_resolver_uses_same_field_validation(self):
+        device = self.device("xiaomi_miot", self.mac, sw_version="2.1.8@1.0 ☁️",
+                             serial_number="TEST")
+        identity = {"device_manufacturer": device.manufacturer,
+                    "device_model": device.model, "device_serial_number": "TEST"}
+        self.assertEqual(module.resolve_registry_software(self.observe(device), identity),
+                         {"registry_software_version": "2.1.8",
+                          "registry_software_integrations": ["xiaomi_miot"]})
+        device.via_device_id = "gateway"
+        self.assertEqual(module.resolve_registry_software(self.observe(device), identity), {})
