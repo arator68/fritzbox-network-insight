@@ -114,7 +114,7 @@ export default {
   "nc.model": "Modell",
   "nc.model_id": "Modell-ID",
   "nc.hardware": "Hardware",
-  "nc.firmware": "Firmware",
+  "nc.firmware": "Softwareversion",
   "nc.mac_vendor": "MAC-Hersteller",
   "nc.connection_type": "Verbindungstyp",
   "nc.peer": "Gemeldeter Netzwerkpartner",
