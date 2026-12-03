@@ -69,3 +69,7 @@ the published 0.2.0 baseline and the 0.3.0 development base. Validate the
 updated branch before a manual feature pre-release. Desktop/tablet rendering
 and Recorder history still require a real HA test. Do not merge the feature
 into develop until those tests are complete. Stable 0.2.0 is unchanged.
+
+### Startup
+
+Initial monitoring is requested as soon as a verified target is available, without blocking HA setup. Until actual port data arrive, the configured switch displays a neutral waiting message and its known backend name where available. No persisted rates are presented as live measurements.

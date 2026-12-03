@@ -193,3 +193,23 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InitialMonitoringTests(unittest.TestCase):
+    def test_waits_for_targets_and_schedules_only_once(self):
+        node = next(n for n in ast.parse((ROOT / "switch_monitoring_sensors.py").read_text()).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "schedule_initial_monitoring")
+        ns = {"DOMAIN": "test"}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<initial>", "exec"), ns)
+        schedule = ns[node.name]
+        coordinator = SimpleNamespace(_initial_refresh_requested=False,
+            targets=Mock(return_value={}), async_request_refresh=Mock(return_value="refresh"))
+        entry = SimpleNamespace(async_create_background_task=Mock())
+        schedule(None, entry, coordinator)
+        entry.async_create_background_task.assert_not_called()
+        coordinator.targets.return_value = {MAC: ("192.168.1.1", {})}
+        schedule(None, entry, coordinator)
+        schedule(None, entry, coordinator)
+        coordinator.async_request_refresh.assert_called_once_with()
+        entry.async_create_background_task.assert_called_once_with(
+            None, "refresh", "test_switch_monitoring_initial", eager_start=False)

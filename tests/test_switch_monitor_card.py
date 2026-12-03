@@ -35,6 +35,9 @@ const states={[a.entity_id]:a,[d.entity_id]:d,
   "sensor.renamed_host_status":{attributes:{mac:m,device_type:"switch",display_name:"Office-switch.example.test",name:"old-office"}},
   "sensor.other_host":{attributes:{mac:"00:11:22:33:44:55",device_type:"switch",display_name:"Living-room-switch"}}};
 assert.deepEqual(h.switchChoices(states).map(c=>c.label),["Living-room-switch","Office-switch.example.test"]);
+const startupStates={"sensor.renamed_host_status":states["sensor.renamed_host_status"]};
+assert.equal(h.switchChoices(startupStates).length,0);
+assert.equal(h.switchChoices(startupStates,h.collect(startupStates),h.mac(m))[0].label,"Office-switch.example.test");
 const editor=new h.SwitchCardEditor();
 editor.setConfig({type:"custom:fritz-network-insight-switch-card",columns:8,port_rows:[[99]]});
 editor.hass={language:"de",states};

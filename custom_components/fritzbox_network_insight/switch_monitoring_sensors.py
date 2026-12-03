@@ -60,6 +60,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self._generations = {}
         self._last_observed = {}
         self._revision = 0
+        self._initial_refresh_requested = False
 
     def target(self, mac):
         host = (self.parent.data or {}).get(mac, {})
@@ -260,6 +261,21 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
         return {key: value for key, value in attributes.items() if value is not None}
 
 
+def schedule_initial_monitoring(hass, entry, coordinator):
+    """Start one early refresh when the first verified targets become available.
+
+    The regular coordinator schedule remains responsible for retries. No
+    startup wait, no persisted counter baseline and no synthetic observations.
+    """
+    if coordinator._initial_refresh_requested or not coordinator.targets():
+        return
+    coordinator._initial_refresh_requested = True
+    entry.async_create_background_task(
+        hass, coordinator.async_request_refresh(),
+        f"{DOMAIN}_switch_monitoring_initial", eager_start=False,
+    )
+
+
 def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     """Subscribe before the first interval; discover supported entities dynamically."""
     coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
@@ -316,6 +332,8 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
         retained_optional.difference_update({key for key in retained_optional
                                              if key[0] in parent.retired_macs})
         coordinator.invalidate()
+        schedule_initial_monitoring(hass, entry, coordinator)
 
     entry.async_on_unload(parent.async_add_listener(parent_updated))
     entry.async_on_unload(coordinator.async_add_listener(add_entities))
+    schedule_initial_monitoring(hass, entry, coordinator)

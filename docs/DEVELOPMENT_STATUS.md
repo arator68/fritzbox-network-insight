@@ -22,6 +22,8 @@
 
 - Performance-Praxismessung: einfacher Zyklus 11,811 s; erweiterter 37,125 s, davon WLAN 9,021 s, Repeater 8,882 s, SNMP 8,797 s. Optionale WLAN-, Repeater-, TP-Link- und periodische SNMP-Erkennung in pro Config Entry verwaltete, nicht überlappende Hintergrundaufgaben ausgelagert. Hauptzyklus wartet nicht auf deren Netzwerkreads; Ergebnisse werden kurz unter Lifecycle-Lock in aktuelle Cache-/Identitätsdaten übernommen und beim nächsten regulären Zyklus projiziert. SNMP-Ziel-IP, eindeutige IP-Zuordnung, aktuelle Optionen, MAC und neuere manuelle Ergebnisse vor Anwendung prüfen. SNMP-Zugriff weiterhin über vorhandenen Lock und maximal zwei Targets pro Batch. Ereignis-FDB und AVM Mesh bleiben zunächst im Hauptzyklus. Optionale Laufzeiten getrennt als optional_refreshes am bestehenden TR-064-Diagnosesensor. Keine RMON-Abfragen, keine zusätzlichen Entitäten, keine Intervalländerung. Effektive Messdauer, verzögerte Projektion, Status-/Topologie-Praxistest und mögliche Router-/SNMP-Konkurrenz noch zu prüfen.
 
+- Switch-Monitor-Start: Erste Abfrage einmalig unmittelbar nach Verfügbarkeit verifizierter SNMP-Switch-Ziele über Config-Entry-eigene Hintergrundaufgabe und regulären Coordinator-Refresh. Keine Wartezeit im HA-Setup, keine zusätzlichen Entitäten, keine gespeicherten Zählerbaselines als Live-Daten. Karte verwendet bei konfiguriertem Switch vorhandenen Backend-Gerätenamen auch vor ersten Portdaten und zeigt neutral ausstehende Messwerte. Fehlende Messwerte bleiben fehlend; reguläre Wiederholungen unverändert. Tests ergänzt, tatsächliche Startlatenz noch messen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
