@@ -17,7 +17,7 @@ Status: release candidate, not approved for public stable release.
 - [ ] Backup and update a development installation using the candidate ZIP, verify existing IDs/configuration, map and switch data after restart. Do not remove the existing config entry to test an update.
 - [ ] Verify failure behavior and the new native reauth/reconfigure flows in Home Assistant: invalid credentials leave existing data untouched; valid credentials reload the same entry without deleting devices. Router address is deliberately fixed.
 - [ ] Check automatic device cleanup with a disposable test device and offline control; inspect registry ownership and restoration.
-- [ ] Inspect logs and service responses for credentials; raw network identifiers are sensitive and must be redacted before public sharing.
+- [ ] Inspect logs and service responses for credentials; raw network identifiers are sensitive and must be redacted before public sharing. First candidate update, map, switch, credential rejection/acceptance and retained SNMP/repeater access confirmed. Recorder/DeviceInfo/reload/store warnings found and corrected on branch; retest corrected candidate and inspect new logs.
 - [ ] Observe a representative 24-hour run, including lost/recovered links, polling and restart.
 - [ ] Verify desktop and tablet UI and language switching; check rendered public README screenshots.
 - [x] Prepare stable installation and update documentation; review final rendered version before publication.

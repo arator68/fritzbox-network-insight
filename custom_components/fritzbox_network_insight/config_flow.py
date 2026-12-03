@@ -124,8 +124,17 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
             error = await _async_validate(self.hass, {**entry.data, **updates})
             if error is None:
-                # The native helper reloads this exact entry. Do not replace
-                # options, unique_id, title, host or unrelated stored data.
+                # Loaded entries have an update listener which owns reloads
+                # after data changes. Failed setup/reauth may have no listener.
+                # Preserve all unrelated entry data and options.
+                if entry.update_listeners:
+                    changed = any(entry.data.get(key) != value
+                                  for key, value in updates.items())
+                    result = self.async_update_and_abort(entry, data_updates=updates)
+                    if not changed:
+                        # No update notification is emitted for identical data.
+                        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                    return result
                 return self.async_update_reload_and_abort(entry, data_updates=updates)
             errors["base"] = error
 

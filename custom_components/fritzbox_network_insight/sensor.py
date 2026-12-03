@@ -446,6 +446,8 @@ class FritzBoxDeviceCountSensor(
     """Expose the number of hosts currently returned by the FRITZ!Box."""
 
     _attr_has_entity_name = True
+    # Keep the complete live list, but do not record a large duplicate snapshot.
+    _unrecorded_attributes = frozenset({"devices"})
     _attr_translation_key = "device_count"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:lan"
@@ -529,12 +531,12 @@ class FritzBoxHostStatusSensor(
     def device_info(self) -> DeviceInfo:
         """Use verified identification in the HA device registry."""
         host = self._host or {}
-        info = DeviceInfo(
-            identifiers={(DOMAIN, self._mac)},
-            connections={("mac", self._mac)},
-            name=router_display_name(self.coordinator, self.coordinator.entry, self._mac)
+        info = {
+            "identifiers": {(DOMAIN, self._mac)},
+            "connections": {("mac", self._mac)},
+            "name": router_display_name(self.coordinator, self.coordinator.entry, self._mac)
             or str(host.get("name") or self._mac),
-        )
+        }
         identification = self.coordinator.device_identifications.get(self._mac) or {}
         registry_sources = host.get("registry_identity_sources", {})
         manufacturer = identification.get("device_manufacturer") or host.get("device_manufacturer")
@@ -553,7 +555,7 @@ class FritzBoxHostStatusSensor(
         if host.get("device_serial_number") and "device_serial_number" not in registry_sources:
             info["serial_number"] = host["device_serial_number"]
         info.update(router_identity(self.coordinator, self.coordinator.entry, self._mac))
-        return info
+        return DeviceInfo(**info)
 
     @property
     def _host(self) -> dict[str, Any] | None:

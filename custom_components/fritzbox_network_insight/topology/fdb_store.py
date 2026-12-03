@@ -56,7 +56,7 @@ class FdbTopologyStore:
         raw_sources = len(raw) if isinstance(raw, dict) else 0
         raw_entries = sum(len(v) for v in raw.values() if isinstance(v, list)) if isinstance(raw, dict) else 0
         kept_entries = sum(len(v) for v in restored.values())
-        _LOGGER.warning(
+        _LOGGER.debug(
             "FDB store load: payload=%s, raw_sources=%d, raw_entries=%d, kept_sources=%d, kept_entries=%d, filtered_entries=%d",
             type(data).__name__ if data is not None else "None",
             raw_sources, raw_entries, len(restored), kept_entries, raw_entries - kept_entries,

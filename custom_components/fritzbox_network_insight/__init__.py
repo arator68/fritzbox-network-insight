@@ -284,12 +284,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
     previous_options = dict(entry.options)
+    previous_data = dict(entry.data)
 
     async def options_updated(hass: HomeAssistant, updated_entry: ConfigEntry) -> None:
-        nonlocal previous_options
+        nonlocal previous_options, previous_data
         current = dict(updated_entry.options)
         previous = previous_options
         previous_options = current
+        data_changed = previous_data != updated_entry.data
+        previous_data = dict(updated_entry.data)
+        if data_changed:
+            hass.config_entries.async_schedule_reload(updated_entry.entry_id)
+            return
         if {k: v for k, v in previous.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices"}} != {
             k: v for k, v in current.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices"}
         }:
