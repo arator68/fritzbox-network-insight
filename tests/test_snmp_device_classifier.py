@@ -29,6 +29,30 @@ class TestSnmpDeviceClassifier(unittest.TestCase):
         self.assertEqual(actual["device_model"], "SG3428")
         self.assertEqual(actual["device_type_confidence"], "high")
 
+    def test_verified_sg3210_oid(self) -> None:
+        for oid in ("1.3.6.1.4.1.11863.5.338", ".1.3.6.1.4.1.11863.5.338"):
+            with self.subTest(oid=oid):
+                self.assertEqual(module.classify_snmp_system({
+                    "sys_object_id": oid,
+                    "sys_descr": "Omada Access 8-Port Gigabit Switch with 2 SFP Slots",
+                    "sys_name": "SG3210",
+                }), {
+                    "detected_device_type": "switch",
+                    "detected_device_type_source": "snmp_sys_object_id",
+                    "device_type_confidence": "high",
+                    "device_manufacturer": "TP-Link",
+                    "device_model": "SG3210",
+                })
+
+    def test_unknown_tplink_oid_or_hostname_is_not_classified(self) -> None:
+        for oid in ("1.3.6.1.4.1.11863.5.339", "1.3.6.1.4.1.11863.5.338.1", ""):
+            with self.subTest(oid=oid):
+                self.assertEqual(module.classify_snmp_system({
+                    "sys_object_id": oid,
+                    "sys_descr": "Omada Access 8-Port Gigabit Switch with 2 SFP Slots",
+                    "sys_name": "SG3210",
+                }), {})
+
     def test_unknown_oid_is_not_guessed_from_description(self) -> None:
         self.assertEqual(
             module.classify_snmp_system({

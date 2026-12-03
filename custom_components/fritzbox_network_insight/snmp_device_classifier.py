@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-# Verified with the TL-SG3428's live SNMPv3 sysObjectID.
+# Verified against live SNMPv3 sysObjectIDs from both switch models.
 KNOWN_SNMP_MODELS: dict[str, tuple[str, str, str]] = {
     "1.3.6.1.4.1.11863.5.364": ("switch", "TP-Link", "SG3428"),
+    "1.3.6.1.4.1.11863.5.338": ("switch", "TP-Link", "SG3210"),
 }
 
 

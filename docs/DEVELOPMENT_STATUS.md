@@ -4,6 +4,8 @@
 - Karte ohne Switch-Gehäuse, explizit beobachtete physische Ports, generische Port-Symbole, dynamische Auswahl über MAC/ifIndex, aktuelle RX/TX- und Auslastungsbalken, Portdetails und Recorder-Verlauf 1/6/24h, de/en. Bestehende Status-Entitäten um Darstellungsmetadaten ergänzt; keine zusätzlichen SNMP-Abfragen, Entitäten oder Topologie-Berechnungen in JS.
 - Neuer Merge-Stand separat validieren; anschließend manuelle Feature-Prerelease und realer HA-Test. Visueller Editor, Gesamtverlauf, Backend-Gerätezuordnung und Tablet-/History-Test offen. Noch kein Merge des Features nach develop.
 
+- Praxistest neuer SG3210 (Hardware 3.30, Firmware 3.30.6): automatische SNMPv3-Erkennung mit AuthPriv SHA-1/AES-128 nach Konfiguration ohne erneuten manuellen Scan erfolgreich. Beobachtete sysObjectID 1.3.6.1.4.1.11863.5.338; sysDescr Omada Access 8-Port Gigabit Switch with 2 SFP Slots, sysName SG3210. LLDP 1 eindeutig zugeordneter Nachbar, FDB 62 Einträge, 11 IF-MIB-Schnittstellen (10 nummerierte Ports, 1 VLAN-Interface); 3 Ports up, 7 down. ENTITY-MIB leer; keine Firmware-/Hardwarewerte daraus ableiten. Klassifikation fehlte, da exakte Modell-OID nicht hinterlegt war. Verifizierte OID ergänzt, Regressionstests für exakte Erkennung und unbekannte benachbarte OIDs; keine Ableitung aus Namen, Herstellerpräfix oder generischem Beschreibungstext, keine Änderung der Topologie oder Pollinglogik. CI und erneuter Praxistest offen. Lokale MAC-/IP-Adressen und Zugangsdaten nicht dokumentiert.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
