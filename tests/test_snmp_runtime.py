@@ -153,6 +153,76 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(c._snmp_scan_lock.locked())
 
 
+    async def test_detached_snmp_discards_changed_address_and_new_manual_result(self):
+        from datetime import datetime, timezone
+        from typing import Any
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_refresh_snmp_topology")
+        macs = [f"02:00:00:00:00:{i:02X}" for i in range(1, 5)]
+        hosts = {mac: {"mac": mac, "ip_address": f"192.168.1.{i+10}"}
+                 for i, mac in enumerate(macs)}
+        current = {mac: dict(row) for mac, row in hosts.items()}
+        records = {}
+        applied = AsyncMock()
+        async def read(host):
+            # The main lifecycle lock must be free during network I/O.
+            self.assertFalse(c._device_lifecycle_lock.locked())
+            async with c._device_lifecycle_lock:
+                if host["mac"] == macs[0]:
+                    current[macs[0]]["ip_address"] = "192.168.1.99"
+                if host["mac"] == macs[1]:
+                    records[macs[1]] = {"last_run": "new-manual-result"}
+                if host["mac"] == macs[2]:
+                    current.pop(macs[2])
+            return object()
+        ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
+              "datetime": datetime, "timezone": timezone,
+              "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read)}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<detached discovery>", "exec"), ns)
+        c = SimpleNamespace(
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
+            _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            _device_lifecycle_lock=asyncio.Lock(), last_update_success=True,
+            data=current, discovery_results=records, refresh_diagnostics=Mock(),
+            _topology_refresh=SimpleNamespace(note_attempt=Mock()),
+            _async_apply_automatic_snmp=applied)
+        await ns["_async_refresh_snmp_topology"](c, hosts, detached=True)
+        applied.assert_awaited_once()
+        self.assertEqual(applied.await_args.args[0], macs[3])
+        self.assertEqual(applied.await_args.kwargs["observed_monotonic"], 1000)
+        self.assertFalse(c._snmp_scan_lock.locked())
+
+    async def test_optional_tasks_are_not_duplicated_or_awaited_by_scheduler(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_schedule_optional_refreshes")
+        ns = {"monotonic": lambda: 1000, "DOMAIN": "test"}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<optional schedule>", "exec"), ns)
+        created = []
+        async def worker(*args):
+            pass
+        def create(hass, coro, name, **kwargs):
+            coro.close()
+            created.append(name)
+            return SimpleNamespace(done=lambda: False)
+        c = SimpleNamespace(entry=SimpleNamespace(options={}, async_create_background_task=create),
+            hass=None, _optional_tasks={}, _wlan_last_attempt=0, _tplink_last_attempt=None,
+            _repeater_diag_last_attempt=0, _repeater_raw_last_attempt=0,
+            _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            _async_optional_wlan=worker, _async_optional_repeaters=worker,
+            _async_optional_tplink=worker, _async_optional_snmp=worker, _async_run_optional=worker)
+        ns["_schedule_optional_refreshes"](c, {})
+        ns["_schedule_optional_refreshes"](c, {})
+        self.assertEqual(created, ["test_optional_wlan", "test_optional_tplink"])
+
+
 class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
     async def test_targeted_refresh_updates_fdb_without_replacing_identity_or_global_timer(self):
         import json

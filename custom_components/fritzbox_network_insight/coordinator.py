@@ -126,6 +126,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
         self._optional_tasks = {}
+        self._optional_slots = asyncio.Semaphore(2)
         self._dns_resolver = DnsIdentityResolver(
             Store(hass, 1, f"{DOMAIN}.dns_identity.{entry.entry_id}")
         )
@@ -421,9 +422,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
         publish: bool = True, scan_hosts: dict[str, dict[str, Any]] | None = None,
         snmp_responses: dict[str, SnmpResponse] | None = None,
+        observed_at: str | None = None, observed_monotonic: float | None = None,
     ) -> bool:
         """Record independent observations; return whether fresh FDB was accepted."""
         observation_hosts = scan_hosts if scan_hosts is not None else (self.data or {})
+        stamp = observed_at or datetime.now(timezone.utc).isoformat()
         if mac is not None and mac not in observation_hosts:
             return False  # A late manual result must not restore a retired device.
         for response_mac, response in (snmp_responses or {}).items():
@@ -461,7 +464,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             # An explicitly complete empty LLDP table may remove links;
             # failures, limits and malformed results never reach here.
             try:
-                links = build_lldp_links(mac, matched)
+                links = build_lldp_links(mac, matched, observed_at=stamp)
                 if mac in self.topology_observations or links:
                     self.topology_observations[mac] = links
                     topology_changed = True
@@ -477,7 +480,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             try:
                 entries = json.loads(result_details["fdb_entries"])
                 if isinstance(entries, list) and all(isinstance(item, dict) for item in entries):
-                    observations = build_fdb_observations(mac, entries, observation_hosts)
+                    observations = build_fdb_observations(mac, entries, observation_hosts,
+                                                          observed_at=stamp)
                     # Keep the existing automatic empty-walk safeguard, and
                     # reject malformed nonempty responses rather than erasing data.
                     if (entries and observations) or (not entries and (
@@ -493,7 +497,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         )
 
         previous_record = self.discovery_results.get(mac, {})
-        stamp = datetime.now(timezone.utc).isoformat()
         record = {
             "status": status,
             "requested": requested,
@@ -511,8 +514,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             record["fdb_observed_at"] = stamp
             if fresh_ports:
                 try:
+                    kwargs = {"timestamp": stamp}
+                    if observed_monotonic is not None:
+                        kwargs["now"] = observed_monotonic
                     self._port_status_monitor.record_snapshot(
-                        mac, result_details, observation_hosts, timestamp=stamp)
+                        mac, result_details, observation_hosts, **kwargs)
                 except Exception:
                     _LOGGER.debug("Optional port status snapshot rejected", exc_info=True)
         self.discovery_results[mac] = record
@@ -645,6 +651,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 for mac, host in batch:
                     self.refresh_diagnostics.attempt("snmp", mac)
                     self._topology_refresh.note_attempt(mac, monotonic())
+                if detached:
+                    # Conservative start time: no measurement can be newer than
+                    # the completion, or older than the start of this batch.
+                    observed_monotonic = monotonic()
+                    observed_at = datetime.now(timezone.utc).isoformat()
                 readings = await asyncio.gather(*(read_target(mac, host) for mac, host in batch))
                 for (mac, host), (adapter, evidence, read_error) in zip(batch, readings):
                     if not detached:
@@ -656,16 +667,20 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         settings = self.entry.options.get("snmp_devices", {}).get(mac)
                         # No stale result may resurrect a removed or re-addressed
                         # device, overwrite a newer manual scan or use changed credentials.
-                        if (not self.last_update_success or current_host.get("mac") != mac
+                        if (not 0 <= monotonic() - observed_monotonic < 60
+                                or not self.last_update_success or current_host.get("mac") != mac
                                 or current_host.get("ip_address") != host.get("ip_address")
                                 or sum(row.get("ip_address") == host.get("ip_address") for row in current.values()) != 1
                                 or settings != configured.get(mac)
                                 or self.discovery_results.get(mac, {}).get("last_run") != generations[mac]):
                             self.refresh_diagnostics.finish("snmp", mac, result="discarded")
                             continue
-                        await self._async_apply_automatic_snmp(mac, current_host, adapter, evidence, read_error, current)
+                        await self._async_apply_automatic_snmp(
+                            mac, current_host, adapter, evidence, read_error, current,
+                            observed_at=observed_at, observed_monotonic=observed_monotonic)
 
-    async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts):
+    async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts,
+                                          *, observed_at=None, observed_monotonic=None):
         switch = (mac in self.fdb_observations or host.get("device_type") == "switch"
                   or (self.data or {}).get(mac, {}).get("device_type") == "switch")
         if switch:
@@ -699,9 +714,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             # LLDP, FDB, identity and port telemetry have independent
             # success criteria. The regular scan publishes only once.
             phase = "apply_and_persist_discovery"
+            timing = ({"observed_at": observed_at, "observed_monotonic": observed_monotonic}
+                      if observed_at is not None else {})
             fdb_accepted = await self.async_record_manual_discovery(
                 mac, status="responded", requested=1, checked=1,
-                protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
+                protocols=("snmp",), details=details, publish=False, scan_hosts=hosts, **timing,
             )
             if fdb_accepted:
                 phase = "resolve_refresh_event"
@@ -887,17 +904,18 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             )
 
     async def _async_run_optional(self, name, worker, hosts):
-        self.refresh_diagnostics.optional_begin(name)
-        try:
-            result = await worker(hosts)
-        except asyncio.CancelledError:
-            self.refresh_diagnostics.optional_finish(name, "cancelled")
-            raise
-        except Exception:
-            self.refresh_diagnostics.optional_finish(name, "failed")
-            _LOGGER.exception("Optional refresh failed: %s", name)
-        else:
-            self.refresh_diagnostics.optional_finish(name, result or "completed")
+        async with self._optional_slots:
+            self.refresh_diagnostics.optional_begin(name)
+            try:
+                result = await worker(hosts)
+            except asyncio.CancelledError:
+                self.refresh_diagnostics.optional_finish(name, "cancelled")
+                raise
+            except Exception:
+                self.refresh_diagnostics.optional_finish(name, "failed")
+                _LOGGER.exception("Optional refresh failed: %s", name)
+            else:
+                self.refresh_diagnostics.optional_finish(name, result or "completed")
 
     async def _async_optional_wlan(self, hosts):
         self._wlan_last_attempt = monotonic()
@@ -992,7 +1010,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             return "failed"
 
     async def _async_optional_snmp(self, hosts):
-        await self._async_refresh_snmp_topology(hosts, detached=True)
+        if not self.last_update_success:
+            return "discarded"
+        current = {mac: dict(host) for mac, host in (self.data or {}).items()}
+        await self._async_refresh_snmp_topology(current, detached=True)
 
     async def _async_collect_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
