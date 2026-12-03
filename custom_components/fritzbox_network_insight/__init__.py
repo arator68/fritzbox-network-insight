@@ -14,6 +14,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .startup_diagnostics import StartupDiagnostics
 from .router_device import migrate_router_device, router_mac, router_display_name
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .device_diagnostics import device_details_snapshot
@@ -44,6 +45,8 @@ def _network_center_entries(coordinators):
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the FRITZ!Box connection and its sensor platform."""
+    startup = StartupDiagnostics()
+    startup.mark("client_and_coordinator")
     client = FritzBoxClient(
         entry.data[CONF_HOST],
         entry.data[CONF_USERNAME],
@@ -51,6 +54,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator = FritzBoxDataUpdateCoordinator(hass, client, entry)
 
+    coordinator.startup_diagnostics = startup
+    startup.mark("load_stored_data")
     await coordinator.async_load_discovery_summaries()
     await coordinator.async_load_identifications()
     await coordinator.async_load_topology()
@@ -58,8 +63,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_load_switch_port_telemetry()
     await coordinator.async_load_port_history()
     # IEEE vendor CSV must be read outside the HA event loop.
+    startup.mark("mac_vendor_registry")
     await hass.async_add_executor_job(preload_mac_vendor_registry)
 
+    startup.mark("first_refresh")
+    startup.begin_refresh()
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryAuthFailed:
@@ -74,6 +82,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "Could not complete the initial FRITZ!Box host scan"
         ) from err
 
+    finally:
+        startup.end_refresh()
+
+    startup.mark("register_services_and_card")
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     # Serve only the new, standalone read-only Lovelace map.
     # No changes to sensors, topology or protocol discovery.
@@ -279,7 +291,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.data[CONF_HOST],
         len(coordinator.data or {}),
     )
+    startup.mark("setup_platforms")
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    startup.mark("router_migration_and_listener")
     migrated = migrate_router_device(hass, coordinator, entry)
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
@@ -304,6 +318,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinator._snmp_last_attempt = 0.0
 
     entry.async_on_unload(entry.add_update_listener(options_updated))
+    startup.finish()
+    _LOGGER.info("FRITZ!Box Network Insight setup timing: %s", startup.snapshot())
     return True
 
 

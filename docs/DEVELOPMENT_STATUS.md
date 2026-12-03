@@ -11,6 +11,8 @@
 
 - Zweiter Kandidat #1634/#1635: 533 Tests erfolgreich. Nach Neustart bisherige fünf Warnungen im gezeigten Protokoll nicht sichtbar, Neukonfiguration noch nicht erneut getestet. Neue Meldungen: Recorder-Limit beim kombinierten Topologiesensor; DeviceEntry.config_entries veraltet; Zustandsaktualisierung connection_evidence 1,220 s; HA wartet auf Setup. Korrektur: ausschließlich große Topologie-Vorschauattribute von Recorder ausschließen, Live-Daten und Zählwerte erhalten. Registry-Zugriffe auf moderne config_entry_id und entry-spezifische Lookups umstellen, Legacy-Fallback und Schutz fremder Geräte beibehalten. Kombinierten Topologie-Snapshot zentral bei identischen Eingangsdaten wiederverwenden, mit Inhaltsvergleich auch bei In-place-Änderungen; keine Änderung des Resolvers. Port-Historie nicht in den Cache schreiben. Regressionstests für neue Registry-API und Cache-Invalidierung. Ob die Laufzeitwarnungen dadurch verschwinden, muss der Praxistest zeigen; keine pauschale Timeout-Erhöhung.
 
+- Kandidat #1638: Discovery-Rohdaten von Recorder ausgeschlossen, Live-Daten unverändert; im Nutzerprotokoll nach Neustart keine erneute Recorder-Warnung. Verbleibende HA-Setup-Warnung: neue entry-spezifische Diagnose `startup_duration` misst Gesamtdauer, Setup-Phasen und die Abschnitte des ersten Coordinator-Refreshs; bleibt bis zum nächsten Setup unverändert. Messung rein diagnostisch, keine Änderung der Abfragereihenfolge, Intervalle oder Topologie. Phasen sind inklusive lokaler Verarbeitung und bei optionalen, übersprungenen Abfragen ggf. nahezu null; verschachtelte Refresh-Zeiten nicht zur Gesamtdauer addieren. CI und Praxismessung offen.
+
 ---
 
 # Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)

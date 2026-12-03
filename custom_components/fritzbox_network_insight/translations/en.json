@@ -165,6 +165,9 @@
       "discovery_timestamp": {
         "name": "Last device discovery"
       },
+      "startup_duration": {
+        "name": "Last setup duration"
+      },
       "refresh_tr064": {
         "name": "Last TR-064 scan"
       },

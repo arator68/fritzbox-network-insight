@@ -80,6 +80,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._combined_topology_cache = CombinedTopologyCache()
         self._device_status = DeviceStatusResolver()
         self.refresh_diagnostics = RefreshDiagnostics()
+        self.startup_diagnostics = None
         self._icmp_discovery = IcmpDiscovery(self.refresh_diagnostics)
         self._port_status_monitor = PortStatusMonitor(self.refresh_diagnostics)
         self._topology_refresh = TopologyRefresh()
@@ -758,6 +759,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.refresh_diagnostics.set_cleanup({"result": "scan_failed", "pending": {}})
                 raise
             try:
+                startup = getattr(self, "startup_diagnostics", None)
+                if startup is not None:
+                    startup.mark_refresh("device_cleanup")
                 await async_cleanup_missing_devices(self, indexed)
             except Exception:
                 # A failed cleanup must not prevent normal network monitoring.
@@ -768,6 +772,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     async def _async_collect_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
+        startup = getattr(self, "startup_diagnostics", None)
+        mark = startup.mark_refresh if startup is not None else lambda _name: None
+        mark("tr064")
         self.refresh_diagnostics.attempt("tr064")
         try:
             hosts = await self.hass.async_add_executor_job(self.client.get_hosts)
@@ -800,6 +807,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             host["tr064_observed_at"] = tr064_observed_at
             host["tr064_observed_monotonic"] = tr064_observed_monotonic
         # WLAN observations are optional, throttled and never fail the host scan.
+        mark("wlan")
         now_wlan = monotonic()
         if not self._wlan_last_attempt or now_wlan - self._wlan_last_attempt >= 300:
             self._wlan_last_attempt = now_wlan
@@ -817,6 +825,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 _LOGGER.debug("Optional WLAN device list unavailable", exc_info=True)
         # Explicitly opted-in repeater query: one target MAC, read-only,
         # independent of Mesh graph and existing WLAN sensor selection.
+        mark("repeater_diagnostics")
         repeater_config = self.entry.options.get("repeater_wlan_diagnostics", {})
         if isinstance(repeater_config, dict) and all(
             repeater_config.get(k) for k in ("host", "username", "password", "target_mac")
@@ -861,6 +870,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._repeater_diag_observed_at = datetime.now(timezone.utc).isoformat()
         else:
             self._repeater_client_values = {}
+        mark("snmp_topology")
         previous_fdb = {switch: list(rows) for switch, rows in self.fdb_observations.items()}
         await self._async_refresh_snmp_topology(indexed)
         mesh_nodes = {node["mac"]: node for node in self.mesh_topology.get("nodes", [])}
@@ -875,9 +885,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     host["device_manufacturer"] = "AVM"
 
         # Resolve optional names against the current MAC/IP ownership snapshot.
+        mark("dns_and_discovery")
         await self._dns_resolver.async_enrich(self.hass, indexed)
         for mac, host in indexed.items():
             indexed[mac] = await self._discovery.async_enrich(host)
+        mark("tplink")
         now_tplink = monotonic()
         if self._tplink_last_attempt is None or now_tplink - self._tplink_last_attempt >= 900:
             self._tplink_last_attempt = now_tplink
@@ -889,6 +901,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             except Exception:
                 self.refresh_diagnostics.finish("tplink", result="failed")
                 _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
+        mark("registry_enrichment")
         registry_data = read_registry(self.hass)
         registry_projection_changed = False
         for mac, host in indexed.items():
@@ -922,6 +935,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        mark("live_port")
         configured = self.entry.options.get("snmp_devices", {})
         try:
             self._port_status_monitor.reconcile(
@@ -931,6 +945,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         except Exception:
             _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
+        mark("icmp")
         selected = self._icmp_selected(indexed) | self._port_selected()
         if selected:
             try:
@@ -942,6 +957,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._apply_device_status(indexed)
         # Detect resolved presence changes, not just AVM's delayed Active flag.
         # One cycle owns all event refreshes and publishes only the final snapshot.
+        mark("mesh_and_event_preparation")
         configured = configured if isinstance(configured, dict) else {}
         previous_paths = {switch: [*rows, *self.fdb_observations.get(switch, [])]
                           for switch, rows in previous_fdb.items()}
@@ -993,10 +1009,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             identification = self.device_identifications.get(mac)
             if identification and host.get("device_type_source") == "snmp_sys_object_id":
                 host["device_type_confidence"] = identification["device_type_confidence"]
+        mark("event_switches")
         await self._async_refresh_event_switches(indexed, configured)
         self._apply_device_status(indexed)
         # Publish only successfully assembled detail snapshots after enrichment.
         # These are internal observations; entity creation is intentionally separate.
+        mark("device_details")
         self.device_details = {
             mac: details_from_host(host) for mac, host in indexed.items()
         }

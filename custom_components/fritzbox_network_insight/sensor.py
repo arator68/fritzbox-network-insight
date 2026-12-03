@@ -6,6 +6,7 @@ from datetime import datetime
 from ipaddress import ip_address
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.const import UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -225,6 +226,8 @@ async def async_setup_entry(
         ManualDiscoveryResultSensor(coordinator, entry),
         DiscoveryTimestampSensor(coordinator, entry),
     ]
+    if getattr(coordinator, "startup_diagnostics", None) is not None:
+        entities.append(FritzBoxStartupDurationSensor(coordinator, entry))
     entities.extend(_router_metric_entities())
     entities.extend(_refresh_entities())
     for mac in sorted((coordinator.data or {}).keys()):
@@ -806,3 +809,33 @@ class FritzBoxRefreshTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordin
     @property
     def extra_state_attributes(self):
         return self.coordinator.refresh_diagnostics.snapshot(self._source)
+
+
+class FritzBoxStartupDurationSensor(SensorEntity):
+    """Expose the completed setup measurement until the entry is reloaded."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_translation_key = "startup_duration"
+    _attr_icon = "mdi:timer-outline"
+    _attr_should_poll = False
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, coordinator, entry):
+        self._startup = coordinator.startup_diagnostics
+        self._attr_unique_id = f"{entry.entry_id}_startup_duration"
+        self._attr_device_info = router_device_info(coordinator, entry)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self._startup.subscribe(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        return (self._startup.snapshot() or {}).get("duration_seconds")
+
+    @property
+    def extra_state_attributes(self):
+        return self._startup.snapshot() or {}
