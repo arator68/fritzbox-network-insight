@@ -1,7 +1,7 @@
 # Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)
 
 - Branch `docs/bilingual-product-description` auf Basis develop. Englische und deutsche README mit Sprachnavigation, ausführlicher Produktbeschreibung entsprechend dem geprüften Stand nach PR #79, Installations-/Update-Anleitung, Grenzen und bestehender Hilfe. Hilfeseite verlinkt beide Sprachfassungen.
-- Vier anonymisierte Praxisscreenshots vorgesehen unter `docs/images/` (Network Center, LAN-/WLAN-Dialog, kompakte Switch-Portliste). Binäre Bilddateien müssen vor Abschluss des Draft-PR noch hochgeladen und die Darstellung geprüft werden. Keine Änderung der Integration oder Karte. `main` bleibt zunächst unverändert.
+- Vier anonymisierte Praxisscreenshots vorgesehen unter `docs/images/` (Network Center, LAN-/WLAN-Dialog, kompakte Switch-Portliste). Alle vier PNG-Dateien wurden vom Repository-Inhaber hochgeladen. Git-Blob-SHA1 und Dateigrößen stimmen exakt mit dem vorbereiteten ZIP-Paket überein; alle vier Bildpfade in beiden README-Dateien und sämtliche lokalen Dateiverweise in README/README.de/HELP sind vorhanden. Browserdarstellung nicht separat visuell geprüft. Validate #1625 erfolgreich (519 Tests, Hassfest ohne Fehler). PR #80 nach develop gemergt (`0f25cdb59f7129828acf3ebe53ea374e918d2f45`). Validierung des Merge-/Dokumentationsstands separat prüfen. Keine Änderung der Integration oder Karte. `main` bleibt zunächst unverändert.
 
 ---
 
