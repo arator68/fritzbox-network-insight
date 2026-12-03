@@ -387,7 +387,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     self.device_identifications[mac] = identified
                     changed = True
                 host.update(classify_device(host))
-                if identified.get("device_type_confidence"):
+                if (identified.get("device_type_confidence")
+                        and host.get("device_type_source") == identified.get("detected_device_type_source")):
                     host["device_type_confidence"] = identified["device_type_confidence"]
 
         return changed
