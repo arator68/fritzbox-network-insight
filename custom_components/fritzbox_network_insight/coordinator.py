@@ -54,6 +54,7 @@ from .topology.fdb_model import build_fdb_observations
 from .topology.fdb_store import FdbTopologyStore
 from .switch_port_telemetry_store import SwitchPortTelemetryStore
 from .topology.combined import CombinedTopologyCache
+from .connection_details import PublishedConnectionViews
 from .topology.internal_graph import build_internal_graph
 from .topology.port_history import PortHistoryStore, merge_port_history
 from .dns import DnsIdentityResolver
@@ -78,6 +79,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     ) -> None:
         self.client = client
         self._combined_topology_cache = CombinedTopologyCache()
+        self._connection_views = PublishedConnectionViews()
         self._device_status = DeviceStatusResolver()
         self.refresh_diagnostics = RefreshDiagnostics()
         self.startup_diagnostics = None
@@ -222,6 +224,17 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             self.data or {},
             self.mesh_topology,
         )
+
+    def _publish_connection_views(self, hosts: dict[str, dict[str, Any]]) -> None:
+        """Resolve once per published host snapshot, including manual discovery."""
+        snapshot = self._combined_topology_cache.snapshot(
+            self.topology_observations, self.fdb_observations, hosts, self.mesh_topology,
+        )
+        self._connection_views.publish(hosts, snapshot)
+
+    def get_device_connection_view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Read the published topology and per-MAC connection without rescanning."""
+        return self._connection_views.view(mac)
 
     def get_internal_topology_graph(self) -> dict[str, Any]:
         """Build the full internal graph without exposing it as sensor attributes."""
@@ -543,6 +556,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             configured = self.entry.options.get("snmp_devices", {})
             self._topology_refresh.record(previous_hosts, current_hosts, self.fdb_observations,
                                           configured if isinstance(configured, dict) else {}, monotonic())
+            self._publish_connection_views(current_hosts)
             self.async_update_listeners()
         if fdb_changed:
             async with self._topology_save_lock:
@@ -769,6 +783,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 raise
             if basis_only:
                 # A partial scan must not count towards automatic retirement.
+                self._publish_connection_views(indexed)
                 return indexed
             try:
                 if startup is not None:
@@ -779,6 +794,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.refresh_diagnostics.set_cleanup({"result": "cleanup_failed",
                                                       "pending": dict(self._missing_devices.counts)})
                 _LOGGER.exception("Automatic device cleanup failed; will retry")
+            self._publish_connection_views(indexed)
             if follow_up:
                 self._startup_needs_full_refresh = False
                 if startup is not None:

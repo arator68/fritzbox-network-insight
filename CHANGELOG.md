@@ -12,5 +12,6 @@
 
 - Two-phase startup with measured setup and follow-up diagnostics; optional enrichment continues after initial setup without changing polling intervals.
 - Home Assistant registry API compatibility, Recorder exclusions for large diagnostic attributes, and preservation of existing WLAN entities across missing measurements and reloads. New WLAN measurement entities require actual observations; missing values are not fabricated.
+- Reuse per-device connection projections across sensor reads within each published coordinator snapshot, including manual discovery; unchanged topology rules.
 
 Known limitations: hardware-dependent data availability; no guaranteed full physical topology; SNMPv1/v2c not configured; no vendor-specific CPU/RAM/temperature metrics yet. Switch attributes do not create independent long-term statistics. Direct references to retired development-only rate sensors need manual migration. Only tested hardware is explicitly claimed in the documentation.

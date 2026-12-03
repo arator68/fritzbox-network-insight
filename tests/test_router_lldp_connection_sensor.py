@@ -39,7 +39,6 @@ class RouterLldpSensorTests(unittest.TestCase):
         package.__path__ = [str(ROOT)]
         module(f"{PKG}.const", DOMAIN="fritzbox_network_insight")
         module(f"{PKG}.coordinator", FritzBoxDataUpdateCoordinator=object)
-        module(f"{PKG}.connection_details", connection_details=lambda mac, host, snapshot: snapshot["resolved"])
         spec = importlib.util.spec_from_file_location(f"{PKG}.device_connection_sensors", ROOT / "device_connection_sensors.py")
         cls.loaded = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = cls.loaded
@@ -66,7 +65,7 @@ class RouterLldpSensorTests(unittest.TestCase):
         switch_details = SimpleNamespace(values=lambda key: [SimpleNamespace(value=item) for item in (telemetry or [])] if key == "snmp_port_telemetry" else [])
         coordinator = SimpleNamespace(data={mac: {"interface_type": None}},
                                       device_details={peer: switch_details},
-                                      get_combined_topology_snapshot=lambda: snapshot)
+                                      get_device_connection_view=lambda _mac: (snapshot, snapshot["resolved"]))
         sensor = self.loaded.FritzBoxDeviceConnectionSensor(coordinator, mac, field)
         return sensor._reading
 
