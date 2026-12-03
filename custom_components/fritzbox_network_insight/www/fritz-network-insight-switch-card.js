@@ -6,8 +6,8 @@
   "use strict";
   const TAG = "fritz-network-insight-switch-card";
   const TEXT = {
-    en: {title:"Switch Monitor", choose:"Choose a monitored switch", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Agent uptime", missing:"Not reported"},
-    de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Agent-Laufzeit", missing:"Nicht gemeldet"}
+    en: {title:"Switch Monitor", choose:"Choose a monitored switch", configure:"Choose the switch in the card editor and save the dashboard.", switchLabel:"Switch", titleLabel:"Title", columnsLabel:"Columns", historyLabel:"History period", unavailableSwitch:"Configured switch (not currently available)", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Agent uptime", missing:"Not reported"},
+    de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", configure:"Switch im Karteneditor auswählen und Dashboard speichern.", switchLabel:"Switch", titleLabel:"Titel", columnsLabel:"Spalten", historyLabel:"Verlaufszeitraum", unavailableSwitch:"Konfigurierter Switch (derzeit nicht verfügbar)", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Agent-Laufzeit", missing:"Nicht gemeldet"}
   };
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const numeric = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
@@ -45,6 +45,29 @@
     }
     return groups;
   };
+  const formatMac = m => m.match(/.{2}/g).join(":").toUpperCase();
+  function switchChoices(states, groups=collect(states)) {
+    // MAC remains the identity. Labels come from the backend host status,
+    // never from a parsed entity ID or inferred topology.
+    const labels = new Map();
+    for (const [id,s] of Object.entries(states || {})) {
+      if (!id.startsWith("sensor.")) continue;
+      const a=s?.attributes||{}, m=mac(a.mac);
+      if (!m || a.device_type!=="switch") continue;
+      const name=[a.display_name,a.dns_name,a.name].find(v=>typeof v==="string"&&v.trim());
+      if (!name) continue;
+      if (!labels.has(m)) labels.set(m,new Set());
+      labels.get(m).add(name.trim());
+    }
+    const result=[...groups.keys()].map(m=>{
+      const names=labels.get(m);
+      return {mac:m,name:names?.size===1?[...names][0]:formatMac(m)};
+    });
+    const counts=new Map();
+    for(const choice of result)counts.set(choice.name.toLowerCase(),(counts.get(choice.name.toLowerCase())||0)+1);
+    return result.map(c=>({...c,label:counts.get(c.name.toLowerCase())>1?c.name+" ("+formatMac(c.mac)+")":c.name}))
+      .sort((a,b)=>cmp(a.label,b.label)||cmp(a.mac,b.mac));
+  }
   function orderPorts(ports, rows) {
     if (!rows) return [{ports, explicit:false}];
     const byIndex = new Map(ports.map(s=>[s.attributes.if_index,s]));
@@ -97,9 +120,10 @@
       if (rows != null && (!Array.isArray(rows) || rows.some(r=>!Array.isArray(r)||!r.length||r.some(i=>!Number.isInteger(i)||i<1))||new Set(rows.flat()).size!==rows.flat().length)) throw Error("port_rows must contain unique observed ifIndex values");
       if (config.history_hours != null && ![1,6,24].includes(config.history_hours)) throw Error("history_hours must be 1, 6 or 24");
       this.config={...config,switch_mac:m,columns,port_rows:rows};
-      this._switch=m; this._selected=null; this._hours=config.history_hours??24; this._resetHistory(); this._signature=""; this._schedule();
+      this._selected=null; this._hours=config.history_hours??24; this._resetHistory(); this._signature=""; this._schedule();
     }
     static getStubConfig(){return {columns:12,history_hours:24};}
+    static getConfigElement(){return document.createElement(EDITOR_TAG);}
     getCardSize(){return 8;}
     getGridOptions(){return {columns:"full",rows:"auto"};}
     connectedCallback(){this._schedule();}
@@ -115,13 +139,14 @@
     }
     _groups(){return collect(this._hass?.states);}
     _render(force=false){
-      const groups=this._groups(), switches=[...groups.keys()].sort();
-      const chosen=this.config.switch_mac||this._switch||(switches.length===1?switches[0]:null);
+      const groups=this._groups(), choices=switchChoices(this._hass?.states,groups);
+      const chosen=this.config.switch_mac||(choices.length===1?choices[0].mac:null);
+      const chosenLabel=choices.find(c=>c.mac===chosen)?.label||(chosen?formatMac(chosen):"");
       const group=groups.get(chosen), ports=group?.ports||[], other=group?.other||[];
       const selected=ports.find(s=>s.entity_id===this._selected);
       if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
       const current=ports.find(s=>s.entity_id===this._selected);
-      const signature=JSON.stringify([lang(this._hass),switches,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history]);
+      const signature=JSON.stringify([lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -147,16 +172,15 @@
         [t("errors"),nums("if_in_errors","if_out_errors")],[t("discards"),nums("if_in_discards","if_out_discards")],[t("fcs"),f(numeric(read("dot3_fcs_errors")))]
       ].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join("")+'</div><div class="muted">'+t("observed")+": "+esc(attr.observed_at||"—")+(!live(current)?" · "+t("stale"):"")+'</div>':"<p>"+t("select")+"</p>";
       const uptime=group?.uptime, uptimeValue=live(uptime)&&uptime.state!==""?numeric(Number(uptime.state)):null;
-      this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><div class="heading"><div><h2>'+esc(this.config.title||this._t("title"))+'</h2><small>'+esc(chosen?chosen.match(/.{2}/g).join(":").toUpperCase():"")+'</small></div>'+(!this.config.switch_mac&&switches.length>1?'<select id="switch" aria-label="'+t("choose")+'"><option value="">'+t("choose")+'</option>'+switches.map(m=>'<option value="'+m+'"'+(chosen===m?" selected":"")+'>'+esc(m.match(/.{2}/g).join(":").toUpperCase())+'</option>').join("")+'</select>':"")+'</div>'+
+      this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><div class="heading"><div><h2>'+esc(this.config.title||this._t("title"))+'</h2><small>'+esc(chosenLabel)+'</small></div></div>'+
       (ports.length?'<div class="section"><div class="subheading"><span>'+t("scope")+'</span><strong>'+t("active")+": "+count+" / "+ports.length+'</strong></div>'+portRows+'<div class="legend"><span class="green-dot">● '+t("up")+' ≥ 1 Gbit/s</span><span class="amber-dot">● '+t("up")+' &lt; 1 Gbit/s</span><span class="gray-dot">● '+t("other")+'</span><span>'+t("down")+' = '+ports.filter(s=>known(s)==="down").length+'</span></div></div>'+
       '<div class="stats"><div><small>'+t("active")+'</small><strong>'+count+" / "+ports.length+'</strong></div><div><small>'+t("uptime")+'</small><strong>'+f(uptimeValue,"s")+'</strong></div><div><small>'+t("logical")+'</small><strong>'+other.length+'</strong></div></div>'+
       '<div class="section"><div class="subheading"><span>'+t("activity")+'</span><div class="controls"><button data-mode="rate" aria-pressed="'+(this._mode==="rate")+'">'+t("rate")+'</button><button data-mode="util" aria-pressed="'+(this._mode==="util")+'">'+t("util")+'</button></div></div><small class="muted">'+f(maximum,unit)+' · '+(haveRate?"":t("noRate"))+'</small><div class="bar-scroll"><div class="bars">'+bars+'</div></div><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>— '+t("missing")+'</span></div></div>'+
       '<div class="section"><div class="subheading"><span>'+t("details")+(current?" · "+esc(label(current)):"")+'</span>'+(current?'<button id="more">'+t("open")+'</button>':"")+'</div>'+details+'</div>'+
-      '<div class="section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span><div class="controls"><select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load" '+(this._loading?"disabled":"")+'>'+t("load")+'</button></div></div>'+this._historyMarkup()+'</div>':'<p class="empty">'+t("empty")+'</p>')+
+      '<div class="section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span><div class="controls"><select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load" '+(this._loading?"disabled":"")+'>'+t("load")+'</button></div></div>'+this._historyMarkup()+'</div>':'<p class="empty">'+t(!chosen&&choices.length>1?"configure":"empty")+'</p>')+
       '<small class="muted footer">'+t("source")+'</small></ha-card>';
       this.shadowRoot.querySelectorAll("[data-port]").forEach(b=>b.onclick=()=>{if(this._selected!==b.dataset.port){this._selected=b.dataset.port;this._resetHistory();this._render(true);}});
       this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
-      const switchSelect=this.shadowRoot.getElementById("switch");if(switchSelect)switchSelect.onchange=()=>{this._switch=switchSelect.value||null;this._selected=null;this._resetHistory();this._render(true);};
       const hours=this.shadowRoot.getElementById("hours");if(hours)hours.onchange=()=>{this._hours=Number(hours.value);this._resetHistory();this._render(true);};
       const load=this.shadowRoot.getElementById("load");if(load)load.onclick=()=>this._loadHistory();
       const more=this.shadowRoot.getElementById("more");if(more)more.onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:this._selected},bubbles:true,composed:true}));
@@ -190,6 +214,40 @@
       return '<svg class="history" viewBox="0 0 604 136" role="img" aria-label="'+t("history")+' (Mbit/s)">'+ticks+traces+times+'</svg><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>Mbit/s</span></div>';
     }
   }
+  const EDITOR_TAG=TAG+"-editor";
+  class SwitchCardEditor extends HTMLElement {
+    constructor(){super();this.attachShadow({mode:"open"});this._signature="";}
+    setConfig(config){this._config={...config};this._render();}
+    set hass(value){this._hass=value;this._render();}
+    connectedCallback(){this._render();}
+    _change(key,value){
+      const config={...this._config};
+      if(value===null||value==="")delete config[key];else config[key]=value;
+      this._config=config;
+      this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
+      this._render();
+    }
+    _render(){
+      if(!this._config||!this._hass)return;
+      const c=this._config, choices=switchChoices(this._hass.states), selected=mac(c.switch_mac);
+      const l=lang(this._hass), t=k=>esc(TEXT[l][k]||k);
+      const signature=JSON.stringify([l,c,choices]);
+      if(signature===this._signature)return;
+      this._signature=signature;
+      const options=choices.map(choice=>'<option value="'+choice.mac+'"'+(choice.mac===selected?" selected":"")+'>'+esc(choice.label)+'</option>').join("");
+      const missing=selected&&!choices.some(choice=>choice.mac===selected)?'<option value="'+selected+'" selected>'+t("unavailableSwitch")+' · '+esc(formatMac(selected))+'</option>':"";
+      this.shadowRoot.innerHTML='<style>:host{display:block}label{display:grid;gap:6px;margin:12px 0;font-size:14px}input,select{box-sizing:border-box;width:100%;padding:10px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px}</style>'+
+        '<label>'+t("switchLabel")+'<select id="switch"><option value=""'+(!selected?" selected":"")+'>'+t("choose")+'</option>'+options+missing+'</select></label>'+
+        '<label>'+t("titleLabel")+'<input id="title" type="text" value="'+esc(c.title||"")+'"></label>'+
+        '<label>'+t("columnsLabel")+'<input id="columns" type="number" min="2" max="24" step="1" value="'+esc(c.columns??12)+'"></label>'+
+        '<label>'+t("historyLabel")+'<select id="history">'+[1,6,24].map(h=>'<option value="'+h+'"'+((c.history_hours??24)===h?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select></label>';
+      const field=id=>this.shadowRoot.getElementById(id);
+      field("switch").onchange=()=>this._change("switch_mac",mac(field("switch").value)?formatMac(mac(field("switch").value)):null);
+      field("title").onchange=()=>this._change("title",field("title").value.trim());
+      field("columns").onchange=()=>{const v=Number(field("columns").value);if(Number.isInteger(v)&&v>=2&&v<=24)this._change("columns",v);};
+      field("history").onchange=()=>this._change("history_hours",Number(field("history").value));
+    }
+  }
   const STYLE=String.raw`
 :host{display:block;--sm-bg:#091925;--sm-panel:#102838;--sm-line:#245167;--sm-text:#e5f1fb;--sm-muted:#a0bdce;--sm-cyan:#00c4ef}
 ha-card{background:var(--sm-bg);color:var(--sm-text);padding:16px;border:1px solid var(--sm-line);border-radius:16px;box-sizing:border-box;font-family:inherit}
@@ -213,9 +271,10 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
 .bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;display:block}.history text{font-size:9px;fill:var(--sm-muted)}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
 @media(max-width:600px){ha-card{padding:10px}.section{padding:8px}.ports{grid-template-columns:repeat(auto-fit,minmax(45px,1fr))}}
 `;
+  if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,SwitchCardEditor);
   if(!customElements.get(TAG))customElements.define(TAG,SwitchCard);
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Switch Monitor",description:"Read-only SNMP port monitoring",preview:false});
   // Expose pure helpers only to the dependency-free Node regression harness.
-  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac};
+  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor};
 })();

@@ -10,7 +10,11 @@ CARD = ROOT / "custom_components/fritzbox_network_insight/www/fritz-network-insi
 class SwitchCardTests(unittest.TestCase):
     def test_javascript_data_contract(self):
         script = r"""
-global.HTMLElement = class {};
+global.HTMLElement = class {
+  attachShadow(){const fields=new Map();this.shadowRoot={innerHTML:"",getElementById(id){if(!fields.has(id))fields.set(id,{});return fields.get(id);}};}
+  dispatchEvent(event){this.lastEvent=event;}
+};
+global.CustomEvent=class {constructor(type,options){this.type=type;Object.assign(this,options);}};
 global.customElements = {get:()=>undefined,define:()=>{}};
 global.window = {};
 const assert = require("node:assert/strict");
@@ -27,6 +31,34 @@ c=port("sensor.logical",2,"VLAN","up",{if_connector_present:false,interface_scop
 d=port("sensor.other_switch",3,"3","up",{switch_mac:"00:11:22:33:44:55"});
 const g=h.collect({[a.entity_id]:a,[b.entity_id]:b,[c.entity_id]:c,[d.entity_id]:d});
 assert.equal(g.size,2);
+const states={[a.entity_id]:a,[d.entity_id]:d,
+  "sensor.renamed_host_status":{attributes:{mac:m,device_type:"switch",display_name:"Office-switch.example.test",name:"old-office"}},
+  "sensor.other_host":{attributes:{mac:"00:11:22:33:44:55",device_type:"switch",display_name:"Living-room-switch"}}};
+assert.deepEqual(h.switchChoices(states).map(c=>c.label),["Living-room-switch","Office-switch.example.test"]);
+const editor=new h.SwitchCardEditor();
+editor.setConfig({type:"custom:fritz-network-insight-switch-card",columns:8,port_rows:[[99]]});
+editor.hass={language:"de",states};
+assert.match(editor.shadowRoot.innerHTML,/Office-switch.example.test/);
+const select=editor.shadowRoot.getElementById("switch");
+select.value=h.mac(m);select.onchange();
+assert.equal(editor.lastEvent.type,"config-changed");
+const saved=editor.lastEvent.detail.config;
+assert.equal(saved.switch_mac,m);
+assert.deepEqual(saved.port_rows,[[99]]);
+const reloaded=new h.SwitchCard();
+reloaded.setConfig(saved);
+assert.equal(reloaded.config.switch_mac,h.mac(m));
+const newEditor=new h.SwitchCardEditor();
+newEditor.setConfig(saved);
+newEditor.hass={language:"de",states};
+assert.match(newEditor.shadowRoot.innerHTML,/value="aabbccddeeff" selected/);
+const missingEditor=new h.SwitchCardEditor();
+missingEditor.setConfig(saved);
+missingEditor.hass={language:"de",states:{}};
+assert.match(missingEditor.shadowRoot.innerHTML,/value="aabbccddeeff" selected/);
+assert.match(missingEditor.shadowRoot.innerHTML,/derzeit nicht verfügbar/);
+states["sensor.other_host"].attributes.display_name="Office-switch.example.test";
+assert.equal(new Set(h.switchChoices(states).map(c=>c.label)).size,2);
 assert.deepEqual(g.get(h.mac(m)).ports.map(p=>p.entity_id),["sensor.renamed_port","sensor.second"]);
 assert.equal(g.get(h.mac(m)).other.length,1);
 assert.deepEqual(h.orderPorts([a,b],[[99,777]]).map(r=>r.ports.map(p=>p.attributes.if_index)),[[99],[49154]]);

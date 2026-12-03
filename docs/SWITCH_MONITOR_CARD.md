@@ -19,8 +19,14 @@ columns: 12
 history_hours: 24
 ```
 
-With a single monitored switch it is selected automatically; with several
-switches use the selector or set `switch_mac` to the observed MAC address.
+Open the visual card editor, choose the switch by name, and save the
+dashboard. The editor stores its MAC as `switch_mac` in the card configuration;
+manual YAML remains supported. The normal card has no transient selector.
+With a single monitored switch and no explicit configuration it still selects
+that switch automatically; with several switches configure the card first.
+A missing configured switch is not silently replaced. Duplicate names are
+disambiguated by MAC. The editor also supports title, columns and history
+period. Existing advanced YAML options are preserved.
 The selection uses MAC and explicit ifIndex attributes, not entity names.
 An optional `port_rows` list of lists contains actual observed ifIndex
 values in the desired physical order, never guessed port numbers. Unknown
@@ -41,7 +47,7 @@ front-panel placement.
   No polling of historical data in the background.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.
-- Future work: visual config editor, verified hardware-specific port layout
+- Future work: verified hardware-specific port layout
   where available, history across multiple ports, backend-provided device
   relationships and aggregate throughput/utilization only with sufficient
   evidence. CPU/RAM/temperature are not available yet.
