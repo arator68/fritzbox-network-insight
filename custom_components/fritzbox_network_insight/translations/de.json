@@ -9,6 +9,22 @@
           "username": "Benutzername",
           "password": "Passwort"
         }
+      },
+      "reauth_confirm": {
+        "title": "FRITZ!Box erneut authentifizieren",
+        "description": "Gib die neuen Zugangsdaten für die bereits eingerichtete FRITZ!Box ein. Die Routeradresse, Geräte, Entitäten und Optionen bleiben erhalten. Die Zugangsdaten werden vor dem Speichern über TR-064 geprüft.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      },
+      "reconfigure": {
+        "title": "FRITZ!Box-Zugangsdaten ändern",
+        "description": "Gib die neuen Zugangsdaten für die bereits eingerichtete FRITZ!Box ein. Die Routeradresse, Geräte, Entitäten und Optionen bleiben erhalten. Die Zugangsdaten werden vor dem Speichern über TR-064 geprüft.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
       }
     },
     "error": {
@@ -16,7 +32,9 @@
       "cannot_connect": "Die FRITZ!Box konnte nicht erreicht oder ihre Geräteliste nicht gelesen werden."
     },
     "abort": {
-      "already_configured": "Diese FRITZ!Box ist bereits eingerichtet."
+      "already_configured": "Diese FRITZ!Box ist bereits eingerichtet.",
+      "reauth_successful": "Die Zugangsdaten wurden aktualisiert. Die Integration wird neu geladen.",
+      "reconfigure_successful": "Die Zugangsdaten wurden aktualisiert. Die Integration wird neu geladen."
     }
   },
   "entity": {
@@ -255,7 +273,7 @@
       },
       "fritzbox": {
         "title": "FRITZ!Box-Verbindung",
-        "description": "Die Zugangsdaten dieser FRITZ!Box gehören zum Integrationseintrag. Dieses Menü verändert sie nicht. Die grundlegende TR-064-Geräteerkennung und die optionalen Repeater-, SNMP- und Statusprüfungen sind voneinander getrennt.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
+        "description": "Zum Ändern der Zugangsdaten öffne den Integrationseintrag unter Einstellungen → Geräte & Dienste und wähle im Dreipunktmenü „Neu konfigurieren“. Dieses Optionsmenü verändert die Zugangsdaten nicht. Die grundlegende TR-064-Geräteerkennung bleibt unabhängig von den zusätzlichen Optionen.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#fritzbox-verbindung)",
         "data": {
           "back": "Zurück"
         }

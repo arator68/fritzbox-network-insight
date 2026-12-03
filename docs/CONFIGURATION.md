@@ -6,7 +6,7 @@ Open **Settings → Devices & services → FRITZ!Box Network Insight → Configu
 
 ## FRITZ!Box connection
 
-Setup requires the local address and a FRITZ!Box user authorized for TR-064. The connection is verified during setup. Credentials belong to the integration entry. The current FRITZ!Box connection option is informational and does not change credentials. Do not remove the integration entry merely to test options.
+Setup requires the local address and authorized TR-064 user of the FRITZ!Box. The connection is verified during setup. To change the username or password later, choose **Reconfigure** in the integration entry's three-dot menu under Settings → Devices & services. Home Assistant can also request reauthentication when the router rejects credentials. Enter the new password; it is never prefilled. The new credentials are saved only after a successful TR-064 request. The router address, entry ID, devices, entities and other options are unchanged. The FRITZ!Box connection options page points to this native reconfiguration flow. Do not remove the integration merely to change credentials.
 
 ## Manage repeaters
 

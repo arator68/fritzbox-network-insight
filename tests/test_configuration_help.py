@@ -128,14 +128,14 @@ class ConfigurationHelpTests(unittest.TestCase):
             steps = language["options"]["step"]
             self.assertEqual(set(steps), set(chapters))
             descriptions = {key: step["description"] for key, step in steps.items()}
-            descriptions["user"] = language["config"]["step"]["user"]["description"]
+            descriptions.update({key: step["description"] for key, step in language["config"]["step"].items()})
             for key, description in descriptions.items():
                 with self.subTest(language=filename, step=key):
                     self.assertNotRegex(description, r"https?://")
                     self.assertEqual(len(re.findall(r"\]\(\{help_base_url\}[^)]+\)", description)), 1)
                     placeholders = HELP["help_placeholders"]()
                     self.assertEqual(placeholders, {"help_base_url": prefix})
-                    anchor = chapters["fritzbox" if key == "user" else key][idx]
+                    anchor = chapters["fritzbox" if key in language["config"]["step"] else key][idx]
                     expected = prefix + filename + ("#" + anchor if anchor else "")
                     rendered = description.format(
                         host="repeater.example", count="3", device="Switch",
@@ -199,7 +199,7 @@ class ConfigurationHelpTests(unittest.TestCase):
                 for value in values:
                     self.assertIsInstance(value, ast.Constant)
                     steps.add(value.value)
-        self.assertEqual(steps, {"user"} | set(self.en["options"]["step"]))
+        self.assertEqual(steps, set(self.en["config"]["step"]) | set(self.en["options"]["step"]))
 
 
 if __name__ == "__main__":

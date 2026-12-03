@@ -100,6 +100,48 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
+    async def async_step_reauth(self, entry_data: dict[str, Any]):
+        """Start native Home Assistant reauthentication for the existing entry."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        return await self._async_update_credentials(
+            self._get_reauth_entry(), user_input, reauth=True
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Edit credentials without changing router identity or other options."""
+        return await self._async_update_credentials(
+            self._get_reconfigure_entry(), user_input, reauth=False
+        )
+
+    async def _async_update_credentials(self, entry, user_input, *, reauth):
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            updates = {
+                CONF_USERNAME: user_input[CONF_USERNAME].strip(),
+                CONF_PASSWORD: user_input[CONF_PASSWORD],
+            }
+            error = await _async_validate(self.hass, {**entry.data, **updates})
+            if error is None:
+                # The native helper reloads this exact entry. Do not replace
+                # options, unique_id, title, host or unrelated stored data.
+                return self.async_update_reload_and_abort(entry, data_updates=updates)
+            errors["base"] = error
+
+        schema = vol.Schema({
+            vol.Required(CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")): str,
+            vol.Required(CONF_PASSWORD): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
+        })
+        return show_help_form(self,
+            step_id="reauth_confirm" if reauth else "reconfigure",
+            data_schema=schema,
+            errors=errors,
+        )
+
+
 class SnmpOptionsFlow(config_entries.OptionsFlow):
     """Separate management screens for repeater and SNMP settings."""
 

@@ -6,7 +6,7 @@
 
 ## FRITZ!Box-Verbindung
 
-Für die Einrichtung werden die lokale Adresse und ein für TR-064 berechtigter Benutzer der FRITZ!Box benötigt. Die Verbindung wird bei der Einrichtung geprüft. Die Zugangsdaten gehören zum jeweiligen Integrationseintrag. Das Optionsmenü „FRITZ!Box-Verbindung“ ist derzeit ein Hinweisdialog und ändert die Zugangsdaten nicht. Entferne den Integrationseintrag nicht allein zum Testen der Optionen.
+Für die Einrichtung werden die lokale Adresse und ein für TR-064 berechtigter Benutzer der FRITZ!Box benötigt. Die Verbindung wird bei der Einrichtung geprüft. Zum Ändern von Benutzername oder Passwort wähle unter **Einstellungen → Geräte & Dienste** im Dreipunktmenü des Integrationseintrags **Neu konfigurieren**. Home Assistant kann bei abgelehnten Zugangsdaten außerdem eine erneute Authentifizierung anfordern. Gib das neue Passwort ein; es wird nicht vorausgefüllt. Erst nach erfolgreicher TR-064-Abfrage werden die neuen Zugangsdaten gespeichert. Routeradresse, Integrationseintrag, Geräte, Entitäten und sonstige Optionen bleiben erhalten. Das Optionsmenü „FRITZ!Box-Verbindung“ verweist auf diesen nativen Ablauf. Entferne den Eintrag nicht allein zum Ändern der Zugangsdaten.
 
 ## Repeater verwalten
 

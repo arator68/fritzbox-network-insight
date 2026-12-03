@@ -15,7 +15,7 @@ Status: release candidate, not approved for public stable release.
 - [ ] Review the complete PR diff and all main-only changes.
 - [ ] Clean installation in a separate HA test instance: FRITZ!Box credentials, first discovery, card, optional SNMP/repeater configuration, reload/restart.
 - [ ] Backup and update a development installation using the candidate ZIP, verify existing IDs/configuration, map and switch data after restart. Do not remove the existing config entry to test an update.
-- [ ] Verify failure behavior and credential changes without deleting configured devices; reauth/reconfigure currently not implemented.
+- [ ] Verify failure behavior and the new native reauth/reconfigure flows in Home Assistant: invalid credentials leave existing data untouched; valid credentials reload the same entry without deleting devices. Router address is deliberately fixed.
 - [ ] Check automatic device cleanup with a disposable test device and offline control; inspect registry ownership and restoration.
 - [ ] Inspect logs and service responses for credentials; raw network identifiers are sensitive and must be redacted before public sharing.
 - [ ] Observe a representative 24-hour run, including lost/recovered links, polling and restart.

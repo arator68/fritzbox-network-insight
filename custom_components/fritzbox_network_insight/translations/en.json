@@ -9,6 +9,22 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate FRITZ!Box",
+        "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Change FRITZ!Box credentials",
+        "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -16,7 +32,9 @@
       "cannot_connect": "Could not connect to the FRITZ!Box or read its host list."
     },
     "abort": {
-      "already_configured": "This FRITZ!Box is already configured."
+      "already_configured": "This FRITZ!Box is already configured.",
+      "reauth_successful": "Credentials updated. The integration will reload.",
+      "reconfigure_successful": "Credentials updated. The integration will reload."
     }
   },
   "entity": {
@@ -255,7 +273,7 @@
       },
       "fritzbox": {
         "title": "FRITZ!Box connection",
-        "description": "This FRITZ!Box's credentials belong to its integration entry. This menu does not change them. Basic TR-064 device discovery is separate from the optional repeater, SNMP and presence checks.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "description": "To change credentials, open the integration entry under Settings → Devices & services and choose Reconfigure from its three-dot menu. This options menu does not change credentials. Basic TR-064 discovery remains independent of the additional options.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
         "data": {
           "back": "Back"
         }
