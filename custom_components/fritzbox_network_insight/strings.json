@@ -165,11 +165,14 @@
       "discovery_timestamp": {
         "name": "Last device discovery"
       },
+      "host_update_timestamp": {
+        "name": "Last device update"
+      },
       "startup_duration": {
         "name": "Last setup duration"
       },
       "refresh_tr064": {
-        "name": "Last TR-064 scan"
+        "name": "Last device update (TR-064)"
       },
       "refresh_mesh": {
         "name": "Last mesh refresh"

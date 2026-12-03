@@ -224,6 +224,7 @@ async def async_setup_entry(
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
             entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+            entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
         entities.extend(_wlan_entities(mac))
         entities.extend(_wlan_metadata_entities(mac))
         known_macs.add(mac)
@@ -272,6 +273,7 @@ async def async_setup_entry(
                 if mac != router_mac(coordinator, entry):
                     new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
                     new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+                    new_entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
             # Restore existing sensors even if the host is offline or its
             # interface type is not yet known. First observations still gate
             # creation of entirely new sensors.
@@ -770,6 +772,41 @@ class FritzBoxCombinedTopologySensor(
                 or len(snapshot["direct_links"]) > 16
             ),
         }
+
+
+class FritzBoxHostUpdateTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):
+    """Last successful TR-064 observation of this MAC, not proof of reachability."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_translation_key = "host_update_timestamp"
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, coordinator, mac):
+        super().__init__(coordinator)
+        self._mac = mac
+        compact_mac = mac.replace(":", "").lower()
+        self._attr_unique_id = f"host_{compact_mac}_update_timestamp"
+        self.entity_id = f"sensor.fritzbox_network_insight_{compact_mac}_update_timestamp"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, mac)},
+            connections={("mac", mac)},
+        )
+
+    @property
+    def native_value(self):
+        host = (self.coordinator.data or {}).get(self._mac)
+        if not host or host.get("mac") != self._mac:
+            return None
+        value = host.get("tr064_observed_at")
+        if not isinstance(value, str):
+            return None
+        try:
+            observed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        return observed if observed.utcoffset() is not None else None
 
 
 class FritzBoxRefreshTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):

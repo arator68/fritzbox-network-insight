@@ -165,11 +165,14 @@
       "discovery_timestamp": {
         "name": "Letzte Geräteerkennung"
       },
+      "host_update_timestamp": {
+        "name": "Letzte Geräteaktualisierung"
+      },
       "startup_duration": {
         "name": "Letzte Initialisierungsdauer"
       },
       "refresh_tr064": {
-        "name": "Letzter TR-064-Scan"
+        "name": "Letzte Geräteaktualisierung (TR-064)"
       },
       "refresh_mesh": {
         "name": "Letzte Mesh-Aktualisierung"

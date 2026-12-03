@@ -76,7 +76,7 @@ def setup_fixture(records, host, rows, metadata=None):
     )
     for name in ("FritzBoxDeviceCountSensor", "FritzBoxTopologySensor", "FritzBoxFdbTopologySensor",
                  "FritzBoxCombinedTopologySensor", "ManualDiscoveryResultSensor", "DiscoveryTimestampSensor",
-                 "FritzBoxHostStatusSensor", "FritzBoxDeviceConnectionSensor"):
+                 "FritzBoxHostStatusSensor", "FritzBoxDeviceConnectionSensor", "FritzBoxHostUpdateTimestampSensor"):
         ns[name] = dummy
     names = {"async_setup_entry", "FritzBoxWlanMetricSensor", "FritzBoxWlanConnectionSensor"}
     nodes = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
