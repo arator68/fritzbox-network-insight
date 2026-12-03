@@ -11,6 +11,7 @@ from time import monotonic
 from .port_telemetry import IF_NAME, IF_OPER_STATUS
 
 BINDING_TTL = 600
+TRANSITION_WINDOW = 180
 MAX_PORTS = 8
 MAX_SWITCHES = 2
 STATES = {"1": "up", "2": "down", "3": "testing", "4": "unknown",
@@ -239,8 +240,22 @@ class PortStatusMonitor:
 
         async def poll(switch, entries):
             expected = {binding.if_index: binding.interface_name for _, binding in entries}
+            # A current FDB/IF-MIB snapshot already observed this unique
+            # path with operStatus=up. Use it once as the transition baseline,
+            # without demanding a redundant live up poll. Never replay a
+            # snapshot older than a previous attempted live poll.
+            started = monotonic()
+            for mac, binding in entries:
+                key = (switch, mac, binding.if_index, binding.interface_name)
+                previous_attempt = self.attempts.get((switch, binding.if_index), float("-inf"))
+                if (mac in selected and binding.fresh and counts.get(mac) == 1
+                        and _wired(hosts[mac])
+                        and key not in self._states
+                        and binding.monotonic_at > previous_attempt
+                        and 0 <= started - binding.monotonic_at < TRANSITION_WINDOW):
+                    self._states[key] = ("up", None, binding.monotonic_at, None)
             for index in expected:
-                self.attempts[(switch, index)] = monotonic()
+                self.attempts[(switch, index)] = started
             if self.diagnostics:
                 for index in expected:
                     self.diagnostics.attempt("live_port", f"{switch}/{index}")
@@ -251,6 +266,9 @@ class PortStatusMonitor:
                 if self.diagnostics:
                     for index in expected:
                         self.diagnostics.finish("live_port", f"{switch}/{index}", result="failed")
+                # A failed poll must not leave a newly armed baseline behind.
+                for mac, binding in entries:
+                    self._states.pop((switch, mac, binding.if_index, binding.interface_name), None)
                 raise
             stamp = datetime.now(timezone.utc).isoformat()
             measured = monotonic()
@@ -264,6 +282,7 @@ class PortStatusMonitor:
                 if mac in selected and binding.fresh and counts.get(mac) == 1:
                     previous, loss, last, recovery = self._states.get(key, (None, None, 0, None))
                     # Require an observed up -> down transition on the same recent path.
+                    # The up observation can come from the current authenticated FDB/IF-MIB snapshot.
                     # Repeated down readings refresh the measurement, not the event time.
                     if status == "up":
                         if previous == "down" and loss is not None:
@@ -273,7 +292,7 @@ class PortStatusMonitor:
                         else:
                             self._states[key] = ("up", None, measured, None)
                             loss = None
-                    elif status == "down" and previous in ("up", "down") and measured - last < 180:
+                    elif status == "down" and previous in ("up", "down") and measured - last < TRANSITION_WINDOW:
                         if previous == "up":
                             loss = measured
                         recovery = None
