@@ -10,4 +10,7 @@
 - German/English UI, configuration help, illustrated documentation and versioned Marketplace ZIP packages.
 - Release preparation: native credential reauthentication/reconfiguration, masked password fields, less verbose raw host logging, complete service and storage cleanup; modern DeviceInfo construction, reload ownership and exclusion of the large live device list from Recorder history.
 
+- Two-phase startup with measured setup and follow-up diagnostics; optional enrichment continues after initial setup without changing polling intervals.
+- Home Assistant registry API compatibility, Recorder exclusions for large diagnostic attributes, and preservation of existing WLAN entities across missing measurements and reloads. New WLAN measurement entities require actual observations; missing values are not fabricated.
+
 Known limitations: hardware-dependent data availability; no guaranteed full physical topology; SNMPv1/v2c not configured; no vendor-specific CPU/RAM/temperature metrics yet. Switch attributes do not create independent long-term statistics. Direct references to retired development-only rate sensors need manual migration. Only tested hardware is explicitly claimed in the documentation.
