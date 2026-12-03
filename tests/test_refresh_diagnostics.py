@@ -87,3 +87,22 @@ class RefreshDiagnosticsTests(unittest.TestCase):
         cycle = tracker.snapshot("tr064")["refresh_cycle"]
         self.assertEqual(cycle["start_interval_seconds"], 76)
         self.assertEqual(cycle["result"], "failed")
+
+
+    def test_optional_timing_does_not_change_main_cycle(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("tr064")
+        tracker.finish("tr064")
+        with patch.object(module, "monotonic", return_value=100):
+            tracker.begin_cycle()
+            tracker.mark_cycle("tr064")
+            tracker.optional_begin("wlan")
+        with patch.object(module, "monotonic", return_value=110):
+            tracker.finish_cycle("success")
+        with patch.object(module, "monotonic", return_value=130):
+            tracker.optional_finish("wlan", "completed")
+        snapshot = tracker.snapshot("tr064")
+        self.assertEqual(snapshot["refresh_cycle"]["duration_seconds"], 10)
+        self.assertEqual(snapshot["optional_refreshes"]["wlan"]["duration_seconds"], 30)
+        snapshot["optional_refreshes"]["wlan"]["result"] = "changed"
+        self.assertEqual(tracker.snapshot("tr064")["optional_refreshes"]["wlan"]["result"], "completed")

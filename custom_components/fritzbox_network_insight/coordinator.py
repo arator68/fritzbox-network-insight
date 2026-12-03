@@ -125,6 +125,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
+        self._optional_tasks = {}
         self._dns_resolver = DnsIdentityResolver(
             Store(hass, 1, f"{DOMAIN}.dns_identity.{entry.entry_id}")
         )
@@ -602,7 +603,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 except Exception:
                     _LOGGER.exception("Could not persist switch port telemetry")
 
-    async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]]) -> None:
+    async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False) -> None:
         """Periodically refresh configured switches; never invent physical links.
 
         Failed or incomplete walks preserve the last saved observations. The
@@ -621,7 +622,16 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             # Read at most two different targets concurrently, with separate
             # worker adapters. All state application and persistence stays serial.
             targets = [(mac, hosts[mac]) for mac in sorted(configured)
-                       if configured[mac].get("enabled", True) and mac in hosts]
+                       if isinstance(configured[mac], dict) and configured[mac].get("enabled", True)
+                       and mac in hosts]
+            # Capture target settings and manual-record generations before the reads.
+            if detached:
+                configured = {mac: dict(settings) for mac, settings in configured.items()
+                              if isinstance(settings, dict)}
+                targets = [(mac, host) for mac, host in targets if host.get("ip_address")
+                           and sum(row.get("ip_address") == host["ip_address"] for row in hosts.values()) == 1]
+                generations = {mac: self.discovery_results.get(mac, {}).get("last_run")
+                               for mac, _ in targets}
             async def read_target(mac, host):
                 adapter = SnmpDiscoveryAdapter(configured)
                 try:
@@ -637,7 +647,23 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     self._topology_refresh.note_attempt(mac, monotonic())
                 readings = await asyncio.gather(*(read_target(mac, host) for mac, host in batch))
                 for (mac, host), (adapter, evidence, read_error) in zip(batch, readings):
-                    await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts)
+                    if not detached:
+                        await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts)
+                        continue
+                    async with self._device_lifecycle_lock:
+                        current = self.data or {}
+                        current_host = current.get(mac, {})
+                        settings = self.entry.options.get("snmp_devices", {}).get(mac)
+                        # No stale result may resurrect a removed or re-addressed
+                        # device, overwrite a newer manual scan or use changed credentials.
+                        if (not self.last_update_success or current_host.get("mac") != mac
+                                or current_host.get("ip_address") != host.get("ip_address")
+                                or sum(row.get("ip_address") == host.get("ip_address") for row in current.values()) != 1
+                                or settings != configured.get(mac)
+                                or self.discovery_results.get(mac, {}).get("last_run") != generations[mac]):
+                            self.refresh_diagnostics.finish("snmp", mac, result="discarded")
+                            continue
+                        await self._async_apply_automatic_snmp(mac, current_host, adapter, evidence, read_error, current)
 
     async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts):
         switch = (mac in self.fdb_observations or host.get("device_type") == "switch"
@@ -823,7 +849,150 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._startup_needs_full_refresh = False
                 if startup is not None:
                     startup.end_follow_up("completed")
+            # Config-entry-owned tasks run after the successful host snapshot
+            # has been returned to DataUpdateCoordinator. They never await slow
+            # network reads while holding the host lifecycle lock.
+            self._schedule_optional_refreshes(indexed)
             return indexed
+
+    def _schedule_optional_refreshes(self, hosts):
+        """One task per source group; due checks use actual attempt times."""
+        now = monotonic()
+        options = self.entry.options
+        def due(last, interval):
+            return not last or now - last >= interval
+        repeater = options.get("repeater_wlan_diagnostics", {})
+        diag_enabled = isinstance(repeater, dict) and all(
+            repeater.get(k) for k in ("host", "username", "password", "target_mac"))
+        raw_enabled = bool(options.get("repeaters"))
+        configured = options.get("snmp_devices", {})
+        jobs = [
+            ("wlan", due(self._wlan_last_attempt, 300), self._async_optional_wlan),
+            ("repeater", (diag_enabled and due(self._repeater_diag_last_attempt, 300))
+                or (raw_enabled and due(self._repeater_raw_last_attempt, 300)),
+                self._async_optional_repeaters),
+            ("tplink", self._tplink_last_attempt is None or now-self._tplink_last_attempt >= 900,
+                self._async_optional_tplink),
+            ("snmp_topology", bool(configured) and due(self._snmp_last_attempt, 300)
+                and not self._snmp_scan_lock.locked(), self._async_optional_snmp),
+        ]
+        for name, needed, worker in jobs:
+            task = self._optional_tasks.get(name)
+            if not needed or (task is not None and not task.done()):
+                continue
+            snapshot = {mac: dict(host) for mac, host in hosts.items()}
+            self._optional_tasks[name] = self.entry.async_create_background_task(
+                self.hass, self._async_run_optional(name, worker, snapshot),
+                f"{DOMAIN}_optional_{name}", eager_start=False,
+            )
+
+    async def _async_run_optional(self, name, worker, hosts):
+        self.refresh_diagnostics.optional_begin(name)
+        try:
+            result = await worker(hosts)
+        except asyncio.CancelledError:
+            self.refresh_diagnostics.optional_finish(name, "cancelled")
+            raise
+        except Exception:
+            self.refresh_diagnostics.optional_finish(name, "failed")
+            _LOGGER.exception("Optional refresh failed: %s", name)
+        else:
+            self.refresh_diagnostics.optional_finish(name, result or "completed")
+
+    async def _async_optional_wlan(self, hosts):
+        self._wlan_last_attempt = monotonic()
+        self.refresh_diagnostics.attempt("wlan")
+        try:
+            wlan = await self.hass.async_add_executor_job(
+                fetch_wlan_devices, self.client.host, self.client.username,
+                self.client.password, self.client.timeout)
+            stamp = datetime.now(timezone.utc).isoformat()
+            async with self._device_lifecycle_lock:
+                # Match MACs against the latest successfully published host list.
+                if not self.last_update_success:
+                    self.refresh_diagnostics.finish("wlan", result="discarded")
+                    return "discarded"
+                self._wlan_observations = {mac: row for mac, row in wlan.items()
+                                           if mac in (self.data or {})}
+                self._wlan_observed_at = stamp
+            self.refresh_diagnostics.finish("wlan", result="success" if wlan else "no_observations",
+                                            observed_at=stamp)
+        except Exception:
+            self.refresh_diagnostics.finish("wlan", result="failed")
+            _LOGGER.debug("Optional WLAN device list unavailable", exc_info=True)
+            return "failed"
+
+    async def _async_optional_repeaters(self, hosts):
+        # Keep calls to the repeaters serial; neither blocks the host scan.
+        config = dict(self.entry.options.get("repeater_wlan_diagnostics", {}))
+        configs = dict(self.entry.options.get("repeaters", {}))
+        failed = False
+        now = monotonic()
+        if all(config.get(k) for k in ("host", "username", "password", "target_mac")):
+            if not self._repeater_diag_last_attempt or now-self._repeater_diag_last_attempt >= 300:
+                self._repeater_diag_last_attempt = now
+                try:
+                    values = await self.hass.async_add_executor_job(
+                        fetch_repeater_wlan_diagnostics, config["host"], config["username"],
+                        config["password"], config["target_mac"], self.client.timeout)
+                    stamp = datetime.now(timezone.utc).isoformat()
+                    async with self._device_lifecycle_lock:
+                        if (self.last_update_success and config == self.entry.options.get("repeater_wlan_diagnostics", {})
+                                and config["target_mac"] in (self.data or {})):
+                            self._repeater_diag_values = values
+                            self._repeater_diag_observed_at = stamp
+                except Exception:
+                    failed = True
+                    _LOGGER.debug("Optional repeater WLAN diagnostics unavailable", exc_info=True)
+        if configs and (not self._repeater_raw_last_attempt or now-self._repeater_raw_last_attempt >= 300):
+            self._repeater_raw_last_attempt = now
+            for host, settings in configs.items():
+                if not isinstance(settings, dict) or not settings.get("enabled", True):
+                    continue
+                if not all(settings.get(k) for k in ("host", "username", "password")):
+                    continue
+                try:
+                    snapshot = await self.hass.async_add_executor_job(
+                        fetch_repeater_raw, settings["host"], settings["username"],
+                        settings["password"], self.client.timeout)
+                    stamp = snapshot.get("observed_at") or datetime.now(timezone.utc).isoformat()
+                    async with self._device_lifecycle_lock:
+                        if (not self.last_update_success
+                                or settings != self.entry.options.get("repeaters", {}).get(host)):
+                            continue
+                        self.repeater_raw_store.update(host, snapshot)
+                        current = self.data or {}
+                        self._repeater_client_values = {
+                            key: {mac: row for mac, row in clients.items() if mac in current}
+                            for key, clients in self.repeater_raw_store.client_values().items()
+                        }
+                        self._repeater_diag_observed_at = stamp
+                except Exception:
+                    failed = True
+                    _LOGGER.debug("Repeater raw snapshot unavailable for %s", host, exc_info=True)
+        return "partial" if failed else "completed"
+
+    async def _async_optional_tplink(self, hosts):
+        self._tplink_last_attempt = monotonic()
+        self.refresh_diagnostics.attempt("tplink")
+        try:
+            identities = await async_discover_tplink(self.hass)
+            stamp = datetime.now(timezone.utc).isoformat()
+            async with self._device_lifecycle_lock:
+                if not self.last_update_success:
+                    self.refresh_diagnostics.finish("tplink", result="discarded")
+                    return "discarded"
+                self._tplink_identities = {item.mac.upper(): item for item in identities
+                                           if item.mac.upper() in (self.data or {})}
+            self.refresh_diagnostics.finish("tplink", result="success" if identities else "no_observations",
+                                            observed_at=stamp)
+        except Exception:
+            self.refresh_diagnostics.finish("tplink", result="failed")
+            _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
+            return "failed"
+
+    async def _async_optional_snmp(self, hosts):
+        await self._async_refresh_snmp_topology(hosts, detached=True)
 
     async def _async_collect_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
@@ -867,76 +1036,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         for host in indexed.values():
             host["tr064_observed_at"] = tr064_observed_at
             host["tr064_observed_monotonic"] = tr064_observed_monotonic
-        if not basis_only:
-            # WLAN observations are optional, throttled and never fail the host scan.
-            mark("wlan")
-            now_wlan = monotonic()
-            if not self._wlan_last_attempt or now_wlan - self._wlan_last_attempt >= 300:
-                self._wlan_last_attempt = now_wlan
-                self.refresh_diagnostics.attempt("wlan")
-                try:
-                    wlan = await self.hass.async_add_executor_job(
-                        fetch_wlan_devices, self.client.host, self.client.username,
-                        self.client.password, self.client.timeout,
-                    )
-                    self._wlan_observations = wlan
-                    self._wlan_observed_at = datetime.now(timezone.utc).isoformat()
-                    self.refresh_diagnostics.finish("wlan", result="success" if wlan else "no_observations")
-                except Exception:
-                    self.refresh_diagnostics.finish("wlan", result="failed")
-                    _LOGGER.debug("Optional WLAN device list unavailable", exc_info=True)
-        # Explicitly opted-in repeater query: one target MAC, read-only,
-        # independent of Mesh graph and existing WLAN sensor selection.
         repeater_config = self.entry.options.get("repeater_wlan_diagnostics", {})
-        if not basis_only:
-            mark("repeater_diagnostics")
-            if isinstance(repeater_config, dict) and all(
-                repeater_config.get(k) for k in ("host", "username", "password", "target_mac")
-            ):
-                now_diag = monotonic()
-                if not self._repeater_diag_last_attempt or now_diag - self._repeater_diag_last_attempt >= 300:
-                    self._repeater_diag_last_attempt = now_diag
-                    try:
-                        self._repeater_diag_values = await self.hass.async_add_executor_job(
-                            fetch_repeater_wlan_diagnostics,
-                            repeater_config["host"], repeater_config["username"],
-                            repeater_config["password"], repeater_config["target_mac"],
-                            self.client.timeout,
-                        )
-                        self._repeater_diag_observed_at = datetime.now(timezone.utc).isoformat()
-                    except Exception:
-                        self._repeater_diag_values = {}
-                        _LOGGER.debug("Optional repeater WLAN diagnostics unavailable", exc_info=True)
-            else:
-                self._repeater_diag_values = {}
-            # One TR-064 collection feeds both raw inspection and derived WLAN fields.
-            repeater_configs = dict(self.entry.options.get("repeaters", {}))
-            if repeater_configs:
-                now_raw = monotonic()
-                if not self._repeater_raw_last_attempt or now_raw - self._repeater_raw_last_attempt >= 300:
-                    self._repeater_raw_last_attempt = now_raw
-                    for repeater_host, config in repeater_configs.items():
-                        if not isinstance(config, dict) or not config.get("enabled", True):
-                            continue
-                        if not all(config.get(k) for k in ("host", "username", "password")):
-                            continue
-                        try:
-                            snapshot = await self.hass.async_add_executor_job(
-                                fetch_repeater_raw, config["host"], config["username"],
-                                config["password"], self.client.timeout,
-                            )
-                            self.repeater_raw_store.update(repeater_host, snapshot)
-                        except Exception:
-                            _LOGGER.debug("Repeater raw snapshot unavailable for %s",
-                                          repeater_host, exc_info=True)
-                    self._repeater_client_values = self.repeater_raw_store.client_values()
-                    self._repeater_diag_observed_at = datetime.now(timezone.utc).isoformat()
-            else:
-                self._repeater_client_values = {}
         previous_fdb = {switch: list(rows) for switch, rows in self.fdb_observations.items()}
-        if not basis_only:
-            mark("snmp_topology")
-            await self._async_refresh_snmp_topology(indexed)
         mesh_nodes = {node["mac"]: node for node in self.mesh_topology.get("nodes", [])}
         for mac, host in indexed.items():
             canonical = self.mesh_topology.get("aliases", {}).get(mac, mac)
@@ -953,19 +1054,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         await self._dns_resolver.async_enrich(self.hass, indexed)
         for mac, host in indexed.items():
             indexed[mac] = await self._discovery.async_enrich(host)
-        if not basis_only:
-            mark("tplink")
-            now_tplink = monotonic()
-            if self._tplink_last_attempt is None or now_tplink - self._tplink_last_attempt >= 900:
-                self._tplink_last_attempt = now_tplink
-                self.refresh_diagnostics.attempt("tplink")
-                try:
-                    identities = await async_discover_tplink(self.hass)
-                    self._tplink_identities = {item.mac.upper(): item for item in identities}
-                    self.refresh_diagnostics.finish("tplink", result="success" if identities else "no_observations")
-                except Exception:
-                    self.refresh_diagnostics.finish("tplink", result="failed")
-                    _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
         mark("registry_enrichment")
         registry_data = read_registry(self.hass)
         registry_projection_changed = False

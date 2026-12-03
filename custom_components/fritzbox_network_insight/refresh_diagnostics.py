@@ -14,6 +14,20 @@ class RefreshDiagnostics:
         self._cycle_started = None
         self._cycle_previous_start = None
         self._cycle_phase = None
+        self._optional = {}
+        self._optional_started = {}
+
+    def optional_begin(self, name):
+        self._optional_started[name] = monotonic()
+        self._optional[name] = {"started_at": datetime.now(timezone.utc).isoformat(),
+                                "result": "running"}
+
+    def optional_finish(self, name, result):
+        started = self._optional_started.pop(name, None)
+        if started is not None:
+            self._optional[name].update(result=result,
+                completed_at=datetime.now(timezone.utc).isoformat(),
+                duration_seconds=round(monotonic()-started, 3))
 
     def begin_cycle(self):
         now = monotonic()
@@ -95,6 +109,8 @@ class RefreshDiagnostics:
         if source == "tr064":
             if self._cleanup:
                 result["cleanup"] = dict(self._cleanup)
+            if self._optional:
+                result["optional_refreshes"] = {name: dict(row) for name, row in self._optional.items()}
             if self._cycle:
                 result["refresh_cycle"] = {**self._cycle,
                     "phases_seconds": dict(self._cycle["phases_seconds"])}

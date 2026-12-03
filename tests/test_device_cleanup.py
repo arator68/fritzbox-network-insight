@@ -214,7 +214,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
                               _missing_devices=model.MissingDeviceTracker(),
                               refresh_diagnostics=NS(set_cleanup=Mock(), begin_cycle=Mock(), mark_cycle=Mock(), finish_cycle=Mock()),
                               _async_collect_data=AsyncMock(return_value={B: {"active": False}}),
-                              _publish_connection_views=Mock())
+                              _publish_connection_views=Mock(), _schedule_optional_refreshes=Mock())
 
     async def test_startup_basis_defers_cleanup_until_full_refresh(self):
         self.coordinator._startup_basis_only = True
@@ -250,6 +250,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})
         self.cleanup.assert_awaited_once_with(self.coordinator, {B: {"active": False}})
         self.coordinator._publish_connection_views.assert_called_once_with({B: {"active": False}})
+        self.coordinator._schedule_optional_refreshes.assert_called_once_with({B: {"active": False}})
         self.assertEqual(self.coordinator.retired_macs, set())
 
     async def test_failed_collection_resets_and_never_removes(self):
