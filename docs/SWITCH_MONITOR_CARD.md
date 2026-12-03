@@ -5,6 +5,12 @@ No new SNMP requests, no additional entities, no topology inference, no
 credentials in frontend data. Only explicitly observed physical connectors
 are rendered as ports; logical/unknown interfaces are counted separately.
 Port shape is generic: IF-MIB does not reliably distinguish RJ45 from SFP.
+Explicit logical IANA ifTypes override the connector flag. If ifHighSpeed=0
+contradicts a nonzero legacy speed of at least 1 Mbit/s, the connector must be
+corroborated by an observed exact BRIDGE-MIB port mapping or EtherLike-MIB
+measurement; otherwise the interface is counted as unknown/other. This is
+not proof that an unknown interface is logical. No name/model/port-count
+heuristic is used. Raw interface status and counters remain available.
 
 ## Installation / Einrichtung
 
@@ -38,7 +44,10 @@ front-panel placement.
 
 - Port status, speed, current RX/TX rates, utilization, duplex, errors,
   discards and FCS from the existing SNMP status entities. Agent uptime
-  from the existing uptime entity. No fabricated zero, no stale rates marked live.
+  from the existing uptime entity, shown as Betriebszeit / Uptime (days,
+  hours, minutes; seconds for short durations). sysUpTime measures the SNMP
+  management subsystem, not necessarily the device boot time. No fabricated
+  zero, no stale rates marked live.
 - Click a port or bar to select it; **Open entity / Entität öffnen** opens
   HA's standard more-info dialog. No switch control.
 - Select 1/6/24 hours and load the selected port's history through the HA

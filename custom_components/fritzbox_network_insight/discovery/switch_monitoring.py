@@ -1,7 +1,8 @@
 """On-demand read-only standard SNMP monitoring diagnostics.
 
 Shared read-only reader for diagnostics and independently scheduled monitoring.
-RFC 2863 (IF-MIB), RFC 3635 (EtherLike-MIB), RFC 3418 (SNMPv2-MIB).
+RFC 2863 (IF-MIB), RFC 3635 (EtherLike-MIB), RFC 3418 (SNMPv2-MIB),
+RFC 4188 (BRIDGE-MIB).
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_TABLE = "1.3.6.1.2.1.2.2.1"
 IFX_TABLE = "1.3.6.1.2.1.31.1.1.1"
 ETHER_TABLE = "1.3.6.1.2.1.10.7.2.1"
+BRIDGE_PORT_IF_INDEX = "1.3.6.1.2.1.17.1.4.1.2"
 MAX_INTERFACES = 128
 MAX_ROWS = 256
 COLUMN_TIMEOUT = 4
@@ -152,11 +154,23 @@ async def collect_standard_monitoring(read_scalar, read_column):
             values[field], status = parse_column(base, kind, raw)
         statuses[field] = status
 
-    await asyncio.gather(*(probe(field, *spec) for field, spec in COLUMNS.items()))
+    # BRIDGE-MIB is keyed by bridge-port number, not ifIndex. Keep it
+    # separate from IF-MIB columns and use only exact reported values.
+    await asyncio.gather(
+        *(probe(field, *spec) for field, spec in COLUMNS.items()),
+        probe("bridge_port_if_index", BRIDGE_PORT_IF_INDEX, "positive"),
+    )
     end_uptime, end_status = await read_scalar(SYS_UPTIME)
     end_sample = monotonic()
     statuses["sys_up_time_end"] = end_status
     rows, interface_status = assemble_interfaces(values)
+    if statuses.get("bridge_port_if_index") == "ok":
+        mapping = values.get("bridge_port_if_index", {})
+        for row in rows:
+            ports = sorted(port for port, index in mapping.items()
+                           if index == row["if_index"] and 0 < port <= 65535)
+            if ports:
+                row["bridge_port_numbers"] = ports
     result = {
         "result": "ok" if rows else "partial" if uptime is not None else "unavailable",
         "source": "snmp_v3_standard_mibs",

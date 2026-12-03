@@ -16,6 +16,8 @@
 
 - Switch-Monitor-Karteneditor: Auswahl im HA-Karteneditor über Backend-Gerätenamen, dauerhafte MAC-basierte switch_mac-Konfiguration mittels config-changed, Titel/Spalten/Verlaufszeitraum, de/en. Normale Karte ohne flüchtiges Dropdown; vorhandene YAML-Konfiguration einschließlich port_rows bleibt unterstützt. Doppelte Namen werden anhand MAC unterschieden, nicht verfügbare konfigurierte Switches nicht automatisch ersetzt. Tests für Konfigurationsereignis, Wiederherstellung, Namensauflösung, doppelte Namen und fehlende Geräte. Reale HA-Editor-/Reload-Prüfung offen.
 
+- Switch-Monitor: SG3428 meldet eine VLAN-Schnittstelle mit ifType=6, ifConnectorPresent=true, ifHighSpeed=0, ifSpeed=1 Gbit/s ohne EtherLike-Werte. Die reine Connector-Klassifikation war daher unzureichend. Standardisierte logische IANA-ifTypes haben nun Vorrang; widersprüchliche Geschwindigkeitsangaben benötigen zusätzliche exakte BRIDGE-MIB-Portzuordnung (optionaler Walk im vorhandenen Monitoring) oder EtherLike-MIB-Evidenz, sonst interface_scope=unknown mit begründetem interface_scope_source. Unbestätigte Schnittstellen nicht als physische Ports zählen, Rohsensoren/IDs beibehalten, keine Namens-/Modell-/Portanzahl-Sonderregel. Keine Aussage, dass fehlende Bridge-/EtherLike-Daten allein einen logischen Port beweisen. Betriebszeit/Uptime in Karte lesbar formatiert, sysUpTime-Herkunft als Hinweis; Sensorwert unverändert. Regressionen und Dokumentation ergänzt, reale Portanzahl und zusätzliche Walk-Latenz noch prüfen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

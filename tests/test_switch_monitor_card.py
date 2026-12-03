@@ -61,6 +61,15 @@ states["sensor.other_host"].attributes.display_name="Office-switch.example.test"
 assert.equal(new Set(h.switchChoices(states).map(c=>c.label)).size,2);
 assert.deepEqual(g.get(h.mac(m)).ports.map(p=>p.entity_id),["sensor.renamed_port","sensor.second"]);
 assert.equal(g.get(h.mac(m)).other.length,1);
+const uncertain=port("sensor.uncertain",1,"Vlan-interface1","up",
+  {if_connector_present:true,interface_scope:"unknown"});
+const scope=h.collect({[a.entity_id]:a,[uncertain.entity_id]:uncertain}).get(h.mac(m));
+assert.equal(scope.ports.length,1);
+assert.equal(scope.other.length,1);
+assert.equal(h.formatUptime(3150691.32,"de"),"36 Tage, 11 Std., 11 Min.");
+assert.equal(h.formatUptime(3150691.32,"en"),"36 days, 11 h, 11 min");
+assert.equal(h.formatUptime(0,"de"),"0 Sek.");
+assert.equal(h.formatUptime(null,"de"),"—");
 assert.deepEqual(h.orderPorts([a,b],[[99,777]]).map(r=>r.ports.map(p=>p.attributes.if_index)),[[99],[49154]]);
 assert.equal(h.metric(a,"rx_rate_mbps"),0);
 assert.equal(h.metric(a,"missing"),null);

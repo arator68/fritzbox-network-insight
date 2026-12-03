@@ -86,6 +86,18 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["columns"]["if_hc_out_octets"], "timeout")
         self.assertIn("completed_at", result)
 
+    async def test_bridge_port_mapping_joined_by_reported_ifindex(self):
+        async def column(base):
+            if base == m.COLUMNS["if_name"][0]:
+                return [(base + ".1", "logical"), (base + ".49158", "port6")], "ok"
+            if base == m.BRIDGE_PORT_IF_INDEX:
+                return [(base + ".6", "49158")], "ok"
+            return [], "empty"
+        result = await m.collect_standard_monitoring(AsyncMock(return_value=(12345, "ok")), column)
+        self.assertEqual(result["columns"]["bridge_port_if_index"], "ok")
+        self.assertNotIn("bridge_port_numbers", result["interfaces"][0])
+        self.assertEqual(result["interfaces"][1]["bridge_port_numbers"], [6])
+
     async def test_no_valid_data_is_not_zero(self):
         result = await m.collect_standard_monitoring(AsyncMock(return_value=(None, "snmp_error")),
                                                       AsyncMock(return_value=([], "empty")))

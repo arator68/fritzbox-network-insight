@@ -119,6 +119,44 @@ def rate_for(field, previous_row, row, previous, current):
     return bps, elapsed
 
 
+# IANA ifType enumerations that identify logical interfaces irrespective of
+# a contradictory ifConnectorPresent value. No vendor/model or name list.
+_LOGICAL_IF_TYPES = frozenset({
+    24,   # softwareLoopback
+    53,   # propVirtual
+    131,  # tunnel
+    135,  # l2vlan
+    136,  # l3ipvlan
+    161,  # ieee8023adLag
+})
+
+
+def interface_classification(row):
+    """Distinguish reported connector evidence from conflicting measurements.
+
+    ifHighSpeed=0 with a reported legacy speed >= 1 Mbit/s is inconsistent
+    under IF-MIB. Do not treat this alone as proof of a logical interface:
+    corroborate a connector using an exact bridge mapping or EtherLike-MIB
+    observation. Without corroboration classify the connector as unknown.
+    """
+    if row.get("if_type") in _LOGICAL_IF_TYPES:
+        return "no_physical_connector", "if_type_logical"
+    connector = row.get("if_connector_present")
+    if connector is False:
+        return "no_physical_connector", "if_connector_present"
+    if connector is not True:
+        return "unknown", "connector_not_reported"
+    high, legacy = uint(row.get("if_high_speed_mbps")), uint(row.get("if_speed_bps"))
+    if high == 0 and legacy is not None and legacy >= 1_000_000:
+        ports = row.get("bridge_port_numbers")
+        if isinstance(ports, list) and any(type(p) is int and 0 < p <= 65535 for p in ports):
+            return "physical_connector", "connector_and_bridge_port"
+        if row.get("dot3_duplex_status") in {"half", "full"} or uint(row.get("dot3_fcs_errors")) is not None:
+            return "physical_connector", "connector_and_etherlike"
+        return "unknown", "conflicting_speed_without_corroboration"
+    return "physical_connector", "if_connector_present"
+
+
 def derive_snapshot(previous, current):
     """Only current valid values; never copy previous values into a new sample."""
     result = {key: value for key, value in current.items()
@@ -129,10 +167,9 @@ def derive_snapshot(previous, current):
     interfaces = {}
     for index, row in rows.items():
         measured = dict(row)
-        connector = row.get("if_connector_present")
-        measured["interface_scope"] = ("physical_connector" if connector is True
-                                       else "no_physical_connector" if connector is False
-                                       else "unknown")
+        scope, evidence = interface_classification(row)
+        measured["interface_scope"] = scope
+        measured["interface_scope_source"] = evidence
         speed = speed_bps(row)
         if speed is not None:
             measured["reported_speed_bps"] = speed
@@ -287,7 +324,7 @@ def interface_labels(interfaces):
     for index, row in interfaces.items():
         name = row.get("if_name") or row.get("if_description") or str(index)
         labels[index] = ("switch_if_status", name)
-        if row.get("if_connector_present") is not True:
+        if interface_classification(row)[0] != "physical_connector":
             continue
         observed_paths = set()
         for field in ("if_name", "if_description"):
