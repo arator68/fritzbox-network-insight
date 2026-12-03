@@ -966,3 +966,50 @@ class ModernRegistryOwnershipTests(unittest.TestCase):
         self.assertEqual(module.own_device(registry, "entry", identifier=(module.DOMAIN, "mac")), "own")
         registry.async_get_device_by_identifier.assert_called_once_with((module.DOMAIN, "mac"), "entry")
         registry.async_get_device.assert_not_called()
+
+
+class RegistryIterationTests(unittest.TestCase):
+    def setUp(self):
+        self.device = SimpleNamespace(
+            id="device-1", config_entry_id="shelly-entry", identifiers=set(),
+            connections={("mac", "00:11:22:33:44:55")},
+            manufacturer="Shelly", model="Plug",
+        )
+
+    def test_modern_collection_iterates_entries_without_mapping_access(self):
+        from unittest.mock import Mock
+        device = self.device
+
+        class ModernCollection:
+            def __iter__(self):
+                return iter([device])
+
+            def values(self):
+                raise AssertionError("deprecated mapping access")
+
+            def __getitem__(self, key):
+                raise AssertionError("deprecated mapping access")
+
+        registry = SimpleNamespace(devices=ModernCollection(), async_get=Mock())
+        observations = module.registry_observations(
+            module.registry_devices(registry), {"shelly-entry": "shelly"}
+        )
+        self.assertEqual(observations["001122334455"]["status"], "external_registry")
+        self.assertEqual(observations["001122334455"]["metadata"]["manufacturer"], "Shelly")
+        registry.async_get.assert_not_called()
+
+    def test_legacy_mapping_resolves_device_ids_with_public_lookup(self):
+        from unittest.mock import Mock
+        devices = {"device-1": self.device}
+        registry = SimpleNamespace(devices=devices, async_get=Mock(side_effect=devices.get))
+        self.assertEqual(list(module.registry_devices(registry)), [self.device])
+        registry.async_get.assert_called_once_with("device-1")
+
+    def test_empty_collection_and_missing_legacy_entry(self):
+        from unittest.mock import Mock
+        registry = SimpleNamespace(devices={}, async_get=Mock(return_value=None))
+        self.assertEqual(list(module.registry_devices(registry)), [])
+        registry.async_get.assert_not_called()
+        registry.devices = {"removed": self.device}
+        self.assertEqual(list(module.registry_devices(registry)), [])
+        registry.async_get.assert_called_once_with("removed")

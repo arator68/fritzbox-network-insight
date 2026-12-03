@@ -77,10 +77,20 @@ def registry_observations(devices, entry_domains):
     return result
 
 
+def registry_devices(registry):
+    """Iterate modern DeviceEntry values; resolve legacy dictionary keys safely."""
+    for device in registry.devices:
+        # Older HA registries iterate device IDs rather than DeviceEntry objects.
+        if isinstance(device, str):
+            device = registry.async_get(device)
+        if device is not None:
+            yield device
+
+
 def read_registry(hass):
     from homeassistant.helpers import device_registry as dr
     domains = {entry.entry_id: entry.domain for entry in hass.config_entries.async_entries()}
-    return registry_observations(dr.async_get(hass).devices.values(), domains)
+    return registry_observations(registry_devices(dr.async_get(hass)), domains)
 
 
 def _normalized_identity(value):
