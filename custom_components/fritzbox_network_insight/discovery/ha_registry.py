@@ -5,6 +5,31 @@ DOMAIN = "fritzbox_network_insight"
 FIELDS = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
 
 
+def device_entry_ids(device):
+    """Use the current single-owner API; fall back only on older HA."""
+    if getattr(device, "is_composite_device", False) is True:
+        return set()
+    owner = getattr(device, "config_entry_id", None)
+    if owner is not None:
+        return {owner}
+    return set(getattr(device, "config_entries", ()) or ())
+
+
+def own_device(registry, entry_id, *, identifier=None, connection=None):
+    """Scope modern lookups to this entry, retaining legacy compatibility."""
+    if identifier is not None:
+        lookup = getattr(registry, "async_get_device_by_identifier", None)
+        if callable(lookup):
+            return lookup(identifier, entry_id)
+        return registry.async_get_device(identifiers={identifier})
+    if connection is not None:
+        lookup = getattr(registry, "async_get_device_by_connection", None)
+        if callable(lookup):
+            return lookup(connection, entry_id)
+        return registry.async_get_device(connections={connection})
+    return None
+
+
 def normalize_mac(value):
     value = re.sub(r"[:-]", "", str(value)).lower()
     return value if re.fullmatch(r"[0-9a-f]{12}", value) else None
@@ -20,7 +45,7 @@ def _proxy_marker(device, domains):
 def registry_observations(devices, entry_domains):
     matches = {}
     for device in devices:
-        domains = {entry_domains.get(entry) for entry in device.config_entries}
+        domains = {entry_domains.get(entry) for entry in device_entry_ids(device)}
         external = sorted(d for d in domains if d and d != DOMAIN)
         own = DOMAIN in domains or any(domain == DOMAIN for domain, _ in device.identifiers)
         for kind, value in device.connections:

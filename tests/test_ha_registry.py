@@ -91,6 +91,7 @@ class RegistryProjectionTests(unittest.TestCase):
             async_get_device=Mock(return_value=self.device),
             async_update_device=Mock(side_effect=self.update_device))
         ns = {"dr": SimpleNamespace(async_get=lambda hass: self.registry),
+              "device_entry_ids": module.device_entry_ids, "own_device": module.own_device,
               "DOMAIN": module.DOMAIN,
               "resolve_registry_software": module.resolve_registry_software}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
@@ -229,6 +230,7 @@ class RegistryHostNameTests(unittest.TestCase):
             async_update_device=Mock(side_effect=self.update_device))
         self.router_mac = Mock(return_value=None)
         ns = {"dr": SimpleNamespace(async_get=lambda hass: self.registry),
+              "device_entry_ids": module.device_entry_ids, "own_device": module.own_device,
               "DOMAIN": module.DOMAIN, "normalize_mac": module.normalize_mac,
               "router_mac": self.router_mac}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
@@ -937,3 +939,30 @@ class ExtendedRegistrySourceTests(unittest.TestCase):
                                          connections={("mac", self.mac)},
                                          manufacturer="Test", model="Test")
                 self.assertEqual(self.resolve(device), ({}, {}))
+
+
+class ModernRegistryOwnershipTests(unittest.TestCase):
+    def test_modern_owner_does_not_read_deprecated_property(self):
+        class Device:
+            config_entry_id = "brother"
+            identifiers = set()
+            connections = {("mac", "00:11:22:33:44:55")}
+            model = "Printer"
+            @property
+            def config_entries(self):
+                raise AssertionError("deprecated property accessed")
+        self.assertEqual(module.device_entry_ids(Device()), {"brother"})
+        self.assertEqual(module.registry_observations([Device()], {"brother": "brother"})
+                         ["001122334455"]["status"], "external_registry")
+
+    def test_composite_not_treated_as_single_owner(self):
+        device = SimpleNamespace(config_entry_id="own", is_composite_device=True)
+        self.assertEqual(module.device_entry_ids(device), set())
+
+    def test_scoped_modern_lookup(self):
+        from unittest.mock import Mock
+        registry = SimpleNamespace(async_get_device_by_identifier=Mock(return_value="own"),
+                                   async_get_device=Mock())
+        self.assertEqual(module.own_device(registry, "entry", identifier=(module.DOMAIN, "mac")), "own")
+        registry.async_get_device_by_identifier.assert_called_once_with((module.DOMAIN, "mac"), "entry")
+        registry.async_get_device.assert_not_called()

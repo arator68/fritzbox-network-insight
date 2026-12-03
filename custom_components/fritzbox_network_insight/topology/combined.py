@@ -1,6 +1,7 @@
 """Combined topology evidence; LLDP links and FDB reachability stay distinct."""
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Mapping
 
 from .lldp_matcher import normalize_mac
@@ -140,3 +141,27 @@ def build_combined_topology(
         "fdb_source_count": len(fdb),
         "evidence": "last_manual_observations",
     }
+
+
+class CombinedTopologyCache:
+    """Reuse the view until evidence or consumed host metadata changes.
+
+    Content comparison includes in-place changes from manual discovery.
+    Consumers must treat the returned snapshot as read-only.
+    """
+
+    _HOST_FIELDS = ("name", "ip_address", "device_type", "device_type_source",
+                    "device_type_confidence")
+
+    def __init__(self):
+        self._inputs = None
+        self._snapshot = None
+
+    def snapshot(self, lldp, fdb, hosts, mesh):
+        projected = {mac: {key: host.get(key) for key in self._HOST_FIELDS}
+                     for mac, host in hosts.items()}
+        inputs = (lldp, fdb, projected, mesh)
+        if self._inputs != inputs:
+            self._snapshot = build_combined_topology(lldp, fdb, projected, mesh)
+            self._inputs = deepcopy(inputs)
+        return self._snapshot

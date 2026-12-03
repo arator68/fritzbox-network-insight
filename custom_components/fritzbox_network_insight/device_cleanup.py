@@ -11,6 +11,7 @@ import logging
 import re
 
 from .const import DOMAIN
+from .discovery.ha_registry import device_entry_ids
 from .device import normalize_mac
 
 _LOGGER = logging.getLogger(__name__)
@@ -196,10 +197,8 @@ def remove_owned_registry_entries(hass, entry_id, macs):
         current = devices.async_get(device.id)
         if current is None:
             continue
-        owners = set(getattr(current, "config_entries", ()) or ())
+        owners = device_entry_ids(current)
         owner = getattr(current, "config_entry_id", None)
-        if owner is not None:
-            owners.add(owner)
         if entry_id not in owners:
             continue
         remaining = er.async_entries_for_device(registry, current.id, include_disabled_entities=True)

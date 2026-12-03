@@ -70,3 +70,29 @@ class CombinedTopologyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CombinedTopologyCacheTests(unittest.TestCase):
+    def test_reuses_snapshot_and_invalidates_in_place_changes(self):
+        cache = combined.CombinedTopologyCache()
+        mac = "00:11:22:33:44:55"
+        hosts = {mac: {"name": "before", "ip_address": "192.0.2.1"}}
+        lldp, fdb, mesh = {}, {}, {"nodes": [], "links": []}
+        first = cache.snapshot(lldp, fdb, hosts, mesh)
+        self.assertIs(cache.snapshot(lldp, fdb, hosts, mesh), first)
+        hosts[mac]["name"] = "after"
+        second = cache.snapshot(lldp, fdb, hosts, mesh)
+        self.assertIsNot(first, second)
+        self.assertEqual(second, combined.build_combined_topology(lldp, fdb, hosts, mesh))
+        mesh["nodes"].append({"mac": "00:11:22:33:44:66", "mesh_role": "slave"})
+        third = cache.snapshot(lldp, fdb, hosts, mesh)
+        self.assertIsNot(second, third)
+        self.assertEqual(third, combined.build_combined_topology(lldp, fdb, hosts, mesh))
+        fdb[mac] = [{"target_mac": "00:11:22:33:44:77", "connection": "reachable_via_port"}]
+        fourth = cache.snapshot(lldp, fdb, hosts, mesh)
+        self.assertIsNot(third, fourth)
+        self.assertEqual(fourth, combined.build_combined_topology(lldp, fdb, hosts, mesh))
+        lldp[mac] = [{"target_mac": "00:11:22:33:44:66", "match_status": "matched"}]
+        fifth = cache.snapshot(lldp, fdb, hosts, mesh)
+        self.assertIsNot(fourth, fifth)
+        self.assertEqual(fifth, combined.build_combined_topology(lldp, fdb, hosts, mesh))

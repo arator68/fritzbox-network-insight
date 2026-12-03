@@ -735,6 +735,10 @@ class FritzBoxCombinedTopologySensor(
     """Overview of distinct confirmed LLDP links and FDB port reachability."""
 
     _attr_has_entity_name = True
+    # Keep topology previews in live states, not as large Recorder snapshots.
+    _unrecorded_attributes = frozenset({
+        "mesh_links", "direct_links", "reachable_via_port_sample", "nodes_sample",
+    })
     _attr_translation_key = "combined_topology"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:lan"

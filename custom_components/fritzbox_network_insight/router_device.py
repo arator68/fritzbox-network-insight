@@ -6,6 +6,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import DOMAIN
+from .discovery.ha_registry import device_entry_ids, own_device
 
 
 def router_mac(coordinator, entry: ConfigEntry) -> str | None:
@@ -76,10 +77,14 @@ def migrate_router_device(hass, coordinator, entry: ConfigEntry) -> int:
         return 0
     devices = dr.async_get(hass)
     entities = er.async_get(hass)
-    old = devices.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
-    physical = devices.async_get_device(identifiers={(DOMAIN, mac)})
+    old = own_device(devices, entry.entry_id, identifier=(DOMAIN, entry.entry_id))
+    physical = own_device(devices, entry.entry_id, identifier=(DOMAIN, mac))
     if physical is None:
-        physical = devices.async_get_device(connections={("mac", mac)})
+        physical = own_device(devices, entry.entry_id, connection=("mac", mac))
+    if physical is not None and entry.entry_id not in device_entry_ids(physical):
+        physical = None
+    if old is not None and entry.entry_id not in device_entry_ids(old):
+        old = None
     if physical is not None:
         display_name = router_display_name(coordinator, entry, mac)
         changes = {key: value for key, value in router_identity(coordinator, entry, mac).items()
@@ -99,7 +104,7 @@ def migrate_router_device(hass, coordinator, entry: ConfigEntry) -> int:
     # Never delete a device belonging to another integration or still in use.
     if (
         not er.async_entries_for_device(entities, old.id)
-        and set(old.config_entries).issubset({entry.entry_id})
+        and device_entry_ids(old) == {entry.entry_id}
     ):
         devices.async_remove_device(old.id)
     return moved

@@ -44,7 +44,7 @@ from .snmp_device_classifier import classify_snmp_system
 from .discovery.standard_identity import extract_standard_identity, merge_snmp_identity
 from .discovery.ha_registry import (
     read_registry, normalize_mac, resolve_registry_software, resolve_registry_identity,
-    registry_projection_changes,
+    registry_projection_changes, device_entry_ids, own_device,
 )
 from .identification_store import IdentificationStore
 from .topology.lldp_matcher import match_lldp_neighbors
@@ -53,7 +53,7 @@ from .topology.store import TopologyStore
 from .topology.fdb_model import build_fdb_observations
 from .topology.fdb_store import FdbTopologyStore
 from .switch_port_telemetry_store import SwitchPortTelemetryStore
-from .topology.combined import build_combined_topology
+from .topology.combined import CombinedTopologyCache
 from .topology.internal_graph import build_internal_graph
 from .topology.port_history import PortHistoryStore, merge_port_history
 from .dns import DnsIdentityResolver
@@ -77,6 +77,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         entry: ConfigEntry,
     ) -> None:
         self.client = client
+        self._combined_topology_cache = CombinedTopologyCache()
         self._device_status = DeviceStatusResolver()
         self.refresh_diagnostics = RefreshDiagnostics()
         self._icmp_discovery = IcmpDiscovery(self.refresh_diagnostics)
@@ -212,7 +213,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     def get_combined_topology_snapshot(self) -> dict[str, Any]:
         """Combine persisted LLDP and FDB evidence without inferring links."""
-        return build_combined_topology(
+        return self._combined_topology_cache.snapshot(
             self.topology_observations,
             self.fdb_observations,
             self.data or {},
@@ -221,8 +222,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     def get_internal_topology_graph(self) -> dict[str, Any]:
         """Build the full internal graph without exposing it as sensor attributes."""
-        snapshot = self.get_combined_topology_snapshot()
-        snapshot["port_history"] = list(self.port_history)
+        snapshot = {**self.get_combined_topology_snapshot(), "port_history": list(self.port_history)}
         return build_internal_graph(snapshot)
 
     def get_topology_snapshot(self) -> dict[str, Any]:
@@ -234,8 +234,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     ) -> None:
         """Update an existing HA device after verified protocol identification."""
         registry = dr.async_get(self.hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
-        if device is None:
+        device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
+        if device is None or self.entry.entry_id not in device_entry_ids(device):
             return
         changes: dict[str, str] = {}
         manufacturer = identification.get("device_manufacturer")
@@ -267,8 +267,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         marker = "registry_projected_software_version"
         previous = identification.get(marker)
         registry = dr.async_get(self.hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
-        if device is None or set(device.config_entries) != {self.entry.entry_id}:
+        device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
+        if device is None or device_entry_ids(device) != {self.entry.entry_id}:
             return False
         authoritative = identification.get("device_software_version") or identification.get("device_firmware_version")
         version = supplemental.get("registry_software_version") if not authoritative else None
@@ -299,8 +299,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             # A MAC or IP fallback is not a new observed device name.
             if normalize_mac(name) is not None or name.lower() == address:
                 continue
-            device = registry.async_get_device(identifiers={(DOMAIN, mac)})
-            if (device is None or set(device.config_entries) != {self.entry.entry_id}
+            device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
+            if (device is None or device_entry_ids(device) != {self.entry.entry_id}
                     or device.name_by_user is not None or device.name == name):
                 continue
             registry.async_update_device(device.id, name=name)
@@ -309,9 +309,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         """Read-only enrichment, with explicit projection into our own record."""
         values, sources = resolve_registry_identity(observation, host)
         registry = dr.async_get(self.hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+        device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
         changed = False
-        if device is not None and set(device.config_entries) == {self.entry.entry_id}:
+        if device is not None and device_entry_ids(device) == {self.entry.entry_id}:
             previous = self.device_identifications.get(mac, {})
             changes, markers = registry_projection_changes(
                 device, previous, values, host,
@@ -345,9 +345,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if publish and self.data and mac in self.data:
                     self.data[mac].pop("device_firmware_version", None)
                 registry = dr.async_get(self.hass)
-                device = registry.async_get_device(identifiers={(DOMAIN, mac)})
+                device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
                 if (device is not None and device.sw_version == system_version
-                        and set(device.config_entries) == {self.entry.entry_id}
+                        and device_entry_ids(device) == {self.entry.entry_id}
                         and not identified.get("device_software_version")):
                     registry.async_update_device(device.id, sw_version=None)
             if self.device_identifications.get(mac) != identified:
