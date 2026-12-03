@@ -4,6 +4,8 @@ Wähle deine Sprache · Choose your language
 
 ## Deutsch
 
+[**Produktbeschreibung – Funktionen und Bilder**](../README.de.md)
+
 [**Benutzerhandbuch und Konfiguration**](CONFIGURATION.de.md)
 
 - [FRITZ!Box-Verbindung](CONFIGURATION.de.md#fritzbox-verbindung)
@@ -15,6 +17,8 @@ Wähle deine Sprache · Choose your language
 - [Fehlerbehebung](CONFIGURATION.de.md#fehlerbehebung)
 
 ## English
+
+[**Product overview – features and screenshots**](../README.md)
 
 [**User guide and configuration**](CONFIGURATION.md)
 

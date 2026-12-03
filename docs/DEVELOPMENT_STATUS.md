@@ -1,3 +1,10 @@
+# Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)
+
+- Branch `docs/bilingual-product-description` auf Basis develop. Englische und deutsche README mit Sprachnavigation, ausführlicher Produktbeschreibung entsprechend dem geprüften Stand nach PR #79, Installations-/Update-Anleitung, Grenzen und bestehender Hilfe. Hilfeseite verlinkt beide Sprachfassungen.
+- Vier anonymisierte Praxisscreenshots vorgesehen unter `docs/images/` (Network Center, LAN-/WLAN-Dialog, kompakte Switch-Portliste). Binäre Bilddateien müssen vor Abschluss des Draft-PR noch hochgeladen und die Darstellung geprüft werden. Keine Änderung der Integration oder Karte. `main` bleibt zunächst unverändert.
+
+---
+
 # Aktueller Entwicklungsstand – Kompakte Switch-Entitäten (02.12.2026)
 
 - Branch `feature/compact-switch-entities` auf Basis develop nach PR #78. Nutzerwunsch: statt fünf Entitäten pro aktivem Port eine bestehende Status-Entität mit sämtlichen bereits verfügbaren Attributen; SNMP-Agent-Uptime bleibt separat. Keine Änderung der SNMP-Abfrage, Berechnungen, Topologie, Karte oder Intervalle.
