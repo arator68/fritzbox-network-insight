@@ -20,7 +20,7 @@ Status: release candidate, not approved for public stable release.
 - [ ] Inspect logs and service responses for credentials; raw network identifiers are sensitive and must be redacted before public sharing.
 - [ ] Observe a representative 24-hour run, including lost/recovered links, polling and restart.
 - [ ] Verify desktop and tablet UI and language switching; check rendered public README screenshots.
-- [ ] Finish stable installation and update documentation.
+- [x] Prepare stable installation and update documentation; review final rendered version before publication.
 
 ## Stable publication (only after approval)
 

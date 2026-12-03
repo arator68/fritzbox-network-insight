@@ -1,7 +1,8 @@
 # FRITZ!Box Network Insight
 
 [![Home Assistant Custom Integration](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/MARKETPLACE_RELEASES.md)
+[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](docs/MARKETPLACE_RELEASES.md)
+[![Latest stable release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?label=stable&sort=semver)](https://github.com/arator68/fritzbox-network-insight/releases/latest)
 [![Latest pre-release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?include_prereleases&sort=semver&filter=*-dev.*&label=pre-release&color=orange)](https://github.com/arator68/fritzbox-network-insight/releases)
 [![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
 [![MIT License](https://img.shields.io/github/license/arator68/fritzbox-network-insight)](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE)
@@ -13,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Entwicklungs-/Vorabversion:** Die beschriebenen Funktionen gehören zu den aktuellen Entwicklungsreleases, nicht zum älteren Stand auf `main`. Eine stabile Erstveröffentlichung steht noch aus. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Version 0.2.0 ist der erste reguläre Release-Kandidat; bis zur Veröffentlichung ausschließlich gezielt ausgewählte, getestete Vorabversionen nutzen. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -83,7 +84,7 @@ Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereits
 
 ## Installation und Updates
 
-### Home Assistant Marketplace (Entwicklungs-/Vorabversionen)
+### Home Assistant Marketplace
 
 Der native Marketplace erfordert Home Assistant ab Version 2026.11.
 
@@ -92,22 +93,24 @@ Der native Marketplace erfordert Home Assistant ab Version 2026.11.
 
    `https://github.com/arator68/fritzbox-network-insight`
 
-3. Verbinde GitHub, falls erforderlich. Aktiviere die Vorabversionen des Repositorys und wähle ein veröffentlichtes Entwicklungsrelease.
+3. Verbinde GitHub, falls erforderlich. Für den normalen Betrieb **Vorabversionen einschließen** deaktiviert lassen und eine veröffentlichte reguläre Version wählen. Vorabversionen nur für bewusste Entwicklungstests aktivieren. Vor Veröffentlichung des ersten regulären Releases ist noch keine stabile Version verfügbar.
 4. Installiere die ausgewählte Version und starte Home Assistant neu. Bei Neueinrichtung füge unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **FRITZ!Box Network Insight** hinzu und konfiguriere die FRITZ!Box-Adresse und den berechtigten TR-064-Benutzer.
 5. Weitere Versionen können im Marketplace oder unter **Einstellungen → Updates** nach Aktualisierung der Repository-Informationen ausgewählt werden.
 
-Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls das Repository nicht hinzugefügt werden kann oder keine Vorabversion angeboten wird, nutze die manuelle Installation anstelle des älteren Stands auf `main`.
+Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls das Repository nicht hinzugefügt werden kann oder keine passende veröffentlichte Version angeboten wird, prüfe die Repository-Informationen. Verwende bei Bedarf das passende veröffentlichte ZIP-Paket aus der manuellen Installationsanleitung statt eines beliebigen Quellcode-Stands.
 
-Siehe [Marketplace- und Entwicklungsrelease-Anleitung](docs/MARKETPLACE_RELEASES.md). Es handelt sich um ein Custom Repository, nicht um eine bestätigte Aufnahme in den offiziellen Marketplace- oder HACS-Standardkatalog.
+Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es handelt sich um ein Custom Repository, nicht um eine bestätigte Aufnahme in den offiziellen Marketplace- oder HACS-Standardkatalog.
 
 ### Manuelle Installation (Alternative)
 
-1. Wähle die gewünschte [GitHub-Vorabversion](https://github.com/arator68/fritzbox-network-insight/releases).
+1. Wähle die gewünschte [GitHub-Release](https://github.com/arator68/fritzbox-network-insight/releases).
 2. Lade das Release-Asset `fritzbox_network_insight.zip` herunter (nicht den automatisch erzeugten Source-Code-ZIP).
 3. Entpacke das Asset nach `config/custom_components/fritzbox_network_insight/`, sodass `manifest.json` direkt in diesem Verzeichnis liegt.
 4. Starte Home Assistant neu und richte die Integration ein, falls noch nicht geschehen.
 
 Das Release enthält Integration, Karte, Übersetzungen und Herstellerdaten. Die Version im Paketmanifest entspricht dem Release-Tag. Veröffentliche keine Zugangsdaten oder unbereinigten Diagnosedaten.
+
+Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.2.0 ist neuer als 0.2.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
 
 ## Konfigurationshilfe
 
@@ -133,7 +136,8 @@ Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte s
 
 - `develop`: aktueller Entwicklungszweig; erfolgreiche Validierung des aktuellen Stands veröffentlicht ein versioniertes GitHub-Vorabrelease.
 - `feature/*` und `fix/*`: isolierte Änderungen mit Pull Requests nach develop. Manuelle Validate-Läufe können Testreleases veröffentlichen.
-- `main`: geschützter Standardzweig für stabile Releases und öffentliche Projektinformationen. Noch kein stabiles Release.
+- `release/*`: eingefrorene Release-Kandidaten mit vollständiger Validierung und installierbaren CI-Artefakten; keine automatische öffentliche Veröffentlichung.
+- `main`: geschützter Standardzweig für stabile Releases und öffentliche Projektinformationen. Reguläre Release-Entwürfe entstehen nur durch ausdrücklich gestartete, validierte Workflows und werden erst nach Freigabe veröffentlicht.
 
 Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) prüft Python, JavaScript, die vollständigen Regressionstests und Hassfest. Neue Tests werden automatisch erkannt. Der [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md) dokumentiert geprüfte Funktionen, Praxistests, Grenzen und offene Aufgaben.
 
