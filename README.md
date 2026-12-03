@@ -6,22 +6,79 @@
 [![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
 [![MIT License](https://img.shields.io/github/license/arator68/fritzbox-network-insight)](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE)
 
-A Home Assistant custom integration for FRITZ!Box networks, combining device discovery, network status, AVM Mesh topology and switch observations in one Network Center.
 
-> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, initial adoption of an existing installation, and a subsequent update have been verified in one Home Assistant installation. The manual feature-release flow has also been verified in one Home Assistant installation.
+**English** · [Deutsch](README.de.md)
 
-## Features
+**Your home network at a glance – devices, connections and network quality directly in Home Assistant.**
 
-- **Device discovery and status:** TR-064 host discovery, MAC-based identity, IP addresses, DNS names, manufacturer/OUI data, device classification and status sensors.
-- **Network topology:** AVM Mesh is the baseline. LLDP and SNMP/FDB observations refine the topology when supported by evidence. FDB reachability is kept distinct from a confirmed direct link. No manually defined topology links.
-- **LAN information:** network partner, switch port, reported port speed, IF-MIB status, last-observed evidence and port history.
-- **WLAN information:** signal strength, band, channel, channel width and reported data rates where available from AVM Mesh or repeater TR-064. LAN port speeds are not assigned to wireless clients.
-- **Device identification:** supported Home Assistant device registry sources supplement known devices by matching network MAC addresses, without merging different devices or replacing authoritative protocol data. TP-Link Easy Smart switch discovery is also supported.
-- **Additional presence evidence:** optional ICMP checks for all known devices or selected devices. A missing ping reply is not treated as proof that a device is offline.
-- **Network Center:** searchable device overview, network map, network component groups, device detail dialogs and source-aware diagnostics. The frontend displays topology calculated by the integration.
-- **Languages:** German and English configuration, card and entity translations.
+FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-Availability of individual measurements depends on the network equipment, supported protocols and configured access. Missing or ambiguous data is not invented.
+> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+
+## Network Center – your network at a glance
+
+![Network Center with device overview, network components and offline devices](docs/images/network-center.png)
+
+The included Lovelace card displays known devices, online/offline counts, network components and connections. Search or filter by device name, IP address or MAC address, expand network component groups, open the network map and inspect individual devices in detail dialogs.
+
+## Automatic device discovery and status
+
+- Local FRITZ!Box TR-064 discovery and stable MAC-based identity, even when an IP address or device name changes.
+- IP address, DNS name, manufacturer/OUI, device type, model and hardware/firmware details where available.
+- Online, offline, unknown and not-found states. Optional ICMP checks supplement router information; a missing ping alone does not prove a device is offline.
+- Supported Home Assistant device registry sources (for example Shelly, Tapo, Meross LAN and Dreame) supplement known devices by matching MAC addresses without replacing authoritative observations. TP-Link Easy Smart switch discovery is also supported.
+- Automatic cleanup of permanently removed devices, only after three consecutive successful scans and confirmed MAC absence. Normally powered-off devices are retained.
+
+## Network topology, LAN and WLAN
+
+AVM Mesh is the baseline. LLDP can prove a direct neighbor; SNMP forwarding databases (FDB) provide reachability through switch ports, not necessarily a direct cable connection. The integration resolves topology centrally and the card displays it. No manually defined topology links.
+
+### LAN devices
+
+![LAN device details with reported connection and link speed](docs/images/lan-details.png)
+
+Depending on the available sources, the integration displays the network partner, switch port, reported link speed, IF-MIB status, last-observed evidence and port history. An optional LAN port presence check is available for suitable, directly wired devices without alternate network paths. Unmanaged switches cannot be inspected at individual port level.
+
+### WLAN devices
+
+![Wireless device details with signal strength, channel, frequency band and link rates](docs/images/wlan-details.png)
+
+View signal strength in dBm, frequency band, channel, channel width and reported RX/TX link rates where AVM Mesh or compatible repeater TR-064 data is available. Link rates are not measured traffic throughput. LAN port speeds are never assigned to wireless clients. Compatible repeaters can be configured individually.
+
+## Managed switches – detailed monitoring with fewer entities
+
+![Compact SG3428 port list with link status](docs/images/switch-ports.png)
+
+Known devices identified as switches with configured SNMPv3 access can be monitored using standard IF-MIB, EtherLike-MIB and SNMPv2-MIB data. A separate polling cycle normally runs every 60 seconds; actual measurement intervals may be longer. Each reported interface normally has one status entity containing its measurements as attributes, plus a separate SNMP-agent uptime entity per switch. Customized legacy entities may be preserved.
+
+| Measurement | What it tells you |
+| --- | --- |
+| Link status, speed, duplex | Interface condition |
+| RX/TX traffic rate (Mbit/s) | Average traffic from successive valid 64-bit counter samples |
+| RX/TX utilization (%) | Traffic rate relative to reported interface speed |
+| Received/sent bytes | Observed cumulative counters |
+| Errors, discards, CRC/FCS | Possible transmission or port problems |
+| SNMP-agent uptime | Time since the management subsystem initialized |
+
+Physical ports are named compactly only when the evidence is sufficient; logical interfaces remain separate. Port measurements describe the interface, not necessarily an individual connected device. Missing or invalid rate inputs do not produce invented rates. A locally deferred poll may retain the last valid measurement for a bounded time with its original timestamp.
+
+The TP-Link TL-SG3428 has been tested in practice. Other compatible managed switches may work without manufacturer-specific code, but have not yet been individually verified. Availability of measurements depends on the device and supported MIBs.
+
+## What you get in Home Assistant
+
+- Devices and status entities with technical attributes, plus additional relevant sensors where supported.
+- Included Lovelace Network Center, network map and device detail dialogs.
+- Configuration of repeaters, SNMPv3 devices, optional ICMP and targeted LAN port presence checks.
+- Read-only diagnostic actions for topology, device information and switch measurements.
+- German and English configuration, card and entity translations.
+
+Use entities and attributes in dashboards, templates and automations. Individual attributes do not automatically create independent Home Assistant long-term statistics. Device polling is local, with no additional cloud monitoring service; the integration does not modify switch configuration.
+
+## Requirements and limitations
+
+A locally reachable FRITZ!Box with enabled TR-064 access and an authorized user is required. Additional sources are optional. Switch monitoring requires a compatible switch with a local read-only SNMPv3 user using authentication and encryption (authPriv). SNMPv1/v2c is not configured by the current integration.
+
+The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics and a dedicated graphical switch view are planned, not current features.
 
 ## Installation and updates
 
@@ -89,4 +146,4 @@ FRITZ!Box Network Insight uses Home Assistant's native entity translations. Enti
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE).
+This project is licensed under the MIT License. See [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE). Independent community project; not an official AVM or TP-Link integration.
