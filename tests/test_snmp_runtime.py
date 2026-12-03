@@ -66,7 +66,9 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "timezone": timezone, "Any": Any, "monotonic": lambda: 1000,
               "SnmpDiscoveryAdapter": lambda configured: adapter,
               "_LOGGER": logging.getLogger(__name__)}
-        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+        apply = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                     and n.name == "_async_apply_automatic_snmp")
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn, apply], type_ignores=[])),
                      "<automatic identity>", "exec"), ns)
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
@@ -80,6 +82,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             async_save_discovery_summary=AsyncMock(),
             async_record_manual_discovery=AsyncMock(return_value=False),
             fdb_observations={mac: [{"existing": "observation"}]})
+        c._async_apply_automatic_snmp = ns["_async_apply_automatic_snmp"].__get__(c)
         await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
         c._device_status.record_snmp.assert_called_once_with(mac, response)
         c.async_record_manual_discovery.assert_awaited_once_with(
@@ -88,6 +91,66 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             scan_hosts={mac: {"mac": mac}})
         c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
+
+
+
+    async def test_parallel_reads_are_bounded_and_application_is_serial(self):
+        from typing import Any
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_refresh_snmp_topology")
+        macs = [f"02:00:00:00:00:{i:02X}" for i in range(1, 5)]
+        active = 0
+        peak = 0
+        adapters = []
+        applied = []
+
+        async def read(host):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0)
+                if host["mac"] == macs[1]:
+                    raise OSError("test failure")
+                return host["mac"]
+            finally:
+                active -= 1
+
+        def factory(configured):
+            adapter = SimpleNamespace(async_discover=read)
+            adapters.append(adapter)
+            return adapter
+
+        async def apply(mac, host, adapter, evidence, error, hosts):
+            self.assertEqual(active, 0)
+            self.assertEqual(mac, host["mac"])
+            self.assertIs(adapter, adapters[len(applied)])
+            if mac == macs[1]:
+                self.assertIsInstance(error, OSError)
+                self.assertIsNone(evidence)
+            else:
+                self.assertIsNone(error)
+                self.assertEqual(evidence, mac)
+            applied.append(mac)
+
+        ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
+              "SnmpDiscoveryAdapter": factory}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<parallel automatic discovery>", "exec"), ns)
+        c = SimpleNamespace(
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
+            _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            refresh_diagnostics=Mock(),
+            _topology_refresh=SimpleNamespace(note_attempt=Mock()),
+            _async_apply_automatic_snmp=apply)
+        await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac} for mac in macs})
+        self.assertEqual(peak, 2)
+        self.assertEqual(applied, macs)
+        self.assertEqual(len(adapters), 4)
+        self.assertFalse(c._snmp_scan_lock.locked())
 
 
 class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
