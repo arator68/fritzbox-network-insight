@@ -1,0 +1,966 @@
+# Release-Vorbereitung 0.2.0 (03.12.2026)
+
+- Funktionsstand eingefroren auf develop `0546c48fc90ba328b59b4c5f0b859ac748d72c03`; release/0.2.0 übernimmt zusätzlich die Historie des geprüften main-Heads `556f6d86a5a7981f340de9c9a1366c1446abb5bd`. Drei main-exklusive Dateiunterschiede (hacs.json und beide Icons) bereits byteidentisch im develop; neuere zweisprachige README aus develop bewusst beibehalten.
+- Stabiles Manifest 0.2.0 auf Release-Branch, eigener stabiler Paketierungsmodus, CI-Kandidatenartefakt, expliziter manueller main-Workflow mit exakter Versionsprüfung und unveränderlichem Tag. Release zunächst unveröffentlicht als Draft. Reguläre develop-Prereleases bleiben getrennt.
+- Kleine Release-Korrekturen: alle registrierten Diagnoseaktionen beim letzten Unload entfernen; entry-spezifischen Switch-Port-Store bei endgültiger Entfernung löschen; Kennwortfeld der Ersteinrichtung maskieren; rohe TR-064-Host-Zeilen nicht mehr protokollieren. Andere lokale Diagnosedaten bleiben vertraulich. Native Reauth/Reconfigure prüft neue Zugangsdaten per TR-064, aktualisiert ausschließlich Benutzername/Passwort im bestehenden Eintrag und lädt diesen über die HA-API neu. Routeradresse und Optionen bleiben erhalten; Übersetzungen de/en, keine Vorausfüllung von Passwörtern.
+- README de/en, Marketplace-Anleitung und CHANGELOG auf getrennte stabile/Entwicklungs-Kanäle vorbereitet; Hilfe verweist in der stabilen Version auf main. Release-Kandidaten vor Merge können daher noch ältere Hilfelinks anzeigen.
+- Aktueller Stand: Release-Kandidaten-CI, Update/Neustart, native Reauth/Reconfigure und WLAN-Registry-Praxistest erfolgreich. Separate Neuinstallation, vollständiger ID-/Diff-/Paketvergleich, abschließende Cleanup-/Datenschutzprüfung, repräsentativer 24-Stunden-Lauf und finale UI-/Dokumentationskontrolle sind noch nicht vollständig belegt. Keine stabile Veröffentlichung ohne Freigabe. Details siehe RELEASE_CHECKLIST.md.
+
+- Praxistest Kandidat #1630 (0.2.0): Update und Neustart bestätigt; 71 Geräte, 1020 Entitäten (vorher 1022, Differenz noch nicht identifiziert). Network Center 65 Verbindungen, 66 online/5 offline, Map und Komponentenansichten sichtbar; SG3428 Port 1 1000 Mbit/s Full Duplex, gültige RX/TX-Raten 2,07367/0,278446 Mbit/s, Fehler/Discards/FCS=0. Neukonfiguration: deutscher Dialog mit leerem maskiertem Passwort, falsches Passwort abgelehnt, bisher gültiges Passwort akzeptiert, Neuladen und unveränderte Anzahl 71/1020. SNMP-Konfigurationen Drucker/Scanner/SG3428 erhalten, Verbindungstest SG3428 erfolgreich; Repeater Küche TR-064 erfolgreich (9 WLAN-Geräte). Keine vollständige Prüfung aller IDs oder tatsächlicher geänderter Zugangsdaten; Reauth separat offen.
+- Protokollkontrolle: Recorder-Limit 16384 Bytes beim Gerätezahl-Sensor, unnötige FDB/LLDP-Store-Warnungen ohne Filterverluste, HA-Warnungen zur DeviceInfo-Mapping-API und zum Update-Listener beim Reload. Korrektur: ausschließlich devices-Attribut des Zählsensors aus Recorder ausschließen (Live-Liste bleibt vollständig); DeviceInfo über normale kwargs erzeugen; bei geladenem Eintrag geänderte Zugangsdaten per async_update_and_abort und datenbewussten Listener neu laden, bei identischen Daten einmal explizit neu laden, ohne Listener native Reload-API beibehalten; Store-Zusammenfassungen Debug statt Warning. Regressionstests ergänzt. Erneuter Praxistest und Protokollkontrolle ausstehend; Topologie und Messlogik unverändert.
+
+- Zweiter Kandidat #1634/#1635: 533 Tests erfolgreich. Nach Neustart bisherige fünf Warnungen im gezeigten Protokoll nicht sichtbar, Neukonfiguration noch nicht erneut getestet. Neue Meldungen: Recorder-Limit beim kombinierten Topologiesensor; DeviceEntry.config_entries veraltet; Zustandsaktualisierung connection_evidence 1,220 s; HA wartet auf Setup. Korrektur: ausschließlich große Topologie-Vorschauattribute von Recorder ausschließen, Live-Daten und Zählwerte erhalten. Registry-Zugriffe auf moderne config_entry_id und entry-spezifische Lookups umstellen, Legacy-Fallback und Schutz fremder Geräte beibehalten. Kombinierten Topologie-Snapshot zentral bei identischen Eingangsdaten wiederverwenden, mit Inhaltsvergleich auch bei In-place-Änderungen; keine Änderung des Resolvers. Port-Historie nicht in den Cache schreiben. Regressionstests für neue Registry-API und Cache-Invalidierung. Ob die Laufzeitwarnungen dadurch verschwinden, muss der Praxistest zeigen; keine pauschale Timeout-Erhöhung.
+
+- Kandidat #1638: Discovery-Rohdaten von Recorder ausgeschlossen, Live-Daten unverändert; im Nutzerprotokoll nach Neustart keine erneute Recorder-Warnung. Verbleibende HA-Setup-Warnung: neue entry-spezifische Diagnose `startup_duration` misst Gesamtdauer, Setup-Phasen und die Abschnitte des ersten Coordinator-Refreshs; bleibt bis zum nächsten Setup unverändert. Messung rein diagnostisch, keine Änderung der Abfragereihenfolge, Intervalle oder Topologie. Phasen sind inklusive lokaler Verarbeitung und bei optionalen, übersprungenen Abfragen ggf. nahezu null; verschachtelte Refresh-Zeiten nicht zur Gesamtdauer addieren. CI und Praxismessung offen.
+
+- Praxismessung #1641, FRITZ!Box 7590 AX: Setup 53,752 s, erster Refresh 52,114 s; TR-064 8,620 s, WLAN 11,772 s, Repeater 10,773 s, Mesh einschließlich Eventvorbereitung 10,025 s, SNMP 5,497 s, TP-Link 3,048 s, ICMP 2,003 s, Live-Port 0,285 s. Optimierung: erster Refresh beschränkt auf TR-064, Mesh und lokale Anreicherung; optionale Netzwerkabfragen anschließend über normalen Coordinator-Refresh in HA-ConfigEntry-Hintergrundtask (bei Unload automatisch abgebrochen). Einmalige erneute TR-064-Abfrage zur aktuellen MAC/IP-Validierung; Mesh folgt bestehender Intervalllogik. Inaktiv laut TR-064 und für unabhängige Prüfung ausgewählt: bis zur ersten ergänzenden Abfrage unbekannt statt vorläufig offline; Rohbeobachtung bleibt erhalten. Keine Cleanup-Zählung im Basisscan, keine künstlichen Statuswechsel-Events aus vorläufigem Snapshot. Diagnose misst Setup und Follow-up getrennt, Ergebnis completed bedeutet abgeschlossener Zyklus, nicht Erfolg jedes Protokolls; reguläre Intervalle unverändert. CI und Praxistest offen.
+
+- Praxistest Kandidat #1643: Kaltstart 27,814 s statt 53,752 s (-48,26 %), Follow-up 38,972 s; im ersten Protokoll keine eigene Warnung sichtbar. Network Center 71 Geräte, 65 Verbindungen, 66 online/5 offline, vollständige gezeigte Komponentenansichten. Neukonfiguration mit Reload: 18,130 s, Follow-up 34,528 s, gleiche Geräte-/Verbindungszahlen. Nicht direkt vergleichbar mit Kaltstart. Weitere Warnung `device_registry.devices.values()` in `discovery/ha_registry.py`: laut HA-Entwicklerdokumentation direkte Iteration über DeviceEntry, ältere ID-Iteration via öffentlichem `async_get` auflösen. Regressionstests für moderne und alte Collection sowie leere/fehlende Einträge. Keine Änderung der Metadaten-/Topologielogik. CI und erneute Protokollkontrolle offen, native Reauth separat offen.
+
+- Kandidat #1644/#1645: CI erfolgreich, nach Installation keine eigenen Warnungen im gezeigten Protokoll. Neukonfiguration mit tatsächlichem Benutzer-/Passwortwechsel erfolgreich; temporärer Testbenutzer, absichtlich ungültiges Passwort, native HA-Reauth ausgelöst und mit gültigem Passwort erfolgreich abgeschlossen. Nach Follow-up wieder 71 Geräte, 65 Verbindungen, 66 online/5 offline, 2 Switches und 3 Repeater; keine neuen Fehler nach Wiederherstellung sichtbar. Registry 1018 aktive Entitäten statt vorher 1020, keine deaktivierten. Gelöschte Registry-Einträge zeigen heute acht WLAN-Kanalbreitensensoren und vier bewusst entfernte redundante LAN-Sensoren; letzte zwei WLAN-Sensoren passen zeitlich zur Differenz, ohne historischen Registry-Snapshot kein exakter Vorher/Nachher-Nachweis. Ursache: Startup-Pruning in sensor.py löscht bei fehlender Beobachtung. Korrektur: bestehende unterstützte WLAN-Metrik- und Metadaten-IDs aus aktiver entry-spezifischer Registry erneut instanziieren, auch offline/vorläufig ohne Interface; kein Löschen bei fehlenden Werten, unknown bei erfolgreichem Coordinator ohne Messwert, unavailable bei Coordinator-Fehler/fehlendem Host. Erstmalige Entitäten weiter nur bei echter Beobachtung; absichtliche Legacy-/LAN-Bereinigung und endgültige Gerätebereinigung unverändert. Gelöschte IDs nicht blind wiederherstellen, erst bei neuer Beobachtung. Regressionstests für Reload, Recovery, Offline, neue Beobachtung und Retirement. CI/Praxistest offen.
+
+- Kandidat #1646/#1647 (b2c2a8d): beide Validierungen erfolgreich; #1647 installiert und HA neu gestartet. Registry nach Neustart 1018 registriert/aktiviert, 0 deaktiviert, unverändert gegenüber vorher. Abfrage der gelöschten Registry-Einträge seit 08:00 UTC am 03.12.2026 ohne Treffer; Nutzer meldet keine Protokolleinträge der Integration. Damit WLAN-Lebenszyklus-Korrektur im beobachteten Neustart bestätigt; kein vollständiger historischer ID-Vergleich, kein separater Langzeitnachweis. Native Reauth/Reconfigure bereits auf #1645 praktisch bestanden. Keine weiteren funktionalen Änderungen vorgesehen; offene Freigabeprüfungen siehe RELEASE_CHECKLIST.md.
+
+- Laufzeittest #1647 am 03.12.: 71 Geräte, Entitäten 1018 → 1020 → 1016 → 1018. Registry seit 08:00 UTC nur vier bewusst entfernte LAN-Sensoren von inzwischen per AVM Mesh als WLAN bestätigtem Gerät; keine gelöschten WLAN-Metriken. Protokoll 13:16:03 MEZ: einmalige Performance-Warnung connection_type, 2,037 s. Ursache nicht per Profiling nachgewiesen; Code zeigt wiederholte Cache-Inhaltsprüfung und vollständige Verbindungsprojektion bei Wert- und Attributabfragen. Optimierung: kombinierte Topologie einmal pro Veröffentlichung prüfen, bestehende connection_details-Logik einmal pro MAC aufrufen; atomar publizierte per-MAC-Views bei Basisscan, normalem Scan nach Cleanup und manueller Discovery vor Listenerbenachrichtigung; Status- und Verbindungssensoren lesen dieselben Views. Keine Änderung der Auflösungsregeln, Karte, Sensor-IDs oder Abfrageintervalle. Regressionstests für Aufrufzahl, neue/In-place-Beobachtungen, Retirement und Fehleratomarität. CI und erneuter Praxistest offen; keine Behauptung, dass 2,037 s vollständig durch diese Arbeit verursacht wurden.
+
+- Abschlussprüfung Kandidat #1654 (`96180f2`): 556 Tests, Hassfest und Kandidatenpaket erfolgreich. Fehler in #1652/#1653 betraf fehlenden Mock der neuen Veröffentlichung im SNMP-Test; nur Test korrigiert, Reihenfolge zusätzlich abgesichert. Installation und Neustart bestätigt: 25,114 s Initialisierung (vor Optimierung 53,752 s); Network Center 71 Geräte, 65 online/6 offline, 64 Verbindungen, 1 Router/2 Switches/3 Repeater; Netzwerkkarte entspricht bekanntem Stand. 1022 Entitäten nach Neustart statt 1018 davor, genaue vier neue IDs nicht ermittelt. Gefiltertes HA-Protokoll nach Neustart ohne Probleme. Langzeitwirkung der Performance-Optimierung nicht nachgewiesen. Nutzer stimmt am 03.12.2026 Vorbereitung der ersten stabilen Release als unveröffentlichten Entwurf zu; kein weiterer mehrstündiger Test verlangt. Offene Prüfungen bleiben in RELEASE_CHECKLIST.md ausdrücklich offen (u. a. separate Neuinstallation, vollständiger ID-/Diff-/Backup-/Datenschutzvergleich, 24 h, finale UI-Kontrolle). Keine öffentliche stabile Veröffentlichung ohne ausdrückliche Freigabe. Switch Monitor Card bleibt separat.
+
+---
+
+# Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)
+
+- Branch `docs/bilingual-product-description` auf Basis develop. Englische und deutsche README mit Sprachnavigation, ausführlicher Produktbeschreibung entsprechend dem geprüften Stand nach PR #79, Installations-/Update-Anleitung, Grenzen und bestehender Hilfe. Hilfeseite verlinkt beide Sprachfassungen.
+- Vier anonymisierte Praxisscreenshots vorgesehen unter `docs/images/` (Network Center, LAN-/WLAN-Dialog, kompakte Switch-Portliste). Alle vier PNG-Dateien wurden vom Repository-Inhaber hochgeladen. Git-Blob-SHA1 und Dateigrößen stimmen exakt mit dem vorbereiteten ZIP-Paket überein; alle vier Bildpfade in beiden README-Dateien und sämtliche lokalen Dateiverweise in README/README.de/HELP sind vorhanden. Browserdarstellung nicht separat visuell geprüft. Validate #1625 erfolgreich (519 Tests, Hassfest ohne Fehler). PR #80 nach develop gemergt (`0f25cdb59f7129828acf3ebe53ea374e918d2f45`). Validierung des Merge-/Dokumentationsstands separat prüfen. Keine Änderung der Integration oder Karte. `main` bleibt zunächst unverändert.
+
+---
+
+# Aktueller Entwicklungsstand – Kompakte Switch-Entitäten (02.12.2026)
+
+- Branch `feature/compact-switch-entities` auf Basis develop nach PR #78. Nutzerwunsch: statt fünf Entitäten pro aktivem Port eine bestehende Status-Entität mit sämtlichen bereits verfügbaren Attributen; SNMP-Agent-Uptime bleibt separat. Keine Änderung der SNMP-Abfrage, Berechnungen, Topologie, Karte oder Intervalle.
+- MAC/ifIndex/Status-Unique-ID und Entity-ID unverändert. Anzeigename aus tatsächlichem ifName/ifDescription und ifConnectorPresent=true; nur eindeutig erkannte numerische Ethernet-/Portnamen werden zu „Port N“ gekürzt. Doppelte Portnummern in Stack-/Slot-Pfaden behalten den vollständigen Pfad; mehrdeutige Pfade und logische/unbestätigte Schnittstellen behalten den gemeldeten Namen. Keine Modelltabellen, kein aus ifIndex errechneter Port. Übersetzungen de/en, Statuswerte unverändert.
+- Keine automatische Neuanlage separater RX-/TX-Raten-/Auslastungsentitäten oder optionaler Rohzähler. Migration entfernt die vier bisher standardmäßig aktiven redundanten Metriken im eigenen ConfigEntry, sofern Standard-ID, keine Benutzeranpassung und disabled_by=None/integration; die früheren optionalen Sensoren weiterhin nur bei disabled_by=integration und unverändert. Benutzerdefinierte, explizit deaktivierte, freigegebene oder bewusst aktivierte frühere optionale Rohzähler bleiben erhalten. Bekannte HA-Standardaliase/-Optionen berücksichtigt, bei Datenraten auch interne Einheiten-Metadaten. Keine fremden Entitäten.
+- Vorhandene Automationen/Dashboards, die direkt auf entfernte Rate-/Auslastungs-IDs zugreifen, müssen ggf. auf die Attribute der Status-Entität umgestellt werden; Referenzen werden nicht automatisch migriert. Keine Löschung von Recorder-Historie durch die Integration. Eigenständige HA-Langzeitstatistiken für die vier entfallenden Sensoren werden nicht weitergeführt. Attribute bleiben für Templates/Automationen/Karte verfügbar.
+- SG3428 mit 29 beobachteten Schnittstellen + Uptime: 30 reguläre Monitoring-Entitäten statt 70 bei 10 Schnittstellen mit Rate-/Auslastungswerten; andere vorhandene Entitäten und geschützte Legacy-Sensoren nicht mitgerechnet. Praxistest #1618: kompakte Portnamen und Symbole sowie Verbindungsstatus am SG3428 bestätigt. Alte RX-/TX-Einzelentitäten noch als nicht verfügbar vorhanden. Tatsächlicher Registry-Auszug der Auslastungssensoren zeigt options.sensor.suggested_display_precision=2; dies entspricht der bisherigen _attr_suggested_display_precision=2 unserer Integration, nicht einer individuell gesetzten display_precision. Migration erkennt jetzt ausschließlich diese exakte Integer-Standardoption für die vier entfallenden Rate-/Auslastungsmetriken an; zusätzliche, abweichende oder explizit gesetzte Optionen bleiben geschützt. Regressionstest des 40-Entitäten-Bestands um reale Standardoptionen ergänzt; zwei weitere Tests für tatsächliche Registry-Struktur und Benutzerschutz. Der vollständige Bestand aller vier Sensortypen wurde nicht eingesehen. Praxistest #1621 erfolgreich: Port 1–9 mit kompakten Namen, Ethernet-Symbolen und Verbindungsstatus; bisherige RX-/TX-Einzelentitäten im gezeigten Bereich verschwunden. Port 1 mit monitoring_refresh_status=observed, 1000 Mbit/s, Full Duplex, physical_connector, RX 1,536235 Mbit/s (0,1536 %, 65,038 s), TX 0,20414 Mbit/s (0,0204 %, 65,015 s), vollständigen Zählern und Fehler/Discards/FCS=0. Gesamtzahl der tatsächlich entfernten Registry-Einträge nicht separat nachgezählt. [Validate #1619](https://github.com/arator68/fritzbox-network-insight/actions/runs/46917585306), [#1620](https://github.com/arator68/fritzbox-network-insight/actions/runs/46917603070) und [Marketplace #1621](https://github.com/arator68/fritzbox-network-insight/actions/runs/46917789163) erfolgreich: 519 Tests, Hassfest ohne Fehler. Getesteter Head `78fb0d8d6920a32e4e89431a06d62a300cf86bde`. [PR #79](https://github.com/arator68/fritzbox-network-insight/pull/79) nach develop gemergt (`b6ecf903219462e62a12869895aa0c764dbae179`), main unverändert. Develop-Validierung nach Merge/Dokumentation separat prüfen.
+
+---
+
+# Aktueller Entwicklungsstand – Standardisierte Switch-Überwachung (02.12.2026)
+
+- Branch `feature/standard-switch-monitoring` auf Basis develop nach PR #77. Phase 1: gezielte, ausschließlich lesende Diagnose der tatsächlich verfügbaren Standard-MIBs; noch keine periodische Telemetrie, keine zusätzlichen Entitäten und keine neue Karten-/Topologielogik.
+- Aktion `fritzbox_network_insight.switch_monitoring_diagnostics` mit MAC und optionaler Entry-ID (Deutsch/Englisch). Ausschließlich ein aktuell bekannter Host mit aktivierter SNMPv3-Konfiguration und eindeutiger privater IPv4; kein Zugriff bei fehlgeschlagenem letzten Coordinator-Scan. Vorhandene SNMPv3-Zugangsdaten werden verwendet, nicht ausgegeben. SNMP-Scan-Lock, unabhängige Worker-Eventloop, begrenzte parallele GETBULK-Walks, Zeilenlimits und Timeouts.
+- Standard-MIBs: IF-MIB [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html) (Schnittstellenidentität, Typ, administrativer/operativer Status, Geschwindigkeit, 32/64-Bit-Oktettzähler, Fehler, Discards, CounterDiscontinuityTime, Alias), EtherLike-MIB [RFC 3635](https://www.rfc-editor.org/rfc/rfc3635.html) (FCS-Fehler, Duplex), SNMPv2-MIB [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418.html) (sysUpTime = Laufzeit des SNMP-Management-Subsystems, kein garantierter Hardware-Uptime-Wert).
+- Nur beobachtete gültige Werte, keine Ersetzung fehlender Zähler durch 0, Counter64 als Dezimalstrings zur verlustfreien Übertragung. Zuordnung über tatsächlichen ifIndex, keine fest codierten Ports oder Hersteller. Logische Schnittstellen können in der Diagnose enthalten sein und sind nicht als physische Ports zu interpretieren. MIB-Spaltenstatus und Erfassungszeitpunkt explizit; keine RX-/TX-Raten aus einem einzelnen Snapshot.
+- Praxis #1594 erfolgreich am SG3428: 29 Schnittstellen (28 gemeldete Ethernet-Ports + Vlan-interface1), 9 aktive Links (7 × 1000, 2 × 100 Mbit/s), alle aktiven Full Duplex, sämtliche Fehler/Discards/FCS-Zähler 0, 64-Bit-Oktettzähler und CounterDiscontinuityTime verfügbar, nur ifAlias ohne gültigen Wert. Laufzeit des SNMP-Agenten 3035254,01 s. Diagnose 4,6 s. Das VLAN meldet ebenfalls ifType 6; ifType allein beweist keinen physischen Port.
+- Phase 2: separater HA-UpdateCoordinator mit 60 s Intervall für bekannte, als Switch identifizierte und bereits SNMPv3-aktivierte Geräte. Keine Änderungen an TR-064-/LLDP-/FDB-Topologie und deren Intervallen. Gemeinsames SNMP-Lock, maximal zwei Switch-Abfragen parallel, keine zusätzliche Abfrage für Geräte ohne SNMP-Konfiguration. HA-Polling-Einstellung und Unload werden berücksichtigt.
+- Neue Standard-Spalten ifConnectorPresent und ifLastChange, Uptime vor/nach der Abfrage, monotone Zeitpunkte je Zählerspalte. RX/TX-Mbit/s ausschließlich aus zwei plausiblen Counter64-Samples derselben MAC/ifIndex bei unveränderter Schnittstellenidentität, Up-Status, Geschwindigkeit und Discontinuity/LastChange sowie konsistenter fortlaufender Agent-Uptime. Keine Rates nach Timeout, Neustart, Wrap/Reset, Änderung der IP oder SNMP-Konfiguration, Linkwechsel, unplausiblem Delta oder fehlender Evidenz. Counter32 nur Diagnose, kein Rate-Fallback. Auslastung getrennt je Richtung relativ zur gemeldeten Schnittstellengeschwindigkeit, keine Addition physischer und logischer Schnittstellen.
+- Physischer Anschluss nur bei ifConnectorPresent=true nachgewiesen; false = kein physischer Anschluss laut Agent, fehlend = unbekannt. Keine Porttypen aus Hersteller/Portnummer ableiten. Alle Schnittstellenwerte bleiben separat. Sensor-IDs MAC + ifIndex + Messwert; aktueller Schnittstellenname in Attributen. Linkstatus-Sensor mit Eigenschaften/Zählern/Raten je Schnittstelle, Uptime sowie RX/TX-Rate/Auslastung als eigene Sensoren. Einzelne Rohzähler/Fehler/Discards/Duplex wurden im ersten Entwicklungsbuild zusätzlich standardmäßig deaktiviert angelegt; nach Praxistest wird diese redundante Neuanlage entfernt (siehe Phase 3). Fehlende Messwerte erzeugen keine neuen Entitäten, bereits angelegte werden unavailable. Keine persistierten Rate-Baselines; gelöschte Geräte nutzen bestehende Registry-Bereinigung. Deutsche/englische Übersetzungen. UI-Switch-Ansicht und herstellerspezifische MIBs folgen später. Praktischer Test der periodischen Messung erfolgreich: SG3428 mit deutschen Sensorbezeichnungen, Port 1 bei 1000 Mbit/s, ifConnectorPresent=true, Full Duplex, Fehler/Discards/FCS=0, gültige Discontinuity- und LastChange-Marker; RX 3,134593 Mbit/s (0,3135 %, 64,997 s), TX 0,30231 Mbit/s (0,0302 %, 64,989 s). Logisches VLAN-Interface separat mit Datenraten, unbenutzte Ports als getrennt, SNMP-Agent-Uptime sichtbar. Neustart-/Reset-/IP-Wechsel-Fälle bisher automatisiert getestet, nicht separat praktisch erprobt. Validate #1597: 494 Tests erfolgreich.
+- Phase 3: 230 deaktivierte Entitäten im Praxistest waren redundante Einzelmesswerte. Neue Switches erhalten nur Uptime sowie Linkstatus und bei gültigen Messwerten RX/TX-Rate/Auslastung je Schnittstelle. Sämtliche Rohzähler, Fehler, Discards, Duplex und Eigenschaften bleiben unverändert in den Linkstatus-Attributen. Beim Setup werden ausschließlich exakt passende, von dieser Integration standardmäßig deaktivierte und nicht benutzerangepasste optionale Sensoren des aktuellen ConfigEntry entfernt; bereits aktivierte, vom Nutzer deaktivierte, umbenannte oder anderweitig angepasste optionale Entitäten bleiben mit ihrer bisherigen ID und Funktion erhalten. Keine Änderung der Topologie, Erfassung oder Berechnung. Keine Löschung fremder oder anderer ConfigEntry-Entitäten. Praxistest #1602: periodische Datenraten und Uptime weiterhin korrekt; 230 deaktivierte Entitäten blieben bestehen. Im HA-Core-Quellcode (helpers/entity_registry.py, dev) wird für neue Registry-Einträge standardmäßig aliases=[COMPUTED_NAME] gesetzt, das bisher als Benutzeranpassung geschützt wurde. SensorEntity.get_initial_entity_options kann außerdem sensor.private.suggested_unit_of_measurement initialisieren. Korrektur: ausschließlich den offiziellen COMPUTED_NAME-Sentinel per Identität und die exakt bekannte interne Einheiten-Metadatenstruktur bei Bytezählern als nicht angepasst behandeln; echte Aliase und sonstige Optionen weiterhin schützen. Keine generelle Lockerung der Entry-, Plattform-, MAC-/ifIndex-, ID- oder disabled_by-Prüfungen. Migrationsprotokoll mit Anzahl entfernter/geschützter Einträge. Vier neue Regressionstests mit realistischen HA-Registry-Defaults. Praxistest #1605: weiterhin 230 deaktivierte Entitäten. Anschließend tatsächlichen Registry-Auszug des SG3428 untersucht: Duplex-Eintrag hat erwartete ID, disabled_by=integration, aliases_v2=[null] (berechneter Standardalias), keine individuellen Namens-/Icon-/Label-Einstellungen, aber options enthält conversation, cloud.alexa und cloud.google_assistant jeweils exakt {should_expose: false}. Diese bisher geschützten Standardoptionen verhindern die Bereinigung. Korrektur: ausschließlich die drei beobachteten Namespaces mit genau einem booleschen false akzeptieren, auch zusammen mit erlaubter privater Einheiten-Metadatenstruktur. True, zusätzliche/abweichende Optionen, unbekannte Namespaces, benutzeraktivierte/-deaktivierte und individuell angepasste Einträge bleiben geschützt. Vier zusätzliche Regressionstests, darunter reale Duplex-Registry-Struktur (deserialisiert) und synthetischer Bestand mit 230 optionalen Einträgen. Der vollständige Registry-Bestand wurde nicht eingesehen. Praxistest nach fe149d2: Anzeige der 230 deaktivierten Entitäten verschwunden, Portstatus und Uptime vorhanden; RX/TX-Raten kehrten zurück, verschwanden jedoch kurzzeitig erneut. Im Coordinator war eine belegte lokale SNMP-Sperre fälschlich wie ein Messausfall behandelt worden (alle Snapshots und Baselines gelöscht). Konkreter Auslöser des beobachteten Aussetzers nicht anhand eines Logs verifiziert. Korrektur: bis zu 15 s auf die gemeinsame Sperre warten; bei weiterhin belegter Sperre nur letzte gültige, unveränderte Ziel-Snapshots innerhalb von 180 s behalten (ursprüngliches observed_at unverändert, monitoring_refresh_status=deferred_snmp_busy), sonst verwerfen. Rate bei der nächsten gültigen Abfrage über das tatsächliche Zeitintervall, weiterhin max. 180 s; echte SNMP-Fehler, Zielwechsel, Rücksetzungen und fehlende Messwerte unverändert ungültig. Neue Regressionstests für Freigabe der Sperre, begrenzte Retention, Ablauf und Ziel-/Fehlerisolierung. Keine Änderung der Topologie oder Registry-Bereinigung. Abschließender Praxistest: Nutzer meldet nach Korrektur der Sperrbehandlung „sieht gut aus“. Beobachtungsdauer und konkreter Auslöser des ursprünglichen Aussetzers nicht separat protokolliert. [Validate #1609](https://github.com/arator68/fritzbox-network-insight/actions/runs/46909154044), [#1610](https://github.com/arator68/fritzbox-network-insight/actions/runs/46909170480) und [Marketplace #1611](https://github.com/arator68/fritzbox-network-insight/actions/runs/46909335352) erfolgreich (510 Tests, Hassfest ohne Fehler). Getesteter Head `3829cfe5412c7aa11e9d698da3a9586577259f23`. [PR #78](https://github.com/arator68/fritzbox-network-insight/pull/78) nach develop gemergt (`12598cc559b4c223231fc7ba708f648e3582bd39`); main unverändert. Develop-Validierung nach Merge/Dokumentation separat prüfen. Herstellerspezifische SNMP-MIBs (CPU/RAM/Temperatur nur nach tatsächlichem Nachweis) und Switch-Ansicht im Network Center bleiben offen.
+
+---
+
+# Aktueller Entwicklungsstand – Automatische Gerätebereinigung (02.12.2026)
+
+- Praxis #1585: TR-064 erfolgreich, aber `cleanup_unverified_host_list` blockierte jede Bereinigung. Der exakte abweichende Zähler wurde nicht erhoben. Korrektur: keine Zähler-Gleichheit als Löschvoraussetzung. Nach erfolgreicher nichtleerer Hostliste nur fehlende MACs per `GetSpecificHostEntry` verifizieren; ausschließlich expliziter SOAP-Fehler 714 (`FritzLookUpError` in fritzconnection) zählt, erfolgreiche Antwort (auch offline), alle anderen Fehler oder fehlender positiver Kontrollabruf vor/nach der Serie zählen nicht. Drei aufeinanderfolgende bestätigte Abfragen je MAC, maximal acht Kandidaten je Zyklus, faire Rotation. Keine IP-Abfrage, keine Änderung an der Hostlisten-/Statusverarbeitung. TR-064-Sensor zeigt `cleanup` mit Ergebnissen und Zählern. Quellen: [FRITZ! Hosts §2.2](https://fritz.support/resources/TR-064_Hosts.pdf), [fritzconnection Fehlerzuordnung](https://github.com/kbr/fritzconnection/blob/master/fritzconnection/core/exceptions.py). Korrigierter Praxistest erfolgreich (siehe unten).
+
+- Branch `feature/automatic-device-cleanup`. Anlass: ehemaliges OpenCCU-Macvlan-Gerät `D8:3A:DD:BA:FD:84` nach Entfernen des Helpers nicht mehr in der FRITZ!Box vorhanden, HA-Gerät/Entitäten blieben als „Nicht gefunden“ erhalten.
+- Zentrale, automatische Bereinigung nach drei aufeinanderfolgenden erfolgreichen TR-064-Abfragen mit expliziter MAC-Abwesenheitsbestätigung. Fehler, leere Liste, unbestätigte Abwesenheit und Wiederkehr setzen die Serie zurück; Neustart beginnt bei null. Alle noch gemeldeten Geräte (auch offline/unbekannt) bleiben. MAC als einziger Löschschlüssel, keine IP-basierte Löschung; zentraler Router und globale Entitäten geschützt.
+- Registry-only Altgeräte werden auch nach Neustart erkannt. HA-Registry-APIs statt direkter .storage-Manipulation, ausschließlich eigene Entitäten und eigene Geräte; bei gemeinsamem Legacy-Gerät nur eigene Zuordnung lösen, fremde/Kind-Entitäten schützen. Registrierungs-Caches von Sensoren/Buttons zurücksetzen, erneutes Auftauchen legt stabile MAC-basierte Entitäten neu an. Fehler bei Speicherung verhindern Registry-Löschung und ermöglichen Wiederholung.
+- MAC-bezogene Identifikationen, Discovery-Ergebnisse, LLDP-/FDB-Bezüge, Port-Historie, persistierte Switch-Port-Telemetrie und Laufzeit-Caches bereinigen; explizite Benutzeroptionen und begrenzte DNS-PTR-Konflikthistorie bewusst erhalten (Schutz neuer IP-Besitzer). Rohe Quellen-Snapshots bleiben Diagnosebeobachtungen, keine aktuelle Zuordnung. Kein Löschen der HA-Recorder-Historie. Keine neue Topologieberechnung oder neue Oberfläche/Übersetzungsstrings.
+- Zusätzliche Regressionstests für Vollständigkeit, Ausfall, Offline/Unbekannt, Wiederkehr, IP-Wiederverwendung, Registry-Isolation, Persistenz und Coordinator-Lebenszyklus. Die ursprüngliche Diagnose `cleanup_unverified_host_list` ist durch die MAC-bezogene `cleanup`-Diagnose ersetzt. Erste CI #1581/#1582: 454/456 erfolgreich; zwei bestehende AST-Tests prüften noch den bisherigen Methodennamen, fachliche Assertions unverändert auf die ausgelagerte Datenerfassung umgestellt. [Validate #1586](https://github.com/arator68/fritzbox-network-insight/actions/runs/46870331236), [#1587](https://github.com/arator68/fritzbox-network-insight/actions/runs/46870340820) und [Marketplace #1588](https://github.com/arator68/fritzbox-network-insight/actions/runs/46871357497) erfolgreich: 466 Tests, Python, JavaScript, Hassfest. Geprüfter Head `5f918c3796995615625d908caa4f513144e19c36`.
+- Praxis 02.12.2026: vier MACs zunächst mit `confirmed_absence` und Zähler 1. Ehemaliges OpenCCU-Gerät (.9) laut Nutzer automatisch verschwunden; Network Center zeigt 71 Geräte (66 online, 5 offline einschließlich PhilipsTV und Brother-Scanner). Anschließend TR-064 `result: success`, `cleanup.result: no_candidates`, `pending: {}`. Keine weiteren bereinigungsfähigen Kandidaten; die drei übrigen Altgeräte wurden nicht einzeln im HA-Geräteregister geprüft. IP-Neuvergabe und Wiederkehr derselben MAC bisher automatisiert getestet, nicht separat praktisch erprobt.
+- [PR #77](https://github.com/arator68/fritzbox-network-insight/pull/77) nach `develop` gemergt (Merge-Commit `3464940c2b7d60cb435efa466f0b0efc8e216074`). `main` unverändert. Abschließende develop-Validierung zu prüfen.
+
+---
+
+# Aktueller Entwicklungsstand – AVM LAN-Geschwindigkeitsangaben (02.12.2026)
+
+- Branch `feature/avm-lan-metrics` nach PR #75. Praxisausgabe des Home-Assistant-Geräts: TR-064 `InterfaceType=Ethernet`, `Active=1`, `X_AVM-DE_Port=2`, `X_AVM-DE_Speed=1000`; zentral ausgewählte AVM-Mesh-Verbindung zur 7590 AX, LAN:2. Die zuvor vorhandenen 1000 Mbit/s von SG3428 Port 1 sind lediglich dessen FDB-Erreichbarkeit, nicht die Geschwindigkeit dieses Geräts.
+- Host-Port und Host-Speed mit TR-064-Provenienz in bestehendem Detailmodell; gemeinsamer Backend-Reader `avm_lan_metrics` für Statusattribute `avm_lan_details` und Network Center. Nur bei aktivem Ethernet-Gerät, ausgewählter CONNECTED LAN-Verbindung zum eindeutigen Mesh-Master und identischer Portnummer. Positive gültige Integer-Werte; fehlende/mehrdeutige/abweichende Daten werden nicht ergänzt. Keine Übernahme auf WLAN oder ausgewählte Switch-Verbindungen. Keine neue Topologie, keine Änderung bestehender Switch-Port-Sensoren, keine zusätzlichen Abfragen, keine Behauptung einer direkt verifizierten Kabelverbindung oder gemessenen Nutzdatenrate.
+- Deutsch/Englisch: gemeldeter FRITZ!Box-LAN-Port und gemeldete LAN-Geschwindigkeit, Diagnose TR-064 und Rohdatenfeld. Keine LAN-RX-/TX-Werte ohne geprüfte Rohdaten. Fünf neue Backend-Regressionstests und erweiterter Frontend-Test. [Validate #1576](https://github.com/arator68/fritzbox-network-insight/actions/runs/46840062283) und [Marketplace #1577](https://github.com/arator68/fritzbox-network-insight/actions/runs/46840187054) erfolgreich (Python, JavaScript, Tests, Hassfest), geprüfter Head `f3ee4686e98484f542839a7ef63366f8f5f26d23`.
+- Praxisprüfung 02.12.2026: Home Assistant mit gemeldetem FRITZ!Box-LAN-Port 2 und 1000 Mbit/s; Brother ADS-4700W weiterhin SG3428 Port 1/0/6 und gemeldete Switch-Portgeschwindigkeit (10 Mbit/s im Screenshot, zuvor 1000 Mbit/s; Ursache des Wechsels nicht verifiziert). Shelly 3EM HausEinspeisung weiterhin ausschließlich WLAN-Metriken (−42 dBm, 2,4 GHz, Kanal 7, 40 MHz, RX 54/TX 24 Mbit/s). Alle drei Anzeigevarianten praktisch bestätigt. Keine zusätzliche LAN-RX-/TX-Ermittlung.
+- [PR #76](https://github.com/arator68/fritzbox-network-insight/pull/76) nach develop gemergt (Merge-Commit `9951a6068da0ffb0daa0fb2f39546ef9b726373f`). Main unverändert; abschließende develop-Validierung noch zu prüfen. Physischer Tablet-Praxistest bleibt offen.
+
+---
+
+# Aktueller Entwicklungsstand – DNS-/IP-Wiederverwendung (02.12.2026)
+
+- Separater Branch `fix/dns-ip-ownership` auf Basis develop nach PR #74. Reproduzierter Fehler aus dem früheren PhilipsTV/Shelly-Praxistest: DNS-Cache und Zuordnung waren ausschließlich IP-basiert.
+- Zentraler `DnsIdentityResolver` in `dns.py`: genau ein aktiver TR-064-MAC-Besitzer, andere IP-Ansprüche nur bei explizit inaktiven Geräten zulässig. Keine neue DNS-Zuordnung für inaktive/unklare Geräte; gemeldete IP, FRITZ!Box-Name, MAC, Entity-IDs und Historie bleiben unverändert. DNS-Anzeige fällt bei fehlendem aktuellen Nachweis auf bestehenden TR-064-Namen zurück. IPv6-Adressen kanonisch vergleichen.
+- Positive und negative DNS-Cache-Ergebnisse (15 Minuten) nur für aktuelle MAC/IP-Bindung; bei Konflikt, Offline-Übergang, Verschwinden oder Wechsel sofort verwerfen. Vorwärtsbestätigten PTR weiterhin voraussetzen. Begrenzte lokale Historie zuletzt akzeptierter Namen pro IP verhindert Übernahme eines bekannten alten PTR durch neuen MAC-Besitzer; bei diesem Konflikt nächste Abfrage ohne Negativ-Cache. DNS beweist keine MAC-Zuordnung; unbekannte alte Upstream-PTRs nach Neustart sind ohne zusätzliche Quelle nicht sicher erkennbar. Keine zusätzliche Netzwerksuche, keine Änderungen an Topologie, SNMP/ICMP-Statusauflösung oder Frontend.
+- 13 neue Regressionstests; erster CI-Lauf #1567/#1568 wegen ungültiger ausgeschriebener IPv6-Testadresse fehlgeschlagen (438/439 bestanden); Testfixture in Commit `edaaa9ae6353fd21af18c9095ce5c3da2df9ab26` korrigiert, produktive Logik unverändert. [Validate #1570](https://github.com/arator68/fritzbox-network-insight/actions/runs/46836102216) und [Marketplace #1571](https://github.com/arator68/fritzbox-network-insight/actions/runs/46836336031) erfolgreich, alle 439 Tests und Hassfest bestanden.
+- HA-Praxistest 02.12.2026: aktive Shelly-Steckdose 192.168.178.23 mit korrektem DNS-Namen; inaktiver PhilipsTV 192.168.178.35 mit DNS null und erhaltenem Namen/IP. Brother-Scanner 192.168.178.71 zunächst offline (DNS null), nach Einschalten online (DNS Brother-Scanner.koch.local), MAC/IP/Name/Hersteller/Modell unverändert, LAN/FDB-Erreichbarkeit über SG3428 Port 1/0/6 wieder vorhanden. IP-Kollisionen und Besitzerwechsel durch Regressionstests geprüft, nicht künstlich im produktiven Netzwerk erzeugt.
+- [PR #75](https://github.com/arator68/fritzbox-network-insight/pull/75) nach develop gemergt (Merge-Commit `ad6014e3bc3deff63f3dc5052db64893826018b3`). Main unverändert; abschließende develop-Validierung nach Merge/Dokumentationscommit noch zu prüfen.
+
+## Weitere offene Arbeiten
+
+- Physischer Tablet-Praxistest.
+
+---
+
+# Aktueller Entwicklungsstand – Weitere HA-Registry-Quellen (02.12.2026)
+
+- PR #74 nach `develop` gemergt (Merge-Commit `9e62b346d34d79d1d069c8a8d2677b275f839496`), geprüfter Feature-Head `bbef99e791c492fb26f5b883477644b8dac998cc`. [Validate #1562](https://github.com/arator68/fritzbox-network-insight/actions/runs/46833014385) und [manueller Marketplace-Workflow #1563](https://github.com/arator68/fritzbox-network-insight/actions/runs/46833289083) vollständig erfolgreich. Main unverändert.
+
+- Feature-Branch `feature/vacuum-xiaomi-registry-sources`, [PR #74](https://github.com/arator68/fritzbox-network-insight/pull/74): sieben zusätzliche verifizierte Registry-Domains (`dreame_vacuum`, `roborock`, `xiaomi_miot`, `xiaomi_miio`, `ecovacs`, `androidtv`, `tasmota`); insgesamt 20 explizit zugelassene Quellen. Upstream-Gerätemetadaten geprüft. MAC muss im Netzwerk und im HA-Register übereinstimmen, Hersteller sowie Modell oder Modell-ID müssen vorhanden sein; keine Übernahme aus eigenen/geteilten oder widersprüchlichen Datensätzen. Bestehende Protokollinformationen haben Vorrang. Xiaomi Miot: eindeutige kombinierte Versionsangaben trennen, Proxy-Untergeräte nicht als unabhängige Quellen verwenden. Android-TV-Softwareversion nicht als Firmware ausgeben.
+- 18 zusätzliche Regressionstests im gesamten Feature-Branch. Keine zusätzlichen Cloud-Abfragen, Zugangsdaten, Bibliotheken, Änderungen an Topologie, Entity-IDs, Karte oder Konfiguration. VeSync, Tuya, LocalTuya und Tuya Local bleiben zurückgestellt.
+- Validate #1556 für sieben neue Quellen erfolgreich. Marketplace-Praxistest Fire TV: Hersteller Amazon, Modell AFTSSS (Fire TV), Softwareversion 9 jeweils mit Quelle `ha_registry · androidtv` bestätigt. AVM-Mesh bleibt Topologienachweis. Gemeinsames Software-/Firmwarefeld im Network Center in Deutsch und Englisch einschließlich Diagnose als Softwareversion/Software version beschriftet; bestehende Frontend-Tests prüfen beide Übersetzungen. Validate #1559 und manueller Marketplace-Workflow #1560 erfolgreich; deutsche Softwareversionsbeschriftung am Fire TV praktisch bestätigt. Dreame-Praxistest: Dreametech™, dreame.vacuum.r5039h, Softwareversion 4.3.9_3999 mit Registry-Quellenangabe bestätigt. Upstream `hardware_version` liefert bei fehlendem `hw_ver` den Ersatzwert `Linux`; diesen nur für `dreame_vacuum` bei der Identitätsanreicherung verwerfen, Rohdiagnose und echte Hardwareversionen erhalten. Zusätzlicher Regressionstest. Abschließender Dreame-Praxistest via Marketplace: Ersatzwert Linux und zugehörige Diagnosequelle verschwunden, Hersteller, Modell und Softwareversion weiterhin vorhanden. AVM-Mesh-Netzwerkpartner wechselte sichtbar von 7560 zur 7590 AX. Android TV und Dreame praktisch bestätigt; fünf weitere Quellen anhand Upstream-Code und Regressionstests geprüft, kein separater HA-Praxistest. Abschließende develop-Validierung und Veröffentlichung nach Merge/Dokumentationscommit noch zu prüfen.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+---
+
+# Aktueller Entwicklungsstand – CI-Wartung Node.js 24 (01.12.2026)
+
+- [PR #73](https://github.com/arator68/fritzbox-network-insight/pull/73) nach `develop` gemergt (Merge-Commit `6659d0d089d840e9c7df790f2cdd17a167d59ec5`).
+- In `.github/workflows/validate.yml` Checkout v4 → v5 und Setup Python v5 → v6 in beiden Jobs aktualisiert. Offizielle Action-Definitionen verwenden Node.js 24. Hassfest ist eine Composite Action und bleibt unverändert.
+- [Validate #1547](https://github.com/arator68/fritzbox-network-insight/actions/runs/46729465556) erfolgreich auf Feature-Head `a8d09bf5dd9d11414f56b617b3c2b13e9100f8d5`; Python-/JS-Validierung, Regressionstests und Hassfest bestanden. Pre-Release-Job im PR erwartungsgemäß übersprungen.
+- Ausschließlich CI-Wartung; Python 3.12, Berechtigungen, Trigger, Paketierung und Integrationscode unverändert. Kein gesonderter HA-Praxistest erforderlich. Main unverändert. Abschließende develop-Validierung einschließlich Release-Job noch zu prüfen.
+- Vorheriger Dokumentationscommit `d9fb599c` ebenfalls erfolgreich validiert ([Validate #1545](https://github.com/arator68/fritzbox-network-insight/actions/runs/46729095590)).
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+---
+
+# Aktueller Entwicklungsstand – Kontextbezogene Hilfelinks (01.12.2026)
+
+- [PR #72](https://github.com/arator68/fritzbox-network-insight/pull/72) erfolgreich nach `develop` gemergt (Merge-Commit `221e16fe97f85ec675327ed13b045059bae3e5fe`); geprüfter Feature-Head `6a67b309c76c76bc3e2d7b1d07ed5fa811261c6d`.
+- [Validate #1541](https://github.com/arator68/fritzbox-network-insight/actions/runs/46727027070) und [Validate #1542](https://github.com/arator68/fritzbox-network-insight/actions/runs/46727047870) erfolgreich; Python-Kompilierung, JavaScript-Syntax, Regressionstests und Hassfest bestanden.
+- HA-Praxistest des korrigierten Feature-Branches über Marketplace am 01.12.2026: Nutzer bestätigt alle zuvor besprochenen Funktionen als erfolgreich. Keine separate Screenshot-Prüfung in diesem Chat. [Manueller Validate #1543](https://github.com/arator68/fritzbox-network-insight/actions/runs/46727601238) erfolgreich.
+- Main unverändert. Automatische develop-Validierung und Pre-Release nach dem Merge bzw. Dokumentationscommit separat prüfen.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+- GitHub Actions Node.js-20-Abkündigungswarnung: mit PR #73 bearbeitet (siehe aktueller Stand).
+
+## Verlauf der Umsetzung
+
+- Zweisprachige [Hilfeseite](HELP.md) bereits als reine Dokumentationsänderung auf develop veröffentlicht, damit die Links auch während des Feature-Praxistests erreichbar sind und nach Löschen des Feature-Branches gültig bleiben.
+- Native Hilfe-Schaltfläche verwendet bei Custom-Integrationen `manifest.json.documentation`: verweist nun auf die zentrale Hilfeseite mit Deutsch/English und Kapitelübersicht. Keine Änderung der HA-Oberfläche oder automatische Spracherkennung am Fragezeichen.
+- Alle 16 Optionsdialoge und der initiale Einrichtungsdialog erhalten sprachabhängige Markdown-Links zum passenden Kapitel; bei fehlgeschlagenen Verbindungstests zur Fehlerbehebung. Vorhandene Beschreibungstexte, Platzhalter und Selektorwerte bleiben erhalten. Englische Übersetzung und `strings.json` identisch.
+- HA-Praxistest nach grünem Validate #1539 (407 Tests, Hassfest erfolgreich): Fragezeichen öffnet die zweisprachige Hilfeseite. Deutscher SNMP-Dialog zeigte jedoch englische Beschreibung. Ursache im HA-Quellcode `homeassistant/helpers/translation.py` bestätigt: `_validate_placeholders` verwirft lokalisierte Texte mit abweichenden Platzhalternamen. Korrektur: ein gemeinsamer `help_base_url`-Platzhalter in beiden Sprachen, sprachabhängiger Dateiname und Kapitelanker in der Übersetzung; zusätzlicher Test vergleicht die Platzhaltermengen aller 17 Beschreibungen nach der HA-Formatter-Regel. 408 Tests vorgesehen; abschließende CI und erneuter Praxistest erfolgreich (siehe oben).
+- Validate #1537: sieben Fehler in bestehenden AST-basierten Management-Tests, da die isoliert ausgeführten Methoden ihre neue Hilfsfunktion nicht importierten. Testumgebungen laden nun die tatsächliche Funktion; SNMP-Erfolg und -Fehler prüfen die kombinierten Platzhalter. Keine Regressionstests entfernt oder abgeschwächt. Erneute CI inzwischen erfolgreich.
+- Validate #1535: 405 Regressionstests erfolgreich; Hassfest beanstandete direkte URLs in Übersetzungen. Korrektur: zentrale URL-Erzeugung in `configuration_help.py`, native `description_placeholders` für beide Sprachen, alle Formaufrufe über eine kleine Hilfsfunktion; bestehende Formargumente und Ergebnisplatzhalter bleiben erhalten. Vier zusätzliche Regressionstests prüfen Ziel der Hilfe-Schaltfläche, Sprachzuordnung, Kapitelanker, Platzhalterweitergabe und Abdeckung aller Formaufrufe. README aktualisiert. Keine Änderung an Konfigurationslogik, Topologie, gespeicherten Einstellungen oder Entitäten. CI, Feature-Release und HA-Praxistest inzwischen erfolgreich.
+
+---
+
+# Aktueller Entwicklungsstand – Mehrsprachige Konfigurationshilfe (01.12.2026)
+
+- [PR #71](https://github.com/arator68/fritzbox-network-insight/pull/71) nach develop gemergt (`5aad258a1808001ff887915e9ec3aab94696cafb`), geprüfter Feature-Head `74a4c46a7f9f0adce301064f360561415347b442`.
+- Native Optionsdialoge mit deutsch- und englischsprachigen Beschreibungen im Hauptmenü, Repeater-/SNMP-Verwaltung, ICMP, LAN-Port-Status und FRITZ!Box-Hinweis sowie Feldhinweisen. Selektoren, Werte, Navigation, gespeicherte Einstellungen, Runtime, Topologie und Entity-IDs unverändert. `strings.json` entspricht `translations/en.json`.
+- Benutzerhandbuch [Deutsch](CONFIGURATION.de.md) und [English](CONFIGURATION.md), mit Voraussetzungen, Aktionen, Prüfmodi, Topologie und Fehlerbehebung; README auf develop verlinkt beide Fassungen.
+- Vier neue Regressionstests für Hilfeabdeckung, Übersetzungsstruktur, Platzhalter, Selektorwerte und Handbuchlinks. [Validate #1529](https://github.com/arator68/fritzbox-network-insight/actions/runs/46719171334) und [manueller Validate #1530](https://github.com/arator68/fritzbox-network-insight/actions/runs/46719966066) erfolgreich; 403 Tests, keine Fehler.
+- Manueller Feature-Release praktisch bestätigt: Workflow auf `feature/configuration-help` manuell gestartet; Validierung und Veröffentlichung erfolgreich, [Pre-Release 0.2.0-dev.1530](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.2.0-dev.1530) enthält Installations-ZIP und verweist auf den getesteten Feature-Head. Marketplace erkannte das Update von 0.2.0-dev.1526 und die neuen Dialoge waren nach Installation sichtbar.
+- HA-Praxistest: Hauptmenü, Repeater-Verwaltung, Auswahl- und Bearbeitungsdialog mit Feldhinweisen anhand von Screenshots geprüft. Nutzer bestätigt die übrigen Dialoge als erfolgreich getestet. Deutsche Dialoge praktisch bestätigt; englische Fassung automatisiert geprüft und auf Wunsch ohne separaten englischen UI-Praxistest übernommen.
+- Vorheriger HA-Praxistest: Pre-Release 0.2.0-dev.1526 installiert. Neues Integrationssymbol im Marketplace und in Geräte & Dienste sichtbar. Nach Browser-Reload beide Versionsanzeigen 0.2.0-dev.1526. Kein Versionsfix erforderlich.
+- Reguläre automatische develop-Releases und manuelle Feature-Releases über Marketplace sind praktisch bestätigt. Neue develop-Pushes erzeugen nach erfolgreicher Validierung weitere Pre-Releases. Main-Runtime unverändert.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+- Separate englische UI-Prüfung bei Gelegenheit.
+- GitHub Actions Node.js-20-Abkündigungswarnung bei Gelegenheit bereinigen.
+
+
+---
+
+# Aktueller Entwicklungsstand – Marketplace-Releases (01.12.2026)
+
+- [PR #65](https://github.com/arator68/fritzbox-network-insight/pull/65) nach develop gemergt (`53d6f1bc689cc4c6733452be284e8636606c3c74`), [PR #66](https://github.com/arator68/fritzbox-network-insight/pull/66) nach main gemergt (ausschließlich `hacs.json`, keine Runtime-Änderung). Beide CI-Validierungen erfolgreich; develop 398 Tests, davon vier neue Paket-/Versionierungstests.
+- [Validate #1515](https://github.com/arator68/fritzbox-network-insight/actions/runs/46710701058) hat auf develop das erste [Pre-Release 0.2.0-dev.1515](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.2.0-dev.1515) erfolgreich veröffentlicht; Tag zeigt auf den exakt validierten Merge-Commit, Installationsasset `fritzbox_network_insight.zip` vorhanden.
+- Automatische Veröffentlichung nach erfolgreicher Validierung des aktuellen develop-Heads; manuelle Validierung/Veröffentlichung für aktualisierte feature/fix-Branches per Actions → Validate → Run workflow. Reguläre PRs und Feature-Pushes, Tags sowie main veröffentlichen nicht. Kein stabiler Release. Separater Release-Job mit contents:write; Validierung lesend.
+- Installations-ZIP enthält die gesamte Integration einschließlich Netzwerk-Karte und Übersetzungen; Version im Paket aus CI-Laufnummer (Retry-Suffix), Source-Manifest unverändert. Kein Eingriff in Integrationskonfiguration, Entity-IDs oder Runtime.
+- Automatischer Release praktisch auf GitHub bestätigt. Marketplace-Übernahme der bestehenden manuellen Installation mit Pre-Release `0.2.0-dev.1520` am 01.12.2026 erfolgreich. Manueller Feature-Dispatch und Marketplace-Update auf eine neuere Version weiterhin offen. Jeder weitere validierte develop-Push, auch ein Dokumentationscommit, kann einen neueren Pre-Release erzeugen.
+- Anleitung: [MARKETPLACE_RELEASES.md](MARKETPLACE_RELEASES.md).
+
+## HA-Praxistest – Marketplace-Installation (01.12.2026)
+
+- Öffentliches Repository über Marketplace hinzugefügt; keine zusätzlichen Zugangsdaten abgefragt. Integration zunächst als nicht installiert angezeigt, obwohl sie manuell installiert war. Ohne Vorabversionen wurde der alte main-Commit angeboten, nicht installieren.
+- Im Drei-Punkte-Menü der Repository-Detailseite „Vorabversionen einschließen“ aktiviert. Danach wurde `0.2.0-dev.1520` zur Installation angeboten. „Informationen aktualisieren“ ist ebenfalls in diesem Menü verfügbar.
+- Installation ohne vorheriges Entfernen der Integration, anschließend HA-Neustart. Marketplace meldet „Version 0.2.0-dev.1520 installiert“ und „FRITZ!Box Network Insight ist installiert und eingerichtet“.
+- Network Center mit 72 Geräten, 65 Verbindungen, 66 online und 6 offline angezeigt; Netzwerk-Map und Gerätezuordnung sichtbar. Bestehende Konfiguration nutzbar; bisheriger Lovelace-Ressourceneintrag mit `?v=45` unverändert und funktionsfähig. Kein vollständiger Vergleich aller Entity-IDs oder sämtlicher Einstellungen durchgeführt.
+- README-Badges werden auch im Marketplace korrekt angezeigt. Update von `0.2.0-dev.1520` auf `0.2.0-dev.1522` im Marketplace angeboten; Nutzer bestätigt anschließend funktionierende Installation. Kein vollständiger separater Vergleich aller Einstellungen/Entitäten. Manueller Feature-Release-Test steht aus.
+- Eigenes Integrationssymbol in `brand/icon.png` (256×256) und `brand/icon@2x.png` (512×512) ergänzt, auch im Standardbranch vorgesehen. Release-Paketprüfung verlangt beide Dateien; zusätzlicher PNG-Regressionstest prüft Format, Maße, Prüfsummen und Bilddaten. Kein Eingriff in Runtime. CI und sichtbare Symbolanzeige in HA/Marketplace noch zu prüfen.
+
+## README und Projektstatus
+
+- README auf main und develop auf aktuellen Funktionsumfang, Marketplace-Pre-Releases und manuelle ZIP-Installation ausgerichtet. Dynamische Badges für Pre-Release-Version, Validate auf develop und MIT-Lizenz; Home Assistant und Marketplace als Custom-Integration/Custom-Repository gekennzeichnet. Keine Behauptung einer offiziellen Kataloglistung. Testanzahl nicht statisch als Badge hinterlegt; aktuelle Zahl steht im CI-Protokoll. Screenshots der privaten Installation erst nach Anonymisierung ergänzen. Keine Änderung an Runtime, Tests oder Release-Workflow.
+
+## Weitere offene Arbeiten
+
+- Manuelles Feature-Release praktisch verifizieren.
+- Anzeige des neuen Integrationssymbols in HA/Marketplace praktisch prüfen.
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+
+---
+
+# CI-Wartung – 01.12.2026 (nach PR #64)
+
+- [PR #64](https://github.com/arator68/fritzbox-network-insight/pull/64) nach `develop` gemergt (`aed59581991f14499476bfa2d78829c6977be38d`). Ausschließlich redundanten Workflow `.github/workflows/internal-topology-tests.yml` entfernt.
+- Zentraler Workflow `validate.yml` unverändert: Python-Kompilierung, JavaScript-Syntaxprüfung, vollständige Testsuite inklusive `test_internal_graph.py`, Hassfest. Alle 46 Testdateien unverändert; [Validate #1508](https://github.com/arator68/fritzbox-network-insight/actions/runs/46708370568) erfolgreich, 394 Tests ohne Fehler oder übersprungene Tests.
+- Reine CI-Wartung; keine Änderung am Integrationscode, kein HA-Neustart und kein gesonderter HA-Praxistest erforderlich. Main unverändert.
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #47)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #47](https://github.com/arator68/fritzbox-network-insight/pull/47), Merge-Commit `170ddcbcd4c59dd2a3e56cf096c84f54b6b3060b`. Geprüfter Feature-Head `a944e6fb16bb64f20cca4114323a8f4f2a4b8653`. Main unverändert.
+
+## Abgeschlossen: Unabhängige LLDP-/FDB-/IF-MIB-Aktualisierung
+
+- PR #47 auf aktuellem develop nach PR #44 neu aufgebaut; alte Branch-Historie erhalten. Keine Änderung der MAC-Identitäten, Entity-IDs, Karte oder Abfrageintervalle.
+- LLDP unterscheidet ok/empty/timeout/snmp_error/incomplete. Fehlgeschlagene, begrenzte oder unvollständige Abfragen erhalten bisherige LLDP-Beobachtungen mit ursprünglichen Zeitstempeln. Vollständig erfolgreiche leere LLDP-Tabelle darf Links entfernen.
+- Regulärer SNMP-Refresh verarbeitet LLDP, FDB, Geräteidentität und IF-MIB unabhängig. FDB-Ausfall verwirft keine gültigen LLDP-Daten; FDB-Ereignisse werden nur nach akzeptiertem Snapshot aufgelöst. Automatischer Schutz gegen leere FDB-Walks bleibt erhalten.
+- Verwertbare IF-MIB-Snapshots werden unabhängig von FDB gespeichert. Fehlerhafte Portabfragen erhalten letzte brauchbare Messwerte mit unverändertem Beobachtungszeitpunkt. Versuch und historische Messung getrennt; keine alten Werte als neuer Online-Nachweis. Fehlende Einzelwerte eines verwertbaren neuen Snapshots werden nicht aus alten Werten ergänzt. Frische Port-Bindungen benötigen akzeptierte FDB- und gültige aktuelle IF-MIB-Daten.
+- Automatische Abfragen veröffentlichen erst den finalen Host-Snapshot; manuelle Abfrage veröffentlicht nach Verarbeitung.
+- Zentrale Verbindungsauflösung berücksichtigt nach einer bereits zulässigen AVM/FDB-Elternkorrektur den stärkeren LLDP-Nachweis, wenn Switch-MAC und exakter Port übereinstimmen und nur eine direkte LLDP-Verbindung vorliegt. Keine Änderung der Elternauswahl, keine Umgehung der AVM-Pfadprüfung, keine Aufwertung bei mehrdeutigen oder widersprüchlichen LLDP-Nachweisen. WLAN bleibt ausgeschlossen.
+- [Validate #1502](https://github.com/arator68/fritzbox-network-insight/actions/runs/46699206185) und abschließender [Validate #1504](https://github.com/arator68/fritzbox-network-insight/actions/runs/46701713245) erfolgreich (Python, JavaScript, Regressionstests, Hassfest). Regressionstests für fehlgeschlagene, begrenzte und leere LLDP-Abfragen, unabhängige Aktualisierung, historische Zeitstempel, Publikation und LLDP-Nachweis nach AVM/FDB-Elternkorrektur.
+
+## HA-Praxistests – 01.12.2026
+
+- Installation und Neustarts erfolgreich. Erster Feature-Head `517e9a1`: SG3428 meldete in zwei automatischen Zyklen (17:09:33 und 17:15:16 UTC) jeweils vier eindeutig per MAC zugeordnete LLDP-Nachbarn, darunter Server-3 an Port 16. FDB 54/53 Einträge, IF-MIB 29 Schnittstellen, Port 16 up/1000 Mbit/s. Sensor und Network Center zeigten zunächst nur FDB als ausgewählten Nachweis.
+- Folgekorrektur `a944e6f` praktisch bestätigt: Server-3 (MAC 2C:CF:67:EF:3B:60) mit SG3428 als Netzwerkpartner, LAN, Endgerät, Port 16, 1000 Mbit/s und `lldp_last_observed`. Portattribute: `direct_connection: confirmed`, `interface_name: gigabitEthernet 1/0/16`, `speed_source: ifHighSpeed`, `oper_status: up`.
+- HA-Verlauf am 01.12.2026 von ca. 18:23 bis 18:45 MEZ: Port 16, 1000 Mbit/s und LLDP-Nachweis rund 22 Minuten stabil; keine sichtbaren Wechsel auf unbekannt oder FDB. Portgeschwindigkeit im gesamten dargestellten Zeitraum 17:00–18:45 MEZ stabil. Keine absichtlich provozierten SNMP-Ausfälle im laufenden Netz; Fehlerfälle automatisiert abgedeckt. Kein separater vollständiger Verkabelungs- oder Tablet-Test.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+PR #37 und #49 als überholt geschlossen, PR #44 und #47 erfolgreich übernommen.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #44)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #44](https://github.com/arator68/fritzbox-network-insight/pull/44), Merge-Commit `ab2fb78d95afbc6f7b9591756f82bc2c2990f95f`. Geprüfter Feature-Head `894081b333cf0e42885c9564119474642253ab8d`. Main unverändert.
+
+## Abgeschlossen: Entfernung manueller Topologieverbindungen
+
+- PR #44 auf Basis des develop-Standes nach PR #61 neu aufgebaut, alter Branch-Verlauf erhalten.
+- Manuelle Topologiespeicherung, Laden/Speichern/Aktualisieren, HA-Dienste `confirm_topology_link` und `remove_topology_link`, entsprechende Diagnosefelder und manuell abgeleitete Verbindungen/Downstream-Zweige entfernt. Alte manuelle Speicherdateien werden weder geladen noch ausgewertet noch automatisch gelöscht.
+- Interner Graph Modellversion 13. Generische Branch-Felder bleiben aus Kompatibilitätsgründen leer. FDB-Kandidaten sind lesende, unverifizierte Beobachtungen, keine bestätigten direkten Kabel. Automatische AVM-/LLDP-/FDB-Erfassung, Elternauflösung, Port-Historie, ICMP, Registry-Identifikation und Network Center bleiben erhalten.
+- [Validate #1498](https://github.com/arator68/fritzbox-network-insight/actions/runs/46694881335) und [Internal topology tests #209](https://github.com/arator68/fritzbox-network-insight/actions/runs/46694881285) erfolgreich. Regressionstests prüfen, dass alte manuelle Einträge keine Auswirkungen auf die automatische Topologie haben.
+
+## HA-Praxistests – 01.12.2026
+
+- Installation und Neustart erfolgreich. Beide manuellen Dienste fehlen im HA-Aktionsmenü; alle fünf übrigen Dienste sind verfügbar.
+- Topologiediagnose mit Modellversion 13: 74 Knoten, 58 Links, 53 FDB-Beobachtungen, acht Portgruppen. LLDP-Nachbarn am SG3428: FRITZ!Box 7590 AX (Port 1), FRITZ!Box 7560 (Port 8), Desktop-PC (Port 13), Server-3 (Port 16). FDB-Reichweite am Port 2 (TL-SG1024DE), 3 (NAS), 7 (Drucker), 10 (Hue) weiterhin vorhanden.
+- Netzwerk-Map: 23 zugeordnete WLAN-Geräte der FRITZ!Box 7560, Verbindungslinien und Gerätdetails im Dialog bestätigt. Network-Center-Gerätedialog funktioniert; WLAN-Werte vorhanden, keine LAN-Port-Geschwindigkeit bei geprüften WLAN-Geräten. Keine sichtbaren Regressionen in den geprüften Ansichten. Kein separater vollständiger Verkabelungs- oder Tablet-Test in diesem PR.
+
+## Weitere offene Arbeiten
+
+- PR #47: LLDP-/FDB-Aktualisierung und stabile Switch-Port-Sensoren auf Basis des aktuellen develop prüfen und neu aufarbeiten. Fehlgeschlagene LLDP-Abfragen dürfen vorhandene Beobachtungen nicht fälschlich entfernen.
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+PR #37 und #49 als überholt geschlossen.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #61)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61), Merge-Commit `e3b20bf7737029ee95be3a9c43c1efff300e87ab`. Geprüfter Feature-Head `b36faea2f0e4838ee499f0d3bd73f4fbe46a0124`. Main unverändert.
+
+## Abgeschlossen: Globale ICMP-Prüfmodi und lokalisierte Konfiguration
+
+- Drei ICMP-Modi: deaktiviert, alle bekannten Geräte automatisch prüfen, nur ausgewählte Geräte prüfen. Neue Konfigurationen starten mit automatisch; vorhandene Konfigurationen ohne expliziten Modus behalten das bisherige Verhalten. Gespeicherte MAC-Auswahl bleibt unabhängig vom Modus erhalten.
+- Automatischer Modus verwendet bekannte Hosts; keine IP-Bereichsscans. Maximal acht Ziele je Zyklus, vier gleichzeitig und mindestens 60 Sekunden zwischen Versuchen je Gerät. Lokale IPv4, eindeutige IP/MAC-Zuordnung und verifizierte ARP-Nachbartabelle sind erforderlich. Keine negative Statusaussage bei ausbleibender Antwort. Separate LAN-Port-Wiederherstellungsprüfung bleibt auch bei deaktiviertem allgemeinem ICMP-Modus erhalten.
+- Hauptmenü, ICMP-Modus, Repeater- und SNMP-Aktionsauswahl sowie Verbindungstestergebnisse verwenden native Home-Assistant-Übersetzungen DE/EN statt Serversprache. Repeater/SNMP: Aktion und Zielgerät getrennt, Aktivieren/Deaktivieren bietet passende Geräte an. Gerätebezeichnungen, gespeicherte Zugangsdaten und sonstige Optionen bleiben unverändert. Alle 13 Registry-Quellen aus PR #62/#63 erhalten.
+- [Validate #1495](https://github.com/arator68/fritzbox-network-insight/actions/runs/46666171661) erfolgreich: Python, JavaScript, Regressionstests und Hassfest. Vorherige CI-Fehler durch veraltete SNMP-Testaufrufe und unzulässige Selector-Schlüssel korrigiert.
+
+## HA-Praxistests – 01.12.2026
+
+- Hauptmenü, ICMP-, Repeater- und SNMP-Dialoge auf Englisch bestätigt. Repeater-Flur (192.168.178.63): zweistufige Auswahl und Verbindungstest erfolgreich, 13 WLAN-Geräte. SG3428: SNMP-Verbindungstest erfolgreich und englische Ergebnismeldung.
+- Automatische ICMP-Prüfung: Diagnose enthielt sieben Ziel-MACs, sechs ohne Antwort und eine erfolgreiche, MAC-verifizierte Antwort des TL-SG1024DE. Keine Antwort wird nicht als zusätzlicher Offline-Nachweis gewertet.
+- TL-SG1024DE (EC:75:0C:C2:68:F7, 192.168.178.49): alle drei Modi anhand der tatsächlich publizierten Statusattribute bestätigt.
+
+| Modus | TR-064 Active | Aufgelöster Status | Quelle | Nachweis |
+|---|---|---|---|---|
+| Automatisch | false | online | icmp | 16:18:57 UTC, neighbour_mac_verified=true |
+| Deaktiviert | false | offline | tr064 | 16:20:08 UTC, kein ICMP-Nachweis |
+| Ausgewählte Geräte | false | online | icmp | 16:23:29 UTC, neighbour_mac_verified=true |
+
+- Erhalt der gespeicherten Einzelauswahl nach Wechsel auf automatisch vom Nutzer abschließend bestätigt. Selektive Zielauswahl am TL-SG1024DE praktisch bestätigt; vollständiger Ausschluss aller anderen Probeziele nicht separat anhand neuer Zeitstempel geprüft. Deutsche UI, sämtliche Repeater-/SNMP-Mutationen und Fehlerdialoge nicht separat praktisch geprüft; automatisierte Regressionstests ergänzen die Praxistests.
+
+## Weitere offene Arbeiten
+
+- DNS-/IP-Wiederverwendung: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #63)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #63](https://github.com/arator68/fritzbox-network-insight/pull/63), Merge-Commit `7811d2f0746b2418031639610a8c3d58a2900c78`. Geprüfter Feature-Head `b069185958a714650dd3e031f6127af417a85ca0`. Main unverändert.
+
+## Abgeschlossen: Erweiterte Registry-Geräteidentifikation
+
+- 13 explizit freigegebene Quellen für Geräteidentifikation: `shelly`, `meross_lan`, `reolink`, `tapo_control`, `tplink`, `synology_dsm`, `hue`, `brother`, `sonos`, `esphome`, `wled`, `androidtv_remote`, `samsungtv`.
+- Hersteller und Modell oder Modell-ID erforderlich; fehlende Modellnamen werden nicht erfunden. Bei reinen Modell-ID- und Modellnamen-Datensätzen ohne gemeinsamen Nachweis keine widersprüchliche Kombination. Protokollinformationen haben Vorrang. Unabhängige übereinstimmende Quellen werden feldweise ausgewiesen; geteilte oder widersprüchliche Registry-Identitäten bleiben ausgeschlossen.
+- Ausschließlich Anreicherung bereits erfasster Netzwerkgeräte anhand einer expliziten übereinstimmenden Netzwerk-MAC. Keine Hostanlage aus Registry-Datensätzen, keine Zuordnung über Namen/IP/Hub-Identifier/Bluetooth-MAC, keine Übernahme MAC-loser Child-Geräte. Hue-Bridge statt Zigbee-Kinder; mehrere vom NAS gemeldete MACs führen nicht zur Zusammenführung der Netzwerkhosts. ESPHome-Metadaten können die konfigurierte Projektidentität bezeichnen.
+- Quellenanzeige durch das vorhandene zentrale Modell und die bestehende Karte. Keine zusätzliche Netzwerkabfrage, keine Topologie- oder Kartenänderung.
+- 24 neue Testmethoden in PR #63 einschließlich MAC-Zuordnung, Hub-/Child-Trennung, Modell-ID ohne Modellnamen, Konfliktprüfung, Protokollvorrang und Quellenzuordnung. [Validate #1483](https://github.com/arator68/fritzbox-network-insight/actions/runs/46659096085) für den letzten Feature-Head erfolgreich.
+
+## HA-Praxistests – 01.12.2026
+
+Sieben der 13 Quellen sind anhand von Nutzer-Screenshots praktisch bestätigt:
+
+| Quelle | Gerät | Nachgewiesene Registry-Angaben |
+|---|---|---|
+| shelly | Shelly-Gerät (PR #62) | Hersteller, Modell, Modell-ID, Hardware, Firmware |
+| meross_lan | MSS305-UN (PR #62) | Hersteller, Modell, Hardware, Firmware |
+| reolink | Video Doorbell WiFi | Hersteller, Modell, Hardware, Firmware |
+| tapo_control | TP-Link C200 | Hersteller, Modell, Hardware, Firmware |
+| synology_dsm | DS224+ | Hersteller, Modell, DSM 7.4.1-90080 Update 2 |
+| hue | Hue Bridge BSB002 | Hersteller, Modell, Modell-ID, Firmware |
+| brother | HL-3040CN series | Modell-ID HL-3040CN, Firmware 1.18; vorhandene Hersteller-/Modellinformationen bleiben erhalten |
+
+Alle neuen Praxistest-Screenshots zeigen die jeweilige `ha_registry · <domain>`-Quelle für die tatsächlich ergänzten Identitätsfelder. MAC-Hersteller bleibt separat; Verbindungs- und Statusdiagnosen werden unverändert dargestellt. Die sechs weiteren Quellen `tplink`, `sonos`, `esphome`, `wled`, `androidtv_remote` und `samsungtv` sind durch automatisierte Regressionstests abgedeckt; ein praktischer HA-Nachweis steht dafür noch aus.
+
+## Weitere offene Arbeiten
+
+- [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61): globale ICMP-Prüfmodi bleiben unabhängig; vor Merge aktuellen develop-Stand sowie CI und Praxistest prüfen.
+- DNS-/IP-Wiederverwendungsfehler: zentrale Zuordnung absichern.
+- Physischer Tablet-Praxistest.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #62)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #62](https://github.com/arator68/fritzbox-network-insight/pull/62), Merge-Commit `35f76f6461a243af2c9b7e2e833b25da41e49094`. Technischer PR-Head `f5c6ea7a90dce4d449015c12b4851ff19aff364c`. Main unverändert.
+
+## Abgeschlossen: Meross-LAN-Geräteidentifikation und Identitätsdiagnosen
+
+- `meross_lan` ist neben Shelly eine explizit vertrauenswürdige Registry-Quelle. Netzwerk-MAC und Hersteller/Modell/Hardware/Firmware stammen aus dem Geräte-Descriptor der [Meross-LAN-Geräteverwaltung](https://github.com/krahabb/meross_lan/blob/master/custom_components/meross_lan/helpers/device.py). Keine Erweiterung auf Meross Cloud. Fehlende Modell-ID und Seriennummer werden nicht erfunden.
+- Bestehende MAC-basierte Zuordnung, Ausschluss eigener/geteilter Registry-Datensätze, Konfliktprüfung, Vorrang vorhandener Protokolldaten, feldweise Quellenangaben und kontrollierte Projektion bleiben unverändert. Keine zusätzlichen Netzwerk- oder Cloud-Abfragen, keine Topologieänderung.
+- Das zentrale `network_center`-Modell liefert feldbezogene `identity_sources` für tatsächlich dargestellte Werte mit expliziter Quellenangabe (Registry samt Integrationsname, explizite Protokollquellen, IEEE MAC-Präfix). Vorhandene Firmware wird angezeigt, falls keine Softwareversion vorliegt. Keine Quellenableitung aus bloßer Geräteklassifizierung. Die Karte rendert nur die gelieferten Quellen mit DE/EN-Beschriftung; keine eigene Quellenauflösung.
+- Zehn neue Regressionstests (sechs Registry-Tests, drei Modelltests, ein Frontend-Test). [Validate #1474](https://github.com/arator68/fritzbox-network-insight/actions/runs/46654429237) für den letzten Feature-Head erfolgreich.
+- HA-Praxistest am 01.12.2026: Meross-Steckdose zeigt Modell mss305-un, Hardware 8.0.0, Firmware 8.3.15. Screenshots bestätigen Hersteller, Modell, Hardware und Firmware mit `ha_registry · meross_lan`; Shelly zeigt diese vier Quellen und zusätzlich Modell-ID mit `ha_registry · shelly`. MAC-Hersteller bleibt `ieee_prefix`, Status und Verbindungsdiagnosen behalten ihre separaten Quellen. Beide Registry-Quellen praktisch bestätigt.
+
+## Weitere offene Arbeiten
+
+- ICMP-Prüfmodi bleiben ein unabhängiger Arbeitsstand in [PR #61](https://github.com/arator68/fritzbox-network-insight/pull/61); nicht Bestandteil von PR #62. Vor dessen Merge den aktuellen develop-Stand und die Tests prüfen.
+- DNS-/IP-Wiederverwendungsfehler weiterhin offen, zentrale Zuordnung absichern; keine Frontend-Korrektur.
+- Weitere offene Punkte einschließlich physischem Tablet-Praxistest siehe vorherige Entwicklungsstände.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #60)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #60](https://github.com/arator68/fritzbox-network-insight/pull/60), Merge-Commit `69b37080e41a98dd983153024106a6e2acc10d9b`. Technischer PR-Head `45064cf562ab8120352cb484d8f60bf2ea8ad5f7`. Main unverändert.
+
+## Abgeschlossen: Kartenlokalisierung und Instanzauswahl
+
+- Network Center, Netzwerk-Map, Gerätedialoge und Karten-Editor verwenden die DE/EN-Sprachdateien; HA-Oberflächensprache entscheidet, Englisch als Rückfall. Sprachwechsel aktualisiert auch offene Dialoge. Zahlenformat sprachgerecht; technische Rohdaten, Gerätenamen, Topologie und Messwertlogik unverändert.
+- Frontend-Sprachmodule über den bestehenden Integrationspfad registriert. Vollständige Aktualisierung der Integration und HA-Neustart für die neue statische Registrierung erforderlich.
+- Karten-Editor: übersetzte Instanzauswahl statt manueller entry_id-Eingabe. Lesender Dienst `network_center_entries` liefert ausschließlich IDs und Anzeigenamen geladener Instanzen; Modellname aus vorhandener Routeridentität, sonst Konfigurationstitel. Automatische Auswahl bei genau einer Instanz; bei mehreren explizite Auswahl erforderlich. Gespeicherte IDs werden bei Ladefehlern nicht verworfen. `ha-form.computeLabel` übersetzt die Feldbeschriftungen. Automatische Auswahl wird ohne entry_id gespeichert.
+- Regressionstests für DE/EN, Sprachwechsel, Rückfallsprache, Instanzauswahl, Ladefehler und datensparsame Liste. [Validate #1464](https://github.com/arator68/fritzbox-network-insight/actions/runs/46615556341) für den letzten Feature-Head erfolgreich.
+- HA-Praxistest am 01.12.2026: englische Kartenvorschau und englische Editor-Feldbeschriftungen sichtbar; Auswahlliste zeigt Automatic selection und FRITZ!Box 7590 AX (192.168.178.1). Vorschau mit 72 Geräten und LCARS-Design sichtbar. Nutzer bestätigt, dass alles gut aussieht. Kein separat dokumentierter physischer Tablet-Test oder vollständiger manueller Test sämtlicher Sprachwechsel.
+
+## Nächster Einstieg
+
+- Zurückgestellter DNS-/IP-Wiederverwendungsfehler: zentrale Zuordnung absichern, keine Korrektur im Frontend; siehe vorherigen Entwicklungsstand. Separater Branch auf Basis von develop.
+- Weitere offene Punkte einschließlich physischem Tablet-Praxistest bleiben bestehen.
+
+
+---
+
+# Aktueller Entwicklungsstand – 01.12.2026 (nach PR #59)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #59](https://github.com/arator68/fritzbox-network-insight/pull/59), Merge-Commit `2794b01315a8040f59dd36b789b3dc73edf7e06a`. Technischer PR-Head `fd1bbe1c97b81722341f1db7327c321f94ede01c`. PR geschlossen und gemergt; develop enthält den zuletzt getesteten Dateistand unverändert. Main unverändert.
+
+## Abgeschlossen: Network Center und grafische Netzwerk-Map
+
+- Zentrales, versioniertes Darstellungsmodell `network_center` im Dienst `topology_view`: MAC-basierte Geräteidentitäten, Komponenten- und Endgerätezuordnung, Statistik, gemeldete Netzwerkpartner, Kanten, Layout-Reihen und Detailgraphen. Vorherige Servicefelder bleiben erhalten. Bestehende zentrale Topologieauflösung nicht verändert.
+- AVM-Mesh bleibt Grundlage; LLDP/SNMP nur mit belastbarer Evidenz, FDB-Erreichbarkeit nicht als direkte Verkabelung ausgeben. Keine hartcodierten Links oder Gerätezuordnungen anhand von Namen/IPs in JavaScript. Karten führen ausschließlich Darstellung, Navigation, geometrische Anordnung und Zoom aus; keine eigene Netzwerktopologie-, Messwert- oder Signalqualitätsberechnung.
+- Network Center: Suche nach Gerätename, IP oder MAC, Filter, aufklappbare Gerätegruppen, Offline- und nicht zugeordnete Geräte. Vollständige IPv4-Suchanfragen liefern nur passende Geräte. Gleich breite, dynamisch angeordnete Komponentenkacheln; Startwert und ResizeObserver korrigieren das einspaltige Layout bei zunächst unsichtbarem HA-Anzeigebereich.
+- Netzwerk-Map als Dialog: Gesamtübersicht der Komponenten mit animierten Verbindungen, Unterscheidung bestätigter und gemeldeter Beziehungen. Detailgraph einer Komponente zeigt nur die zentral zugeordneten Endgeräte. Gleichmäßige Reihen, zentraler Linienkorridor bei mehreren Reihen, vollständige Namen mit Umbrüchen und WLAN-Signalbalken. Redundante Statistikfelder, Datenquellenzeile und Komponenten-Nachbarzahl aus der Map entfernt; Geräteanzahl bleibt.
+- Responsive Geometrie, Touch-Bedienung, manueller Zoom 50–200 %, Standard 100 %, automatisches Einpassen des gesamten Diagramms (bei Bedarf unter 50 %), Scrollen bei Platzmangel und Neuanpassung bei Größenänderung. Animation deaktivierbar; reduzierte Bewegung wird berücksichtigt.
+- Gemeinsame LAN-/WLAN-Geräteinformationen für Map und Network Center. In der Map bleibt das Fenster offen; Zurück-Navigation speichert Zoom und Scrollposition. Network-Center-Gerätekacheln öffnen denselben Inhalt als eigenen Dialog, ohne Suche, Filter oder aufgeklappte Gruppen zurückzusetzen. Direktdialog maximal 920 px breit, Höhe an Inhalt angepasst, maximal 90 % der Viewporthöhe; Diagnose aufklappbar.
+- Geräteinformationen: Netzwerk, Identität, Verbindungsdaten, LAN oder WLAN, farbiger Online-/Offline-Status. Nur vorhandene Werte; gültige Null-Datenraten bleiben sichtbar. Wiederverwendung zentraler Sensor-Messwertfunktionen, gemeinsamer LAN-Port-Reader `lan_port_metadata.py`; keine LAN-Portgeschwindigkeit an WLAN-Geräten. FDB-Port/Portgeschwindigkeit als Erreichbarkeit gekennzeichnet. Quellen und Messbereiche im Diagnoseabschnitt.
+- Backend-Regressionstests und Node-basierte Frontend-Vertragstests ergänzt, einschließlich Zuordnungen, Darstellung, responsive Geometrie, Zoom, Dialognavigation und verzögerter Breitenmessung. [Validate #1454](https://github.com/arator68/fritzbox-network-insight/actions/runs/46609512111) für den letzten Feature-Head erfolgreich; Merge am 01.12.2026 verifiziert. Post-Merge-CI nicht separat bestätigt.
+
+## HA-Praxistests 30.11.–01.12.2026
+
+- Gesamtübersicht mit Router, zwei Switches und drei Repeatern; WLAN-Verbindungen der Repeater Flur/Küche sichtbar. SG3428 mit sechs Endgeräten, Repeater Flur mit zehn und FRITZ!Box 7560 mit 23 Endgeräten grafisch geprüft. Mehrreihige Anordnung und animierte Linien im Desktop-Browser sichtbar.
+- Chrome-Gerätesimulation 1280 × 800: bei 100 % Scrollen möglich, nach Einpassen mit 72 % alle 23 Endgeräte der 7560 gleichzeitig sichtbar. Kein separat bestätigter Praxistest auf einem physischen Tablet im Fully Kiosk Browser.
+- WLAN- und LAN-Detailansichten im Browser bestätigt, u. a. Alexa-Schlafzimmer (5 GHz, Kanal 100, 80 MHz, −52 dBm, RX 0/TX 433 Mbit/s) und Desktop-PC (gemeldete Erreichbarkeit über SG3428, Port 1/0/13, 1000 Mbit/s Switch-Portgeschwindigkeit). Direktdialog aus Network Center bestätigt; verkleinerter Dialog mit IP 192.168.178.9 vom Nutzer ausdrücklich positiv bewertet.
+- Wiederherstellung von Zoom/Scrollposition, Diagnosezustand und responsive Gerätedialoge durch automatisierte Tests abgesichert, aber vollständiger manueller Tablet-/Navigations-Praxistest nicht ausdrücklich bestätigt.
+- Bei einer JS-Aktualisierung war eine Erhöhung des Versionsparameters der Lovelace-Ressource nötig, bei einer späteren nicht. Automatische Ressourcen-Versionierung noch nicht umgesetzt.
+
+## Offene Punkte / nächster Einstieg
+
+- Nächste fachliche Aufgabe: den zurückgestellten DNS-/IP-Wiederverwendungsfehler (siehe unten) zentral im Coordinator untersuchen und mit Regressionstests absichern; separater Feature-Branch auf Basis von develop. Keine DNS-Heuristik im Frontend.
+- Physischer Tablet-Praxistest im Fully Kiosk Browser, Rücknavigation mit Zoom/Scrollposition und automatische Ressourcen-Versionierung bei Bedarf separat prüfen.
+- Ältere offene Punkte bleiben bestehen: sporadische FDB-Fehler, SG3428-Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs, weitere vertrauenswürdige Registry-Integrationen nur mit eindeutiger Evidenz. RX-/TX-Richtungssemantik gegenüber AVM-Oberfläche weiterhin nicht abschließend belegt.
+- Keine Änderung an main; keine weiteren funktionalen Änderungen mit dieser Dokumentationsaktualisierung.
+
+## Zurückgestellter Fehler: DNS-Zuordnung bei wiederverwendeter IP-Adresse
+
+- Praxistest: FRITZ!Box meldete für einen inaktiven Philips-Fernseher (MAC 68:07:0A:88:20:FF) noch 192.168.178.23, obwohl Technitium für diese MAC 192.168.178.35 und PhilipsTV.koch.local reserviert hatte. Die aktive Shelly-Steckdose (MAC E4:65:B8:B5:6F:D4) nutzte 192.168.178.23. Der ausschließlich IP-basierte DNS-Lookup ordnete beiden Geräten denselben Steckdosennamen zu; die Kartenansicht zeigte daher zwei gleichnamige Geräte. MAC-basierte Identitäten blieben verschieden. Nach Löschen des veralteten FRITZ!Box-Eintrags war das Symptom laut Nutzer nicht mehr sichtbar.
+- Nach Abschluss der Kartenentwicklung separat im Coordinator absichern: DNS-Namen nur bei belastbarer IP-/MAC-Zuordnung übernehmen; bei mehreren MACs zur selben IP den eindeutigen aktuellen Besitzer berücksichtigen, alte/offline Zuordnungen nicht mit dessen DNS-Namen überschreiben, bei Mehrdeutigkeit keine Zuordnung erzwingen. Bisherigen Gerätenamen, MAC, Entity-IDs und Historie erhalten. Regressionstests für wiederverwendete IPs, Offline-Geräte und mehrdeutige aktive Zuordnungen ergänzen.
+- Noch nicht implementiert; keine DNS-Korrektur in der Karte und kein Löschen von Geräten anhand des Namens. Kartenentwicklung nach PR #59 abgeschlossen; dieser Punkt ist der nächste fachliche Einstieg.
+
+---
+
+# Aktueller Entwicklungsstand – 30.11.2026 (PR #58)
+
+**Branch:** `develop` · **Letzter Feature-Merge:** [PR #58](https://github.com/arator68/fritzbox-network-insight/pull/58), Merge-Commit `b3df539a817108050d18b30963f17eeaa819b348`. Technischer PR-Head `580cf18e9e3a2df99e3d40fe3245f9773ee3059e`. Main unverändert.
+
+## Abgeschlossen: Geräteidentität aus HA-Registry und automatische Namensaktualisierung
+
+- Ergänzende Identität aus unabhängigen, explizit vertrauenswürdigen HA-Integrationen: zunächst Shelly; exakte MAC-Zuordnung, keine Namens-/IP-Heuristik. Eigene, gemeinsam verwaltete und generische Tracker-Einträge sind keine unabhängige Evidenz. Widersprüchliche Kernidentität verwerfen; vorhandene Protokollinformationen haben Vorrang. Feldweise Herkunft in `registry_identity_sources`.
+- Hersteller, Modell, Modell-ID, Hardware- und Softwareversion in vorhandene, ausschließlich von dieser Network-Insight-Konfiguration verwaltete Geräteeinträge übernehmen; persistente Marker für Rücknahme zuvor projizierter Werte. Keine Änderungen an externen Registry-Einträgen.
+- Automatische Namenssynchronisierung im Coordinator nach dem regulären Scan: bestehende Geräte per MAC identifizieren, nur eigene exklusive Registry-Einträge aktualisieren, manuelle Gerätenamen, konfigurierte Router-Modellnamen und fehlende bzw. MAC-/IP-Fallback-Namen schützen. Keine Neuanlage oder Änderung der Entity-/Unique-IDs durch die Namenssynchronisierung. Home Assistant aktualisiert den Anzeigenamen über die Device Registry. DNS-Cache (15 Minuten), Status- und Topologielogik sowie Frontend unverändert.
+- Sechs zusätzliche Regressionstests zur Namenssynchronisierung: MAC-Zuordnung/idempotente Aktualisierung, Benutzername, fremde/gemeinsame Registry, fehlender Eintrag, fehlender/Fallback-Name, Routername.
+- Validate PR [#1409](https://github.com/arator68/fritzbox-network-insight/actions/runs/46404888665) erfolgreich. Post-Merge-CI noch separat zu prüfen.
+
+## HA-OS-Praxistest 30.11.2026
+
+- Shelly Plus Plug S (SNPL-00112EU), Hardware gen2, Firmware 20261026-143006/1.7.6-g01e9e18: Herkunft der fünf Identitätsfelder aus Shelly bestätigt, obwohl die Registry-Diagnose mehrere Kandidaten meldet und generische Tracker ältere Firmware 1.7.5 liefern. Eigener Geräteeintrag zeigt die aktuelle Firmware und das Modell.
+- Nach Änderung des DHCP-/DNS-Namens in Technitium und Neustart der Steckdose bestätigte Windows die korrekte Rückwärtsauflösung. Sensorattribute `name` und `dns_name` waren bereits korrekt, aber `friendly_name` noch veraltet. Nach Installation der Korrektur und HA-Neustart auch `friendly_name` korrekt.
+- Zweite Namensänderung im laufenden Betrieb: Geräteüberschrift mit neuem Testnamen bestätigt; MAC und IP unverändert, verknüpfte Geräte anderer Integrationen behalten ihre Namen. WLAN-Peer Repeater-Flur und Gerätemetadaten weiterhin sichtbar. Keine separate Prüfung von manuell gesetzten Namen oder kompletter Historie in HA; Schutz durch Regressionstests bzw. unveränderte Identifikatoren im Code.
+- Wiederherstellung des ursprünglichen Namens in Technitium nicht separat bestätigt.
+
+## Offene Punkte / nächster Einstieg
+
+- Weitere vertrauenswürdige Registry-Integrationen nur nach Prüfung eindeutiger Identitätsdaten ergänzen; keine pauschale Übernahme beliebiger Registry-Metadaten.
+- Offene Aufgaben aus PR #57 und ältere PRs weiter prüfen; insbesondere sporadische FDB-Fehler, SG3428-Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs. Neue Arbeiten auf separatem Branch von develop.
+- Keine Änderung an main.
+
+---
+
+# Aktueller Entwicklungsstand – 30.11.2026 (PR #57)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #57](https://github.com/arator68/fritzbox-network-insight/pull/57), Merge-Commit `ba857a5fc3149dd17e34ce20cd8a3cfcc9bbd9e1`. Technischer Head `8eaa6b4bfab9819a86c0105f0d0aa24c823a83e2`. Main unverändert.
+
+## Abgeschlossen: koordinierte Status- und Topologieaktualisierung
+
+- Erkannte Online-/Offline-Wechsel aus der zentralen Statusermittlung veranlassen zusätzliche AVM-Mesh- und gezielte FDB/IF-MIB-Abfragen betroffener konfigurierter Switches, soweit Mindestabstände und begrenztes Wiederholungsfenster dies zulassen. Reguläre Abfrageintervalle bleiben erhalten (TR-064/Live-Port 60 s, SNMP/FDB/WLAN 300 s, Mesh/TP-Link 900 s).
+- AVM-Mesh bleibt Grundlage; MAC primär; keine hartcodierten Links, keine direkte Verkabelungsbehauptung allein aus FDB. Keine Änderungen an der Karte und keine Topologieberechnung im Frontend.
+- Neuere, eindeutig zugeordnete IF-MIB-Live-Messungen überlagern ältere Porttelemetrie. Bei down keine aktuelle Portgeschwindigkeit. WLAN-Geräte erhalten keine LAN-Portgeschwindigkeit. Unvollständige bzw. nicht akzeptierte FDB-Walks ersetzen keine verifizierte Beobachtung.
+- Zentrale Diagnose-Zeitstempelsensoren für TR-064, Mesh, SNMP, FDB, Live-Port, ICMP, WLAN und TP-Link, DE/EN. Letzter erfolgreicher Lauf getrennt von Versuch/Abschluss/Ergebnis und Ziel; Laufzeit sowie Fehlerphase/-typ bei SNMP/FDB. Nur Laufzeitdaten, keine dauerhafte Speicherung oder Zugangsdaten. Ohne erfolgreiche Antwort bleibt der Zeitstempel unbekannt. SNMP-Erfolg wird nicht wegen späterer FDB-Verarbeitungsfehler entwertet.
+
+## HA-OS-Praxistest 30.11.2026 (MEZ)
+
+- Scanner ADS-4700W: Ausgangszustand online via SNMP; frische FDB-Zuordnung 07:54:41, Live-Port up 07:55:54, SG3428 Port 1/0/6, 1000 Mbit/s; presence_monitoring und transition_armed true.
+- Beim Übergang in den Energiesparzustand blieb der Link up bei 10 Mbit/s (07:59:56). Keine unbegründete Offline-Ableitung allein aus der Geschwindigkeit.
+- Nach vollständigem Ausschalten: 08:01:07 Live-Port down, active=false, status_source=switch_port bei weiterhin TR-064 active=true. Alte SNMP-Evidenz entwertet; FDB-Portzuordnung und Geschwindigkeit entfernt. Mesh meldete noch CONNECTED; unveränderte AVM-Rohbeobachtung. Diagnose zeigte Mesh und FDB kurz nach Live-Port-Abfrage, konsistent mit ereignisgesteuerter Aktualisierung. FDB-Anzahl 71 auf 63 (netzweit, nicht nur Scanner).
+- Nach Wiedereinschalten ohne manuelle Erkennung: TR-064 active=true 08:04:10, FDB-Zuordnung 08:04:15, Live-Port up und 1000 Mbit/s 08:04:22, ICMP mit bestätigtem Nachbar-MAC ebenfalls 08:04:22. Status online via ICMP; vorherige Portverlust-Evidenz superseded=true, recovery_pending=false, Überwachung wieder aktiv und bereit. FDB-Auslöser beim Online-Wechsel nicht aus Zeitstempeln allein beweisbar; vollständiger Zustand bei erster gezeigter Online-Beobachtung bestätigt.
+- Zeitweilig fehlgeschlagener automatischer FDB-Lauf vor dem erfolgreichen Test; Ursache noch nicht belegt. Erweiterte Diagnose bleibt zur Eingrenzung erhalten. Kein Anlass zur pauschalen Änderung von Timeouts oder Intervallen.
+- Validate Push und PR für technischen Head erfolgreich: Runs [46368312861](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368312861) und [46368321040](https://github.com/arator68/fritzbox-network-insight/actions/runs/46368321040).
+
+- Abschließender Dokumentations-Head `7681be34aa60ae1f01151bf195ed8cbb5aafccdd`: Validate Push und PR erfolgreich (46371257484, 46371264659); Merge bestätigt. Post-Merge-CI separat prüfen.
+
+## Offene Punkte / nächster Einstieg
+
+- Neue Arbeiten von develop auf separatem Branch. Bei erneutem sporadischem FDB-Fehler Diagnoseattribute auswerten.
+- Sehr kurze Wiederverbindung innerhalb der noch gültigen Portverlust-Evidenz nicht separat bewiesen; die getestete Wiederkehr erfolgte ca. drei Minuten nach Verlust. Rückfall bei abgelaufener oder fehlender Evidenz bleibt bewusst begrenzt und kann noch aktiven AVM-Status zeigen.
+- SG3428 Hardware-/Firmwaredaten, Router-Peer-Name, temporäre TR-064-Debuglogs und ältere offene PRs weiter prüfen. Manuelle Topologieverwaltung weiterhin zurückgestellt.
+- Keine Änderung an main.
+
+---
+
+# Aktueller Entwicklungsstand – 30.11.2026 (nach PR #56)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #56](https://github.com/arator68/fritzbox-network-insight/pull/56), Merge-Commit `467e6fcb8285a1a93425b72c60f2a05d6509c8d3`. Main unverändert.
+
+## Abgeschlossen: schnellere Offline-Erkennung über Switch-Ports
+
+- Live-Abfrage von ifName/ifOperStatus per SNMPv3 im regulären Hostscan; maximal acht Ports je Switch, zwei Switches je Durchlauf. Keine zusätzlichen vollständigen FDB-Walks für diese Abfrage.
+- MAC-basierte Geräteauswahl für direkt kabelgebundene Endgeräte ohne alternativen Netzwerkzugang. Keine manuelle Portzuordnung. FDB ist kein Nachweis einer direkten Verkabelung; explizite Auswahl, eindeutige aktuelle Zuordnung und beobachteter up-down-Wechsel sind Voraussetzung.
+- Ältere SNMP-/ICMP-Antworten werden bei Portverlust entwertet; neuere Antworten können den Status wieder auf online setzen. Port up allein ist kein Online-Nachweis. Begrenzte Wiederverbindungsprüfung, Rückfall auf bisherige Statusquellen bei fehlender oder abgelaufener Evidenz.
+- Initialisierung nach Host-Enrichment korrigiert: gespeicherte Portdaten nur für diagnostische Live-Abfragen, keine Offline-Entscheidung ohne frische FDB-Zuordnung. Nicht auflösbare FDB-Zeilen blockieren nur betroffene Zuordnungen. Diagnoseattribute presence_monitoring und transition_armed.
+- Praxistest 29.11.: automatische Initialisierung 19:19:56 MEZ bestätigt. Offline-Wechsel 19:27:28 im Aktivitätsverlauf; Statusattribute 19:28:38 bestätigen status_source=switch_port, active=false bei weiterhin TR-064 active=true. Alte SNMP-Antwort entwertet.
+- Praxistest 30.11.: Scanner nach langer Offline-Phase automatisch online über ICMP um 06:57:16 (MAC-Prüfung erfolgreich), TR-064 online 06:58:24, SNMP-Antwort 07:00:03, frische FDB-Zuordnung 07:00:06, Live-Port up 07:00:10. Überwachung wieder aktiv und bereit. Dieser Test bestätigt Wiedererkennung nach langer Offline-Phase, nicht den gesonderten kurzfristigen Recovery-Pfad.
+- Beide Validate-Läufe für Head `c3b31820cce483f1a54af0e09682b290c070d1e8` erfolgreich. Post-Merge-CI noch zu prüfen.
+
+## Nächster Entwicklungsschritt: Aktualität der Verbindungsinformationen
+
+- Statuswechsel aus zentraler Statusermittlung als begrenzten Anlass für AVM-Mesh-Aktualisierung und gezielte FDB-Aktualisierung betroffener Switches untersuchen. Keine Topologieberechnung in der Karte, keine hardcodierten Links, AVM als Grundlage beibehalten.
+- Live-Portzustand gegenüber älteren IF-MIB-Messungen bevorzugen; bei down keine aktuelle Verbindungsgeschwindigkeit anzeigen. Historische Daten klar von Live-Daten trennen.
+- Wiederkehr des Scanners: FDB-Zuordnung erst ca. 170 s nach ICMP-Online; Ausschalten: alte FDB-/Mesh- und Geschwindigkeitsinformationen bleiben vorübergehend sichtbar. Diese Verzögerungen sind Gegenstand der nächsten Phase.
+- Kurzfristige Wiederverbindung während noch aktiver Portverlust-Evidenz zusätzlich praktisch prüfen.
+
+---
+
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #55)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #55](https://github.com/arator68/fritzbox-network-insight/pull/55), Merge-Commit `4a471094a8dea0b86bfbcf675fccb25d70010ad5`. Main unverändert.
+
+## Abgeschlossen: ICMP-Statusermittlung
+
+- Optional pro Gerät (MAC) aktivierbar, standardmäßig deaktiviert; DE/EN-Optionsdialog ohne Integration-Reload.
+- Gezielte lokale IPv4-Abfragen nur bei fehlender positiver AVM-/SNMP-Evidenz, maximal acht Ziele pro Hostscan, vier gleichzeitig, mindestens 60 s Abstand pro Gerät, ein Echo-Request.
+- Positive ICMP-Antwort nur mit eindeutiger aktueller IP/MAC-Zuordnung und passendem vollständigem ARP-Eintrag der lokalen Schnittstelle. ARP ist keine authentifizierte Geräteidentität.
+- Evidenz maximal 120 s gültig, nur im Arbeitsspeicher; keine Offline-Ableitung aus fehlender Antwort, keine Topologieänderung. Priorität SNMP, ICMP, TR-064.
+- Praxistest HA OS: Brother-Scanner 18:19:25 MEZ online bei TR-064 active=false, status_source=icmp, status_confidence=observed, neighbour_mac_verified=true. Automatische Geräteerkennung 18:22:06, vollständige LAN/FDB-Portdaten 18:23:29 (SG3428 1/0/6, 1000 Mbit/s). Kein zwischenzeitlicher Offline-Wechsel im sichtbaren Aktivitätsverlauf. Aktuelle Statusquelle im abschließenden Screenshot nicht sichtbar.
+- Validate Push und PR für `1a65e080d01fd1ba8576af8a99ce7e8e721d023c` erfolgreich. Post-Merge-CI noch zu prüfen.
+
+## Nächster Schritt
+
+Gezielte Untersuchung von IF-MIB-Portzuständen für schnellere Offline-Erkennung. Nur eindeutig zugeordnete direkte LAN-Endgeräte berücksichtigen; kein Rückschluss auf Endgeräte hinter gemeinsam genutzten Ports, nachgelagerten Switches oder WLAN. Alte FDB-Einträge und fehlende Antworten sind kein Beweis eines physischen Links. Die AVM-basierte Topologie bleibt unverändert. Weiterhin kein automatischer Offline-Status allein aufgrund eines Ping-/SNMP-Timeouts.
+
+---
+
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #54)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #54](https://github.com/arator68/fritzbox-network-insight/pull/54), Merge-Commit `b8f278c6d62d0886431f9a79ee25087364e7b087`. Main unverändert.
+
+## Abgeschlossen
+
+- Zentrale Statusermittlung über TR-064 und aktuelle authentifizierte SNMP-Antworten. MAC-basierte Konfiguration und eindeutige aktuelle IP-Zuordnung, keine direkte MAC-Bestätigung durch SNMP.
+- SNMP-Evidenz maximal 360 s gültig, nur im Arbeitsspeicher; keine Wiederherstellung nach Neustart. Bei deaktiviertem SNMP, IP-Konflikt oder IP-Wechsel wird die Evidenz verworfen. Ältere Antworten können einen späteren AVM-Offline-Wechsel nicht überdecken. Fehlende SNMP-Antwort ist kein Offline-Nachweis.
+- Statusattribute `status_source`, `status_confidence`, `online_observations` mit Zeitstempeln. Der originale AVM-Status bleibt für die Topologie erhalten.
+- Scanner-Praxistest: normale SNMP- und TR-064-Erkennung, Offline-Wechsel, Rückkehr der Mesh- und Portinformationen sowie Verwerfen alter SNMP-Evidenz bestätigt. Entscheidender Test: 17:50 Uhr MEZ, TR-064 meldet weiterhin offline, neue SNMP-Antwort meldet online; Statusquelle SNMP, Vertrauensstufe high. Portzuordnung bleibt getrennt und wartet auf belastbare Topologiedaten.
+- Validate für PR-Head `280dd7c04e643f129d85e4711bfbd69a0bfcaff6` erfolgreich (Push und PR). Post-Merge-CI noch zu prüfen.
+
+## Nächste Schritte
+
+- Gezielte ICMP-Erreichbarkeitsprüfung als zusätzliche positive Statusquelle konzeptionell prüfen: MAC/IP-Zuordnung, Zeitbegrenzung, Last, Konfiguration und keine Offline-Ableitung aus Ping-Timeouts.
+- Danach Auswertung tatsächlich beobachteter Switch-Portzustände getrennt evaluieren, insbesondere nachgelagerte Switches und mehrdeutige FDB-Zuordnung. Keine Änderung der AVM-basierten Topologieregeln.
+- Weitere offene Aufgaben siehe vorherige Entwicklungsstände.
+
+---
+
+# Aktueller Entwicklungsstand – 29.11.2026 (nach PR #53)
+
+**Branch:** `develop` · **Letzter Merge:** [PR #53](https://github.com/arator68/fritzbox-network-insight/pull/53), Merge-Commit `07b90fc3931e0b03749b244b3d1da38aa56a3ef1`. Main unverändert.
+
+## Abgeschlossen
+
+- SNMP-Systemfirmware und Gerätefirmware getrennt; alte übereinstimmende, nicht gekennzeichnete Werte bei erneuter Erkennung bereinigt. ENTITY-MIB-Provenienz bleibt erhalten.
+- Zusätzliche Softwareversion aus unabhängiger HA-Registry mit übereinstimmendem Hersteller, Modell, Seriennummer und MAC; widersprüchliche oder gemeinsam verwaltete Quellen nicht als unabhängige Evidenz. Laserdrucker zeigt nach Praxistest korrekt 1.18; Scanner meldet Systemfirmware 3.23 separat, keine unabhängig bestätigte Gerätefirmware.
+- Automatische SNMP-Identitätsaktualisierung auch ohne vollständigen FDB-Walk.
+- AVM-Mesh bei zurückkehrenden Online-Geräten zusätzlich aktualisieren, Mindestabstand 60 s, Wiederholungsfenster 5 min. Regulär weiterhin 15 min. Scanner-Praxistest: nach TR-064-Onlinewechsel Port 1/0/6 und 1000 Mbit/s unmittelbar wieder vorhanden. Ursache der vorherigen Verzögerung durch Datenlage und Test gestützt; genaue Ereignisabfolge der Mesh-Abfrage nicht protokolliert.
+- Validate für PR-Head `279f89243104937a802894e6bb2401d89153d345` erfolgreich (Push und PR). Post-Merge-CI noch zu prüfen.
+
+## Nächste Schritte
+
+- Zentrale Statusermittlung: zunächst TR-064 und aktuelle SNMP-Antwort als getrennte Quellen, MAC-bezogen, zeitlich begrenzt. Timeout nicht als Offline-Beweis. Topologie unverändert; keine zusätzlichen ICMP- oder Switch-Port-Statusabfragen in dieser Phase.
+- Weitere Quellen und Offline-Erkennung später separat prüfen. Übrige offene Aufgaben siehe vorherigen Status.
+
+---
+
+# Aktueller Entwicklungsstand – 29.11.2026
+
+**Branch:** `develop` · **Letzter Merge:** [PR #52](https://github.com/arator68/fritzbox-network-insight/pull/52), Merge-Commit `1bba3ece54426ee5271595f0d4136bae102654a1`. Kein Merge nach main.
+
+## Abgeschlossen
+
+- PR #52: Abgeleitete LAN-Port-Beobachtungen werden bei erneuter Geräteerkennung neu aufgebaut statt dupliziert. Regressionstest für wiederholte Aktualisierung und entfernte FDB-Zuordnung ergänzt. Validate (Run 46244961980) erfolgreich. HA-Praxistest nach manueller Erkennung von Drucker, Scanner und SG3428: Drucker Port 1/0/7 mit 100 Mbit/s, Scanner Port 1/0/6 mit 1000 Mbit/s weiterhin korrekt; keine Ausfälle im sichtbaren Aktivitätsprotokoll. Topologie unverändert. Post-Merge-CI noch zu prüfen.
+
+- TP-Link Easy Smart Discovery: MAC-basierte Identifikation per Broadcast alle 15 Minuten; TL-SG1024DE in HA OS mit Modell, Hardware und Firmware bestätigt.
+- SNMPv3 pro Gerät: SHA-1/DES (SG3428), SHA256/AES-128 (ADS-4700W), MD5/DES (HL-3040CN) praktisch bestätigt. Hinzufügen, Bearbeiten, Aktivieren, Deaktivieren, Entfernen und Verbindungstest; SNMP-Änderungen ohne Reload, unveränderte Konfiguration ebenfalls ohne Reload.
+- Standard-MIBs ENTITY-MIB, HOST-RESOURCES-MIB und Printer-MIB ergänzt. Brother-Modell und Seriennummer aus Standard-MIBs bestätigt. ENTITY-MIB bei getesteten Geräten leer.
+- HA-Geräteregistry als Diagnosequelle, keine automatische Übernahme mehrdeutiger Identitäten.
+- Router-Metadaten und automatische Erkennung ergänzt.
+- Dauerhafte SNMP-Ergebniszusammenfassung mit Modus und Zeitstempel; eigener Zeitstempelsensor. Laserdrucker: automatische Antwort um 09:35:58 MEZ; nach Deaktivierung und HA-Neustart unverändert wiederhergestellt. Keine Zugangsdaten im Ergebnisspeicher.
+- Validate #1222 für PR-Head `f08eb3610a70b8fb4c2910b92f0946432d6f2307` erfolgreich. Merge bestätigt; Post-Merge-CI zum Zeitpunkt der Dokumentation noch nicht gemeldet.
+
+## Nächste Schritte
+
+1. Firmware des Netzwerkcontrollers von Gerätefirmware unterscheiden: HL-3040CN meldet sysDescr 1.08, tatsächliche Druckerfirmware laut Brother-Integration/BRAdmin 1.18.
+2. HA-Registry: feldweise sichere Identitätsauflösung, eigene und generische Tracker-Daten nicht als unabhängige Evidenz behandeln.
+3. SG3428: verfügbare Hardware-/Firmwaredaten prüfen; Router-Peer-Namen korrekt darstellen, keine erfundenen Portwerte.
+4. Temporäre TR-064-Debuglogs entfernen. Drucker-IP-Problem war veralteter FRITZ!Box-TR-064-Eintrag; durch Löschen und erneutes Anmelden behoben, keine Codekorrektur nötig.
+5. Weitere Regressionstests und offene ältere PRs gemäß vorherigem Status prüfen. Manuelle Topologieverwaltung bleibt vorerst unverändert.
+
+Neue Codearbeiten auf separatem Branch von develop. AVM-Mesh bleibt Grundlage, MAC primär, SNMP/LLDP nur bei belastbarer Evidenz, Karte reine Darstellung.
+
+---
+
+# Aktueller Entwicklungsstand – 28.11.2026
+
+**Branch:** `develop` · **Letzter Merge:** [PR #50](https://github.com/arator68/fritzbox-network-insight/pull/50), Merge-Commit `f117692972586846ef61f4b47c46ce60da3a6c6a`. `main` bleibt unverändert. Die folgenden älteren Statusabschnitte sind Historie.
+
+## Abgeschlossener Entwicklungsabschnitt
+
+- AVM-LAN-Peer-Auswahl und zentrale Topologieauflösung überarbeitet; nicht zugehörige FDB-Telemetrie darf keine falsche Elternverbindung begründen. AVM-Mesh bleibt Grundlage; SNMP/LLDP korrigieren nur bei belastbarem Nachweis. Keine hartcodierten Verbindungen; MAC als primäre Identität. Nicht auslesbare nachgelagerte Switches werden nicht als zusätzliche Topologieknoten geraten.
+- Netzwerkkarte bleibt reine Darstellung der Integrationsdaten. Dialog und deutsche/englische Frontend-Übersetzungen wiederhergestellt; Frontend-Asset-Tests ergänzt.
+- Dynamisches Komponentenraster: Mindestbreite bleibt beim Auf-/Zuklappen stabil (Commit `167c1f59`). Nutzer bestätigte Desktop mit fünf Spalten sowie simuliertes Tablet 1280 × 800 bei eingeklappter Seitenleiste.
+- WLAN-Signalbalken in Gerätekacheln (Commit `855328d`), aus vorhandenen WLAN-Messwerten; keine Anzeige erfundener Messwerte oder LAN-Portgeschwindigkeiten für WLAN-Geräte. Darstellung auf Desktop und simuliertem Tablet geprüft; lange Namen können abgeschnitten werden.
+- GitHub-CI: Workflow **Validate** für abschließenden PR-Head `855328d0490dd3f11aa85132c2019c501e4e1bc6` erfolgreich. Merge nach develop am 28.11.2026 bestätigt.
+
+## Nächster Entwicklungsabschnitt: TP-Link Easy Smart Discovery
+
+- Separater Linux-Praxistest am TL-SG1024DE Hardware 7.0 erfolgreich, ohne Anmeldung, SNMP oder LLDP. Discovery per UDP-Broadcast an Port 29808, Antwort auf Port 29809. Modell, MAC, IP, Hardware und Firmware wurden tatsächlich geliefert.
+- Das externe Testprogramm scheiterte zunächst an unbekannten TLV-Feldern 14–16; nach temporärer Erweiterung des Decoders war die Antwort vollständig lesbar. Bedeutung dieser Felder bleibt offen; für die Identifikation nicht erforderlich.
+- Geplant: eigenständiges Discovery-Modul, zentrale Broadcast-Abfrage ohne fest hinterlegte Zielgeräte, Zuordnung vorhandener Geräte ausschließlich über MAC, Ergänzung der Geräteklassifizierung mit Quellenkennzeichnung. Unbekannte TLV-Felder sicher überspringen; keine Konfigurationsänderung am Switch, keine Änderung der Topologie oder Berechnungen in der Karte.
+- Noch nicht implementiert: Integration in Home Assistant, Schnittstellenauswahl, Timeout-/Fehlerbehandlung, Intervall (15 Minuten vorgeschlagen), Tests für gültige/ungültige Antworten und unbekannte Felder sowie HA-OS-Praxistest. Weitere Modelle noch nicht praktisch bestätigt.
+- Neue Arbeiten von `develop` in einem separaten Feature-Branch beginnen.
+
+## Bereinigung älterer Pull Requests – 28.11.2026
+
+- PR #45 (Router-Modellname) und #30 (DE/EN-Übersetzungen) nach Quellcodevergleich ohne Merge geschlossen; die hinzugefügten Funktionen sind bereits in develop enthalten.
+- PR #49 (Kartendialog) bleibt für die spätere Kartenentwicklung offen; Dialog und Frontend-Übersetzungsdateien sind identisch, Kartenanbindung noch zu prüfen.
+- PR #47 (LLDP/FDB-Refresh) bleibt offen; funktionale Abdeckung der damaligen Korrekturen und Regressionstests noch zu prüfen.
+- PR #44 (manuelle Topologieverwaltung entfernen) bleibt zurückgestellt; manuelle Speicherung und Verwaltungsfunktionen sind noch vorhanden. Keine Änderung am derzeit funktionierenden Topologiestand.
+- PR #37 (wlan_summary) bleibt offen; zusätzliche Zusammenfassung bei späterer Kartenentwicklung gegenüber wlan_details bewerten.
+- Keine alten Branches pauschal mergen. Priorität: TP-Link Easy Smart Discovery auf Basis des aktuellen develop; danach weitere Geräteklassifizierung und Kartenentwicklung.
+
+---
+
+# Aktueller Entwicklungsstand – 15.11.2026
+
+**Arbeitsbranch:** `feature/network-map-card-0729` · **PR:** [#48](https://github.com/arator68/fritzbox-network-insight/pull/48) gegen `develop`, derzeit **Draft und noch nicht gemergt**. `main` bleibt unverändert. Diese Momentaufnahme ersetzt die ältere Statusüberschrift vom 11.11.2026; die folgenden Abschnitte bleiben als Historie erhalten.
+
+## Aktuelle Arbeit: Network Center und Gerätesensoren
+
+- Eigenständige Lovelace-Karte `fritz-network-insight-map-card.js` mit Network-Center-Übersicht, Suche nach Name/IP/MAC, Filtern, aufklappbaren Komponenten, separaten Offline-Geräten und grafischer Kartenansicht. Daten über den vorhandenen Dienst `fritzbox_network_insight.topology_view`; keine neue physische Topologiebehauptung durch die Karte.
+- HA-Screenshot vom 15.11.: 72 Geräte, 68 online, 4 offline, 65 Verbindungen; Komponentenraster mit fünf Kacheln. Zähler „Repeater: 3“ bei zwei sichtbaren Repeater-Kacheln ist noch zu untersuchen.
+- Gegen periodisches Flackern wird die Oberfläche bei identischer Serviceantwort nicht mehr komplett neu aufgebaut (Commit `eb0376e`). **Wirkung im HA-Betrieb noch nicht bestätigt.**
+- Gerätesensor `Verbindungstyp` zeigt `LAN`/`WLAN` statt `lan`/`wlan`.
+- `Geräterolle` wurde für LAN-Geräte ergänzt; WLAN-Rolle wird aus der vorhandenen `device_type`-Klassifizierung abgeleitet, statt pauschal „Endgerät“ zu melden. Erwartung: Desktop-PC = Endgerät/LAN, Alexa = Endgerät/WLAN, Repeater-Flur = Repeater/WLAN, **sofern `device_type` tatsächlich `repeater` enthält**. Letzte Änderung noch nicht in HA verifiziert. Die Rollenanzeige ist ein Fallback auf „Endgerät“ bei unbekanntem `device_type` und sollte vor einer Freigabe auf irreführende Klassifizierung geprüft werden.
+- Keine Änderungen an der eigentlichen Topologieberechnung durch die letzten Sensor-Anpassungen.
+
+## Offene Prüfungen vor Merge
+
+1. GitHub-Actions/CI des aktuellen PR-Heads prüfen; der PR umfasst 40 Commits und 11 Dateien, darunter auch Backend-Code, und ist noch Draft.
+1. In Home Assistant prüfen: LAN-Geräterolle, Repeater-Geräterolle, korrekte WLAN-Rolle, Stabilität der Karte bei Refresh und Verhalten bei Datenänderungen.
+2. PR-Diff und Regressionsrisiken prüfen; erst anschließend PR #48 nach `develop` mergen. **Kein Merge nach `main`.**
+3. Nach Merge diese Statusdatei auf `develop` mit dem tatsächlichen Merge-Commit und den bestätigten Testergebnissen aktualisieren.
+
+## Separat vorgemerkt: Standard-SNMP
+
+- Brother ADS-4700W (192.168.178.71) antwortet auf SNMPv2c (`sysDescr`: Brother NC-10h, Firmware 3.23); IF-MIB meldet `eth0` aktiv, `wlan0`/`wlan1` inaktiv sowie Ethernet-MAC `C8:A3:62:B8:49:E2`.
+- LLDP-Remote-MIB unter `1.0.8802.1.1.2.1.4` nicht verfügbar. Daraus folgt **keine** gesicherte direkte Portzuordnung.
+- SG3428-Abfrage mit SNMPv2c/`public` ergab Timeout; Switch unterstützt SNMPv3. Später mit vorhandener SNMPv3-Konfiguration prüfen, ohne Hersteller-Sonderlogik zu ergänzen.
+
+---
+
+# Aktueller Entwicklungsstand – 11.11.2026
+
+**Branch:** `develop` · **Letzter Merge:** PR #39 (WLAN Connection Metadata und Repeater-Rohdatendiagnose), Squash-Commit `cecb8a35b17569f62abca257305970442400751b`. **Status:** Entwicklungsstand, kein Release auf `main`.
+
+> Die nachfolgenden älteren Abschnitte sind historische Arbeitsnotizen. Insbesondere die dort genannten offenen PRs und der Stand vom 09.11.2026 sind nicht mehr als aktuelle Statusmeldung zu verstehen.
+
+## Aktuell integriert und bestätigt
+
+- MAC-Adresse als primäre Geräteidentität; vorhandene Statussensoren, Hersteller-/OUI-Informationen, DNS-Namen, Geräteklassifizierung und LAN/WLAN-Schnittstelleninformationen.
+- SNMP-/LLDP-/FDB-Grundlagen für Switch-Portbeobachtungen. FDB belegt nur Erreichbarkeit über einen Port, **keine direkte Kabelverbindung**. LLDP-Beobachtungen und gespeicherte Topologiedaten sind ebenfalls nicht automatisch Live-Nachweise.
+- WLAN-Metriken und AVM-Mesh-Verbindungsinformationen; getrennte Quellen statt erfundener RX-/TX-Werte.
+- Repeater-WLAN-Rohdaten: automatische TR-064-Abfrage der konfigurierten Repeater, letzter erfolgreicher Snapshot **nur im Arbeitsspeicher**, **keine Historie, kein .storage**; erneute Erfassung nach HA-Neustart.
+- Antwortbasierte Home-Assistant-Aktion `fritzbox_network_insight.repeater_client_raw_diagnostics` für die vollständigen bereits erfassten Felder **eines** Clients nach MAC-Adresse.
+- Praxistest 11.11.2026: Repeater-Küche meldete drei WLANConfiguration-Dienste, fünf Clients und drei XML-Listen; Kamera-Tor (`4C:6B:B8:9E:7D:51`) lieferte `X_AVM-DE_Speed=260`, Signalstärke 59, Kanal 104, Kanalbreite 80 MHz. **Kein separates SpeedRX-Feld** in den erfassten Antworten; daraus keine zweite Übertragungsrichtung ableiten.
+- GitHub Actions für den letzten WLAN-Branch-Head vor dem Merge: `success`. Der Merge nach `develop` wurde von GitHub bestätigt; ein neuer HA-Praxistest **des gemergten develop-Standes** ist damit noch nicht belegt.
+
+## Offene Entwicklung
+
+- **PR #40:** [Device Connection Details](https://github.com/arator68/fritzbox-network-insight/pull/40), Draft, Branch `feature/device-connection-details`, Basis `develop` zum Zeitpunkt der Branch-Erstellung. Ergänzt `connection_details` an bestehenden Statussensoren: LAN/WLAN-Typ, nachgewiesener LLDP-Nachbar, Port und separat FDB-Erreichbarkeit. Keine neuen Entitäten. CI des ursprünglichen PR-Heads war erfolgreich; **Praxistest in Home Assistant ausstehend**. Vor Merge nach dem WLAN-Merge auf Basisstand/Konflikte prüfen.
+- Danach allgemeine Geräteinformationen vervollständigen (Hersteller, Modell, Verbindungspartner), dann eigenes Feature für **LAN-Messwerte** (ausgehandelte Portgeschwindigkeit, RX-/TX-Zähler, Durchsatz, Fehler, Duplex soweit verfügbar). Switch-Portwerte nicht unbewiesen einzelnen Endgeräten zuschreiben.
+- **Keine Freigabe nach `main`** und kein Release ohne gesonderte Prüfung.
+
+## Arbeitsweise
+
+- Features getrennt in `feature/*`, PRs gegen `develop`; `main` bleibt Release-Zweig.
+- Bestehende Entity-IDs und Anzeigenamen nicht ohne ausdrücklich gewünschte Migration ändern.
+- Änderungen bevorzugt vollständig und reproduzierbar, keine manuellen Änderungen an Home Assistants `.storage`.
+- WLAN-TX/RX-Untersuchung vorerst beendet; jetzt Fokus auf allgemeine Geräteattribute und anschließend LAN-Messwerte.
+
+---
+
+# Historische Entwicklungsnotizen – FRITZ!Box Network Insight
+
+**Stand:** 2026-11-09 (fortlaufend aktualisiert; ältere Abschnitte als historische Momentaufnahme erhalten)  
+**Status:** Laufende Entwicklung; PR #38 nach `develop` übernommen, keine Freigabe für `main` oder ein Release  
+**Verbindliche Anforderungen:** [SPECIFICATION.md](SPECIFICATION.md)  
+**Repository:** https://github.com/arator68/fritzbox-network-insight  
+**Aktueller Stand:** `develop`; WLAN-Metriksensoren aus PR #38 gemergt (09.11.2026). Frühere Branch-Angaben in den Abschnitten unten sind historische Zwischenstände.  
+**Historischer Pull Request:** [#32 – Add automatic AVM Mesh observations to Network Insight](https://github.com/arator68/fritzbox-network-insight/pull/32) → `develop` (Status in Abschnitt 1 ist historisch und nicht der aktuelle Arbeitsauftrag)
+
+> **Zweck:** Diese Datei dokumentiert den tatsächlichen Arbeitsstand und die nächsten Schritte für die Fortsetzung in einem neuen Chat. Sie ergänzt die Spezifikation, ersetzt sie nicht. Angaben aus dem früheren Chat sind als solche gekennzeichnet; sie sind nicht automatisch durch CI oder Quellcode verifiziert.
+
+## 1. Zuletzt bestätigter Stand
+
+- PR #32 ist ein **offener Draft-PR** auf `develop` (GitHub-Prüfung vom 08.11.2026; zuletzt bekannter Head: `cc758affff79c89b67017813729d85b52013577b`).
+- Der PR umfasst die AVM-Mesh-Erfassung sowie weitere Arbeiten an Topologie, FDB-Portgruppen, Geräteverbindungen, Port-Historie, manuellen Verbindungen, Sensoren und Tests.
+- **Rückmeldung aus dem vorherigen Chat:** Tests waren grün; der Entwicklungsstand wurde in Home Assistant installiert und Home Assistant neu gestartet. Die konkreten Testergebnisse und der installierte Commit sollten bei Bedarf erneut mit CI/Installation abgeglichen werden.
+- **Nicht bestätigt:** Dass die automatisch erzeugte Topologie die unten beschriebene reale Verkabelung bereits korrekt als Netzwerkzweig darstellt. **PR #32 nicht allein aufgrund grüner Tests mergen.**
+- Die PR-Beschreibung enthält noch den älteren Hinweis „Not yet tested on actual FRITZ!Box“; dieser Text ist gegenüber den späteren Nutzertests nicht mehr aktuell und sollte vor dem Merge überprüft werden.
+
+## 2. Reale Netzwerktopologie – bestätigte Testkonstellation
+
+Vom Nutzer bestätigte physische Verkabelung:
+
+```text
+FRITZ!Box 7590 AX
+    |
+TP-Link Omada TL-SG3428 (verwaltbar, LLDP/FDB)
+    | Port 2
+TL-SG1024DE
+    |
+Server-3
+```
+
+**Gerätekennungen:**
+
+| Gerät | MAC-Adresse | Hinweis |
+| --- | --- | --- |
+| TL-SG3428 | `D4:D6:DF:0E:1B:54` | FDB-Datenquelle |
+| TL-SG1024DE | `EC:75:0C:C2:68:F7` | Laut Nutzer hinter SG3428-Port 2 |
+| Server-3 | `2C:CF:67:EF:3B:60` | Laut Nutzer hinter TL-SG1024DE |
+
+**Tatsächlich beobachtete FDB-Daten (HA-Sensor „FDB-Portzuordnung“):**
+
+- `observation_count: 61`, `source_count: 1`
+- `evidence: last_manual_fdb_observation`
+- `connection: reachable_via_port`
+- Quelle `D4:D6:DF:0E:1B:54`, Port `gigabitEthernet 1/0/2`: **zwei MAC-Adressen**, `2C:CF:67:EF:3B:60` und `EC:75:0C:C2:68:F7`.
+- Weitere Portgruppen: Port 1 mit 28 MAC-Adressen, Port 8 mit 27 MAC-Adressen sowie einzelne MAC-Adressen an Ports 3, 7, 10 und 13.
+- **Interpretation:** Beide MAC-Adressen sind laut gespeicherter FDB-Messung über SG3428-Port 2 erreichbar. **FDB allein beweist keine direkte Kabelverbindung** zwischen den Geräten; die konkrete Verkabelung wurde zusätzlich vom Nutzer bestätigt.
+- Weil die Evidenz `last_manual_fdb_observation` lautet, ist dies eine **gespeicherte manuelle Beobachtung**, kein Nachweis einer laufend aktualisierten Live-Messung.
+
+**Abweichende AVM-Mesh-Darstellung:**
+
+- Die FRITZ!Box meldete TL-SG1024DE und Server-3 als direkt über `fritz.box` / `LAN:1` angebunden (Quelle `fritzbox_node_links`).
+- Diese Mesh-Angabe beschreibt hier keinen verlässlich belegten physischen Direktanschluss und darf die FDB-/LLDP-Erkenntnisse nicht überschreiben.
+
+## 3. Implementierte Grundlagen im Branch (Quellcodeprüfung aus dem bisherigen Arbeitsverlauf)
+
+- `topology/internal_graph.py`: unterscheidet bestätigte physische Verbindungen (z. B. LLDP/manuell) von AVM-Mesh-Beobachtungen und FDB-Erreichbarkeit; verarbeitet u. a. `fdb_port_groups`, `lan_port_memberships`, `downstream_switch_candidates`, `downstream_branches` und `graph_branches`.
+- `topology/device_connections.py`: führt Geräte-Verbindungsinformationen mit Typen wie `reachable_via_port`, `confirmed_lan` und `wlan` zusammen.
+- `topology/combined.py`: kombinierte Topologiedaten.
+- `sensor.py`: stellt unter anderem LLDP-Topologie, FDB-Portzuordnung und Netzwerktopologie bereit.
+- Deutsche Sensor-Anzeigenamen aus `translations/de.json`: **LLDP-Topologie**, **FDB-Portzuordnung**, **Netzwerktopologie**.
+- In Home Assistant wurde der Sensor `sensor.fritz_box_192_168_178_1_lldp_topologie` genannt. Die FDB-Portzuordnung wurde vom Nutzer mit den oben dokumentierten Attributen gefunden.
+- Die Quellcode-Grundlage für nachgelagerte Zweige **existiert bereits**. Nicht ohne Befund erneut dieselbe Funktion implementieren.
+
+## 4. Offener Punkt / nächste konkrete Aufgabe
+
+**Ziel:** Herausfinden, warum die vorhandene automatische Topologielogik die bestätigte Testverkabelung noch nicht wie erwartet abbildet.
+
+**Vorgehen:**
+
+1. **Zuerst den aktuellen Branch/PR-Code lesen**, insbesondere `topology/internal_graph.py`, `topology/device_connections.py`, `topology/combined.py`, `coordinator.py` und relevante Tests. Nicht von einem fehlenden Feature ausgehen, das bereits implementiert wurde.
+1. Den **tatsächlichen kombinierten Topologie-Output** für SG3428-Port 2, TL-SG1024DE und Server-3 untersuchen: Sind Portgruppe, Switch-Kandidat, Branch und Evidenz bereits vorhanden, gehen sie bei der Zusammenführung verloren oder fehlt nur die Anzeige?
+2. **Gezielten Regressionstest** mit den bekannten MAC-Adressen und Port-2-FDB-Beobachtungen erstellen bzw. bestehende Tests prüfen. AVM-Mesh-`LAN:1` darf daraus keine falsche direkte physische Verbindung erzeugen.
+3. Nur die **konkret nachgewiesene Lücke** ändern. Keine neue Erkennung auf Verdacht, keine unbelegten Kabelverbindungen und keine ungefragten Umbauten.
+4. Gezielte Tests und vollständigen Diff prüfen, Ergebnis in Home Assistant validieren, dann erst über PR-Freigabe entscheiden.
+
+**Noch zu verifizieren:** Ob die Daten schon korrekt im Backend ausgegeben werden und nur die Darstellung fehlt; ob die FDB-Messung im aktuellen Lauf frisch ist; ob der installierte Home-Assistant-Code exakt dem PR-Head entspricht.
+
+## 5. Vereinbarte Arbeitsweise
+
+- **MAC-Adresse** ist die stabile Geräteidentität; IP und Name können wechseln.
+- **Keine FDB- oder AVM-Mesh-Erreichbarkeit als belegte physische Direktverbindung ausgeben.** Herkunft, Zeitbezug und Evidenz erhalten.
+- Keine Wiederholung bereits abgeschlossener Diagnosen ohne neuen konkreten Anlass.
+- Vor Änderungen **aktuellen GitHub-Stand und bestehende Tests prüfen**; keine Änderungen allein auf Vermutungen.
+- Änderungen bleiben im passenden Feature-Branch; `main` und `develop` nicht ohne Freigabe verändern.
+- Bei manueller Codeübergabe **vollständige, ersetzbare Dateien** liefern.
+- Diese Statusdatei nach **jedem abgeschlossenen Arbeitsschritt** aktualisieren; bestätigte Ergebnisse und offene Hypothesen getrennt führen.
+
+## 6. Einstieg für den nächsten Chat
+
+> Setze **FRITZ!Box Network Insight** fort. Lies zuerst `docs/SPECIFICATION.md` und `docs/DEVELOPMENT_STATUS.md`, danach den aktuellen Stand von **PR #32**. Beginne bei Abschnitt 4 dieser Statusdatei. Wiederhole keine bereits bestätigten Verkabelungs- oder FDB-Tests, sofern kein neuer konkreter Grund besteht.
+
+---
+*Erstfassung nachträglich aus dem bisherigen Chat und dem GitHub-Stand vom 08.11.2026 erstellt. Sie ist eine Übergabe, kein Testprotokoll und keine Merge-Freigabe.*
+
+## 7. 2026-11-09 – Karten-Datenmodell (implementiert, HA-Test ausstehend)
+
+- Nutzer-Diagnose `topology_diagnostics` bestätigt eine manuell bestätigte SG3428-Port-2-Verbindung zum TL-SG1024DE (`consistent_with_fdb`) und einen FDB-basierten Zweig mit Server-3. Die tatsächliche Server-3-Direktverbindung bleibt nicht per FDB bewiesen.
+- `topology/view_model.py` ergänzt: MAC-basierte, einmalige Knoten; bestätigte LAN-Kanten aus LLDP/manueller Bestätigung; WLAN-Kanten aus AVM Mesh; separate Mesh-LAN-Beobachtungen und FDB-Zweigzugehörigkeit. Ein Repeater ohne aufgelösten Uplink bleibt als Knoten sichtbar, ohne erfundene Kante.
+- Neue read-only Aktion `fritzbox_network_insight.topology_view` liefert das Karten-Datenmodell. Bei mehreren konfigurierten FRITZ!Boxen ist `entry_id` erforderlich. Die Aktion ist in `services.yaml` dokumentiert.
+- `tests/test_topology_view.py` enthält gezielte Regressionstests für unbekannte Repeater-Uplinks, bestätigte Switch-Kanten und FDB-Zweigmitgliedschaft.
+- **Noch nicht abgeschlossen:** CI-Prüfung, Ausführung in Home Assistant und grafische Lovelace-Karte. Diese Änderung liefert zunächst die geprüfbare Backend-Schnittstelle, **noch keine fertige grafische HA-Karte**. PR #32 bleibt Draft und darf nicht allein aufgrund dieser Änderungen gemergt werden.
+
+## 8. 2026-11-09 – Gezielte Mesh-Geräteklassifizierung
+
+- Ursache: Die zentrale konservative Klassifizierung setzt ohne manuelle/protokollbasierte Erkennung `device_type: null`; das kombinierte Topologiemodell nutzte die bereits bekannte AVM-Mesh-Rolle bisher nicht als Fallback.
+- `topology/combined.py`: Nur wenn noch kein `device_type` vorliegt, wird `mesh_role: master` zu `router` und `mesh_role: slave` zu `access_point`. Die Rolle `slave` unterscheidet eine zweite FRITZ!Box nicht zuverlässig von einem Repeater; daher keine unbelegte spezielle Repeater-Kategorie. Bereits vorhandene manuelle/SNMP-Klassifizierungen haben Vorrang. Quelle `avm_mesh_role` und Konfidenz `detected` werden ergänzt.
+- Bestehende Klassifizierungsquelle und Konfidenz werden aus den Hostdaten übernommen; `topology/view_model.py` gibt diese Metadaten weiter.
+- `tests/test_mesh_device_type.py` ergänzt drei Regressionstests (Mesh-Rollen, Vorrang bestehender Klassifizierung, Ausgabe in der Topologieansicht).
+- **Offen:** GitHub-CI und anschließender Home-Assistant-Test der neuen `topology_view`-Ausgabe. Keine Änderung an Netzwerkkarte oder Verkabelungserkennung. PR #32 bleibt Draft.
+
+## 9. 2026-11-09 – LAN-Gerätedetails abgeschlossen, WLAN-Gerätedetails in Entwicklung
+
+### LAN-Gerätedetails (in `develop`)
+
+- PR [#34 – LAN-Gerätedetails](https://github.com/arator68/fritzbox-network-insight/pull/34) wurde nach grünen Prüfungen nach `develop` übernommen.
+- `lan_device_details.py` reichert MAC-bezogene Geräteinformationen mit IF-MIB-/FDB-Beobachtungen an; der vorhandene Statussensor zeigt `lan_switch_ports` **nur für explizit als Ethernet identifizierte Geräte**.
+- `connection: reachable_via_port` ist eine FDB-Erreichbarkeitsaussage, **kein Nachweis eines direkten Kabels**. Geschwindigkeit und Betriebsstatus beziehen sich auf den gemeldeten Switch-Port.
+- In Home Assistant wurde der Desktop-PC an `gigabitEthernet 1/0/13` mit 1000 Mbit/s geprüft; ein WLAN-Luftreiniger zeigte korrekt kein `lan_switch_ports`-Attribut.
+
+### WLAN-Gerätedetails (aktueller Feature-Branch)
+
+- Arbeitsbranch: `feature/wlan-device-details` von `develop`; **noch nicht nach `develop` gemergt**.
+- Diagnose `fritzbox_network_insight.device_details_diagnostics` vom 09.11.2026: 72 Geräte; WLAN-Daten aus AVM Mesh und teilweise TR-064 vorhanden. Unterschiede zwischen Quellen sind real: z. B. Dreame-Saugroboter mit Mesh-Kanal 1 und TR-064-Kanal 11. RX-Raten können ausdrücklich 0 sein.
+- Neue Datei `custom_components/fritzbox_network_insight/wlan_device_attributes.py` bereitet ausschließlich vorhandene WLAN-Beobachtungen für das Attribut `wlan_details` auf, einschließlich `field`, `value`, `source` und `observed_at`. Mesh-WLAN-Peer-MAC wird als gemeldete Beobachtung, nicht als bestätigte physische Verbindung ausgegeben.
+- `sensor.py` ergänzt `wlan_details` am bestehenden Statussensor nur bei ausdrücklich als WLAN klassifizierten Hosts. Keine neuen Entitäten, keine Entity-ID- oder Anzeigenamenänderungen; bestehende LAN-Attribute bleiben erhalten.
+- `tests/test_wlan_device_attributes.py` enthält Regressionstests für abweichende Quellen/Kanäle, Nullwerte, rohe Signalwerte, LAN-Abgrenzung und fehlende Messungen.
+- **CI:** Nutzer meldete „test ok“; damit sind die GitHub-Prüfungen laut Nutzer grün. **Home-Assistant-Praxistest steht aus**; die Änderungen wurden noch nicht als installiert bestätigt.
+
+### Vereinbarter Entwicklungs- und Testablauf
+
+- Python-Änderungen an Custom Integrations benötigen für einen verlässlichen Test üblicherweise einen Home-Assistant-Neustart. Deshalb **Änderungen und GitHub-Tests bündeln**, statt nach jedem Commit neu zu starten.
+- Erst nach Abschluss eines sinnvollen Entwicklungsabschnitts einmal auf der produktiven HA-Instanz installieren und prüfen; bis dahin produktives HA unangetastet lassen.
+- `docs/DEVELOPMENT_STATUS.md` nach abgeschlossenen Schritten und wesentlichen Statuswechseln fortschreiben, dabei CI, HA-Praxistest und Merge-Status klar trennen.
+
+### Nächster Schritt
+
+1. WLAN-Attributmodell und Tests im Feature-Branch abschließend prüfen, insbesondere die Größe der HA-Statusattribute und die korrekte Quellzuordnung bei mehreren Mesh-Beobachtungen.
+1. Weitere kleine Verbesserungen nach Möglichkeit vor dem nächsten gemeinsamen HA-Praxistest bündeln.
+2. Nach einem einzigen HA-Neustart die WLAN-Statusattribute an einem konkreten Gerät (z. B. `sensor.fritzbox_network_insight_004b12694d2c_status`) prüfen.
+3. Erst danach über PR/Merge nach `develop` entscheiden.
+
+**Hinweis:** Abschnitte 1–8 dokumentieren frühere Zwischenstände und sind nicht als aktuelle PR-/CI-Aussagen zu lesen. Insbesondere die damaligen Aussagen zu PR #32 sind historische Momentaufnahmen.
+
+## 10. 2026-11-09 – WLAN-Gerätedetails in Home Assistant praktisch bestätigt
+
+- Nutzer hat Home Assistant nach Installation der aktuellen WLAN-Änderungen neu gestartet und die Statusattribute des WLAN-Luftreinigers im Arbeitszimmer übermittelt: `sensor.fritzbox_network_insight_004b12694d2c_status`, MAC `00:4B:12:69:4D:2C`, `interface_type: 802.11`.
+- **Praxistest erfolgreich:** `wlan_details` ist vorhanden; RX 0 Mbit/s, TX 71 Mbit/s, RX/TX-Maximum je 150 Mbit/s, Mesh-Kanal 1. Die Messwerte sind mit `source: avm_mesh_radio` und `observed_at: 2026-11-09T11:39:05.474961+00:00` versehen.
+- Rohe Signal-/RCPI-Felder bleiben unverändert: `wifi_mesh_signal_rx_raw: -31`, `mesh_rx_rcpi_raw: -31`, `mesh_tx_rcpi_raw: 255`. Diese Werte **nicht** ungeprüft als dBm oder Prozent interpretieren.
+- `mesh_reported_wlan_peer_mac: E0:28:6D:C0:51:38` wird mit `source: avm_mesh` ausgegeben; dessen `observed_at` ist aktuell `null`. **Offener Qualitätsaspekt:** Zeitstempel dieser Peer-Beobachtung prüfen und nur bei belegter Quelle ergänzen.
+- In der übermittelten Attributliste ist kein `lan_switch_ports` vorhanden; die LAN-/WLAN-Abgrenzung ist für dieses Gerät korrekt.
+- **Keine weitere HA-Neustartschleife nötig** für diese Prüfung. Nächste Schritte: Qualitätsaspekt mit dem Peer-Zeitstempel bei Bedarf im Code prüfen, Änderung bündeln und den Feature-Branch für einen PR nach `develop` vorbereiten. Merge noch nicht bestätigt.
+
+## 11. 2026-11-09 – Abgleich mit FRITZ!Box-Weboberfläche (Luftreiniger Arbeitszimmer)
+
+- Nutzer lieferte Screenshots der AVM-Oberfläche: WLAN-Pfad `fritz.box → SG3428 → Fritz7560.koch.local → Luftreiniger`, letzter Abschnitt WLAN mit **2,4 GHz**, Anzeige **72 Mbit/s**.
+- WLAN-Detailansicht der FRITZ!Box: Frequenzband 2,4 GHz; Standard Wi-Fi 4; WDS nein; aktuelle Datenrate **↓72 / ↑14 Mbit/s**; maximal **↓150 / ↑150 Mbit/s**; Kanalbandbreite 20 MHz; 1× Sende-/1× Empfangs-Stream; Signalstärke **−31 dBm**; STBC.
+- HA-Sensor zum Vergleich: `wifi_rate_rx_mbps=0`, `wifi_rate_tx_mbps=71`, Maximalwerte 150/150, `mesh_wifi_channel=1`, `wifi_mesh_signal_rx_raw=-31`. **Maximalwerte stimmen überein, aktuelle Raten nicht**. Die Ursachen sind ungeklärt (z. B. Messzeitpunkt, Semantik/Richtung der Felder); Werte nicht auf Verdacht vertauschen.
+- `-31` stimmt numerisch mit dem in AVM angezeigten `−31 dBm` überein; die allgemeine Einheit/Interpretation des Rohfelds ist im Code noch nicht verifiziert. Keine globale dBm-Umbenennung allein aufgrund eines Beispiels.
+- Frequenzband, Standard, Kanalbandbreite, Streams, WDS und STBC erscheinen im bisher gezeigten `wlan_details`-Attribut nicht. Vor Ergänzung prüfen, ob die TR-064-/Mesh-Rohdaten diese Angaben zuverlässig liefern.
+- **Nächster technischer Prüfschritt:** Quelle und Bedeutung der WLAN-Raten und Signal-/Bandbreitenfelder im bestehenden AVM-Parser nachvollziehen, gezielte Tests erstellen; produktive HA-Installation erst nach gebündelten Änderungen erneut aktualisieren.
+
+## 12. 2026-11-09 – Quellcodeprüfung der WLAN-Raten und Funkmetadaten
+
+- `mesh_wlan_details.py` liest `cur_data_rate_rx` und `cur_data_rate_tx` aus dem Mesh-Link und rechnet jeweils durch 1000 in `wifi_rate_rx_mbps` und `wifi_rate_tx_mbps` um. **Im Parser findet keine RX-/TX-Vertauschung statt.** Ob diese Rohfeld-Richtung mit den Pfeilen in der FRITZ!Box-Weboberfläche übereinstimmt, ist damit noch nicht bewiesen.
+- Die AVM-Oberfläche zeigte 72/14 Mbit/s, die zeitlich getrennte Mesh-Beobachtung 0/71 Mbit/s. Eine Ursache ist **nicht belegt**; keine Korrektur der Live-Werte auf Verdacht.
+- `mesh_wlan_details.py` sammelt bereits selektive rohe Funkmetadaten aus Link/Interface/Kanal (z. B. `wifi_standard`, `stream_count`, `channel_width`) unter `mesh_wlan_*_radio_fields`, **falls** die AVM-Mesh-Payload sie enthält. Diese Dictionaries werden bislang nicht als einzelne `wlan_details`-Felder veröffentlicht; beim Luftreiniger sind solche Werte in den vorgelegten HA-Attributen nicht nachgewiesen.
+- `wlan_details.py` liest die TR-064 WLAN-Geräteliste aus den WLANConfiguration-Instanzen und unterstützt explizite Band-/Kanalbreitenfelder, aber nicht die zusätzlichen AVM-Weboberflächenwerte wie WDS/STBC. Instanznummern dürfen nicht als Funkband interpretiert werden.
+- Neuer gezielter Regressionstest in `tests/test_mesh_wlan_details.py`: prüft getrennte RX-/TX-Werte, 0 als gültige Rate, 150/150-Maximum, rohe Signalwerte und das selektive Extrahieren vorhandener Funkmetadaten ohne erfundene dBm-Werte. Commit `4636a25`; **CI-Ausführung dieses neuen Commits noch nicht bestätigt**.
+- Weiteres Vorgehen: CI abwarten; vor einer Erweiterung der sichtbaren Attribute prüfen, ob ein reales Mesh-Payload des Geräts diese Funkmetadaten tatsächlich enthält. Keine zusätzliche HA-Installation allein für die Quellcodeprüfung.
+
+## 13. 2026-11-09 – Rückmeldung zu GitHub-Tests
+
+- Nutzer bestätigt nach dem zusätzlichen Regressionstest und der Dokumentationsaktualisierung: **„tests ok“**. Die GitHub-Tests des aktuellen Feature-Branches sind damit laut Nutzerrückmeldung erfolgreich.
+- Der neue Regressionstest zur RX-/TX-Feldzuordnung ist damit nach Nutzerangabe grün. Das belegt die Parser-Verarbeitung, **nicht** die Gleichheit der zeitlich getrennten AVM-Weboberflächen- und Mesh-Messwerte.
+- Bereits bestätigter HA-Praxistest der WLAN-Attribute bleibt gültig; seitdem wurde nur ein Test und die Dokumentation geändert. **Kein erneuter Home-Assistant-Neustart erforderlich.**
+- Nächster Schritt: Feature-Branch zur Prüfung als Pull Request gegen `develop` vorbereiten; mögliche Erweiterungen zu Funkmetadaten getrennt und quellenbasiert behandeln.
+
+## 14. 2026-11-09 – PR #35 erfolgreich nach develop gemergt
+
+- [PR #35 – Add source-aware WLAN device details to status sensors](https://github.com/arator68/fritzbox-network-insight/pull/35) wurde am **09.11.2026 um 11:51:14 UTC** erfolgreich nach `develop` gemergt (GitHub-Status `closed`, `merged: true`). Merge-Commit: `d4d0ce1740cf0694b216841c038aa4694d5b6ab3`.
+- GitHub-Tests wurden vom Nutzer als grün bestätigt; der Home-Assistant-Praxistest am WLAN-Luftreiniger war zuvor erfolgreich. **WLAN-Gerätedetails sind damit als Entwicklungsabschnitt abgeschlossen.**
+- Der zuvor offene Hinweis in Abschnitt 13 („PR vorbereiten“) ist historisch; der PR ist inzwischen erledigt.
+- **Offen für spätere Arbeit:** Differenz zwischen zeitlich getrennten AVM-Oberflächen- und Mesh-Raten, zusätzliche Funkmetadaten nur bei verlässlicher Quelle, fehlender Zeitstempel der Mesh-Peer-Beobachtung.
+- **Nächster Schritt:** Folgearbeiten in einem neuen Feature-Branch von `develop` beginnen, Änderungen bündeln und die produktive HA-Instanz nicht nach jedem Commit neu starten.
+
+## 15. 2026-11-09 – WLAN-Funkmetadaten: konservative Erweiterung in Arbeit
+
+- Neuer Branch `feature/wlan-radio-metadata` von `develop` erstellt. **Noch nicht gemergt oder in Home Assistant installiert.**
+- AVM dokumentiert versionierte Mesh-Topologie-JSON-Schemas; welche Felder im konkreten FRITZ!OS-/Geräte-Payload vorhanden sind, muss pro Beobachtung geprüft werden. Referenz: https://fritz.com/pages/schnittstellen (Mesh-Topologie, Schema v8.7 für FRITZ!OS 8.25).
+- Codeprüfung: `mesh_wlan_details.py` extrahiert bereits selektive Rohfelder aus Link/Interface/Kanal in `mesh_wlan_*_radio_fields`, sofern die AVM-Payload diese enthält. `wlan_device_attributes.py` gab diese bisher nicht als skalare Attribute aus.
+- Änderung `wlan_device_attributes.py`: explizite Whitelist für tatsächlich beobachtete `wifi_standard`, `stream_count`, `phy_mode`, `wifi_mode`, `wlan_mode`, `channel_width` und `frequency_band` aus den bestehenden Rohmetadaten. Ausgabe erhält `field`, `value`, `source`, `observed_at` sowie `raw_scope` (link/interface/channel). Keine Ableitung von Wi-Fi 4, 2,4 GHz, 20 MHz oder Streamzahl aus Kanal/Raten.
+- `tests/test_wlan_device_attributes.py` erweitert: gezielte positive Tests für tatsächlich vorhandene Funkfelder, Quell-/Zeitstempel-/Scope-Erhalt, Ausschluss anderer Rohdaten und Negativtest gegen erfundene Band-/Standardangaben bei Kanal 1.
+- **Tests/CI des neuen Branches noch nicht bestätigt.** Der vorangegangene PR #35 ist bereits gemergt und in HA getestet; die neue Erweiterung ist separat.
+- **Nächster Schritt:** GitHub-Tests prüfen, reale Mesh-Diagnose auf Verfügbarkeit dieser Funkfelder untersuchen, dann bei Bedarf weitere Änderungen bündeln. Kein HA-Neustart allein für diesen Commit.
+
+## 16. 2026-11-09 – Tests für WLAN-Funkmetadaten bestätigt
+
+- Nutzer meldet **„tests ok“** für den Branch `feature/wlan-radio-metadata` nach den Änderungen an Attribut-Whitelist und Regressionstests. Die GitHub-Tests sind damit laut Rückmeldung erfolgreich.
+- Die Tests belegen das Verhalten mit definierten Beispieldaten, **nicht**, dass die FRITZ!Box des Nutzers diese optionalen Funkmetadaten im realen Mesh-Payload liefert.
+- Nächster Validierungsschritt: vorhandene reale AVM-Mesh-Diagnose bzw. vorhandene Geräteattribute auf `mesh_wlan_link_radio_fields`, `mesh_wlan_interface_radio_fields` und `mesh_wlan_channel_radio_fields` prüfen; fehlende Felder nicht erraten.
+- Noch kein Merge, keine neue Home-Assistant-Installation und kein Neustart erforderlich.
+
+## 17. 2026-11-09 – Reale Gerätediagnose Luftreiniger geprüft
+
+- Nutzer hat `fritzbox_network_insight.device_details_diagnostics` für `00:4B:12:69:4D:2C` ausgeführt. Reale Beobachtung für WLAN-Luftreiniger: `mesh_wifi_channel: 1`, `wifi_rate_rx_mbps: 0`, `wifi_rate_tx_mbps: 72`, Maximalraten 150/150 Mbit/s, `wifi_mesh_signal_rx_raw: -27`, Mesh-Peer `E0:28:6D:C0:51:38`.
+- `mesh_wlan_interface_radio_fields` enthält ausschließlich `is_upstream: false`; `mesh_wlan_link_radio_fields` ausschließlich `max_data_rate_rx: 150000` und `max_data_rate_tx: 150000`. Ein `mesh_wlan_channel_radio_fields`-Eintrag fehlt.
+- **Ergebnis:** Für dieses reale Gerät liegen keine expliziten `wifi_standard`-, `stream_count`-, `channel_width`- oder `frequency_band`-Felder in der aktuellen Diagnose vor. Die neue Attribut-Whitelist wird hier folgerichtig nichts zusätzlich ausgeben; keine heuristischen Ableitungen einführen.
+- SNMP-FDB: Port `gigabitEthernet 1/0/8` des SG3428 als `reachable_via_port`, `endpoint_access: wlan`, `direct_connection: unknown`; keine Behauptung einer direkten Kabelverbindung.
+- Die Daten stammen aus der bereits installierten Integration (noch ohne neuen Feature-Branch). **Keine erneute Installation/Neustart für die Datenerhebung nötig.** Für einen Nutzen der Erweiterung weitere reale WLAN-Geräte untersuchen oder auf zusätzliche tatsächlich vorhandene Quellen fokussieren.
+
+## 18. 2026-11-09 – Gesamtdiagnose mit 72 Geräten analysiert
+
+- Nutzer lieferte vollständige Ausgabe von `device_details_diagnostics`: **72 Geräte**, davon **55 mit `interface_type: 802.11`**.
+- `mesh_wlan_channel_radio_fields.channel_width` ist bei vielen WLAN-Geräten vorhanden; Beispiele: HeizungCam 20 MHz, T65Plus 160 MHz, FireHD 160 MHz. TR-064 meldet für T65Plus und FireHD gleichzeitig `wifi_channel_width: 80`; Steckdosenleiste-Kueche Mesh 40 MHz, TR-064 20. **Unterschiedliche Quellen und möglicherweise unterschiedliche Bedeutung; nicht blind zusammenführen.**
+- In den 55 WLAN-Geräte-Diagnosen wurden keine expliziten `wifi_standard`- oder `stream_count`-Rohfelder in den `mesh_wlan_*_radio_fields` gefunden; `wifi_frequency_band_mhz` war ebenfalls nicht vorhanden.
+- Die neu implementierte Ausgabe von `channel_width` aus Mesh-Rohmetadaten ist damit anhand realer Daten relevant, benötigt jedoch eine **klare Kennzeichnung als Mesh-Kanalbreite** (nicht ungeprüft als Client-Link-Bandbreite).
+- Nächster Schritt: Bedeutung/Zuordnung von Mesh-Interface-Kanalbreite vs. TR-064-Client-Kanalbreite im Code überprüfen, Attribute quellen- und scope-sicher benennen und Regressionstests ergänzen. Kein HA-Neustart erforderlich.
+
+## 19. 2026-11-09 – Mesh- und TR-064-Kanalbreiten getrennt
+
+- In `wlan_device_attributes.py` wird das aus `mesh_wlan_channel_radio_fields.channel_width` stammende Feld jetzt explizit als `mesh_radio_channel_width` veröffentlicht (mit `raw_scope: channel` und `measurement_scope: mesh_radio_channel`). Das bisherige `mesh_wifi_channel_width_raw` bleibt unverändert erhalten und erhält ebenfalls `measurement_scope: mesh_radio_channel`.
+- `wifi_channel_width` aus der TR-064-WLAN-Geräteliste bleibt unter dem bisherigen Namen erhalten und bekommt `measurement_scope: tr064_wlan_device`. Die genaue Semantik des AVM-Feldes wird nicht über die Quelle hinaus behauptet; insbesondere wird es nicht mit der Mesh-Funkzellenbreite gleichgesetzt.
+- Regressionstest `test_mesh_and_tr064_channel_widths_remain_distinct`: 80 (TR-064) vs. 160 MHz (Mesh) bleiben als getrennte Werte inklusive Quelle, Zeitstempel und Messbereich sichtbar. Der bestehende Metadatentest wurde an den eindeutigen Mesh-Feldnamen angepasst.
+- **GitHub-CI für diese neuen Commits noch nicht bestätigt.** Kein HA-Neustart nötig; Installation erst nach Tests und gebündeltem PR.
+
+
+## 20. 2026-11-09 – WLAN-Metriksensoren: PR #38, HA-Praxistests erfolgreich
+
+- [PR #38 – WLAN-Metriksensoren](https://github.com/arator68/fritzbox-network-insight/pull/38) auf Basis von `feature/wlan-metric-sensors` gegen `develop`.
+- Separate WLAN-Sensoren für Kanal, Gerätekanalbreite, Signalstärke, RX-/TX-Datenraten sowie eigenständige Mesh-Funkkanalbreite. Die allgemeine Sensorwahl bevorzugt gültige TR-064-Messungen und verwendet nur passend zugeordnete Mesh-Beobachtungen als Fallback. Quelle, Rohfeld und Messbereich sind in den Sensorattributen nachvollziehbar.
+- WLAN-Gerätekanalbreite wird aus der eindeutig verknüpften Mesh-Gegenstellenschnittstelle gelesen; sie wird **nicht** aus der Kanalbreite der Mesh-Funkzelle abgeleitet. Alexa-Schlafzimmer: **80 MHz Gerätekanalbreite** bei **160 MHz Mesh-Funkkanalbreite**, Kanal 104.
+- Die RX-/TX-Raten bleiben **AVM-Rohfeldrichtungen**, nicht ungesichert als Download/Upload aus Sicht des Clients bezeichnet. Beispiel Alexa: RX 0, TX 433 Mbit/s; Maximalraten 433/433. Zusätzliche read-only Link-Endpunktdiagnostik bestätigt Knotenreihenfolge, nicht die Richtung der FRITZ!Box-Oberflächenpfeile.
+- Redundante Mesh-Sensoren für Kanal, Gerätekanalbreite und Empfangssignal werden aus der regulären Geräteansicht entfernt; die ursprünglichen Beobachtungen verbleiben in `wlan_details` am Statussensor. Bei fehlender Messung werden keine neuen Sensoren angelegt; alte, nicht verfügbare WLAN-Sensorregistrierungen werden gezielt bereinigt und bei später vorhandenen Messungen wieder angelegt.
+- Benutzerfreundliche Anzeigenamen ohne technische Klammerzusätze. WLAN-Signalstärke erhält `dBm` **nur bei bestätigtem Mesh-Empfangsfeld**; unbestätigte TR-064-Signale erhalten keine pauschale Einheit.
+- **HA-Praxistests durch Nutzer bestätigt:** Alexa-Schlafzimmer zeigt sieben bereinigte WLAN-Sensoren, darunter Kanal 104, Kanalbreite 80 MHz, Signal −57 dBm. Steckdose-Trockner zeigt nach Bereinigung nur RX 0, TX 72 Mbit/s, Kanal 1 und Signal −60 dBm; vorherige nicht verfügbare Doppel-/Alt-Sensoren sind verschwunden. Auch Steckdosenleiste-PC und andere Geräte wurden zur Kontrolle gezeigt.
+- **CI:** GitHub-Checks für PR-Head `ff037b74` (`Static validation`) erfolgreich. **Topologie, MAC-Gerätezuordnung, LLDP, SNMP und physische Verbindungslogik wurden für diesen WLAN-Arbeitsabschnitt nicht verändert.**
+- **Restpunkte:** Interpretation von RX/TX gegenüber den Pfeilen der FRITZ!Box-Oberfläche nicht abschließend belegt; `WLAN-Sendesignal` noch ohne bestätigte Einheit; optionale Kanalbreiten können bei einzelnen Geräten fehlen. Keine Werte erfinden oder Richtungen vertauschen.
+- **Freigabe:** Nutzer hat am 09.11.2026 ausdrücklich das Zusammenführen von PR #38 nach `develop` und die Aktualisierung dieser Datei beauftragt. Merge-Status nach GitHub-Merge verifizieren.
+
+## 21. 2026-11-09 – PR #38 nach develop übernommen
+
+- [PR #38](https://github.com/arator68/fritzbox-network-insight/pull/38) wurde nach erfolgreichen GitHub-Checks (`Static validation`, beide `success`) und den dokumentierten HA-Praxistests erfolgreich nach `develop` gemergt.
+- **Merge-Commit:** `b9d5611cd91c15f4dfadbbb547b59eee03880e30`. `main` wurde nicht verändert.
+- Die in Abschnitt 20 beschriebene WLAN-Sensorbereinigung, quellenbewusste Fallbacks, Signalstärke mit bedingter Einheit dBm und die Mesh-Gegenstellenkanalbreite sind nun Bestandteil von `develop`.
+- **Nächster Einstieg:** Für neue Arbeiten von `develop` ausgehen. Offen bleiben die genaue RX-/TX-Richtungssemantik, die Einheit des separaten Sendesignals sowie weitere WLAN-Metadaten nur bei nachgewiesener AVM-Datenquelle. Topologie nicht ohne gesonderten Auftrag ändern.
+
+
+## 22. 2026-11-14 – Geräteverbindungen, Router-Konsolidierung und SNMP-Portgeschwindigkeit
+
+- Arbeitsbranch `feature/device-connection-sensors`, PR #43 gegen `develop`. Der produktive Home-Assistant-Test bestätigte die neuen separaten Verbindungssensoren für den primären Router.
+- Router-Geräteduplikat bereinigt: die zentralen Sensoren werden dem MAC-identifizierten physischen Router zugeordnet. Doppelte globale und routerspezifische Geräteerkennungs-Steuerelemente wurden entfernt; die globalen Steuerelemente bleiben am Router.
+- **LLDP-Verbindungsnachweis:** Primärer Router `04:B4:FE:18:79:65` ist direkt mit SG3428 `D4:D6:DF:0E:1B:54` an Port `gigabitEthernet 1/0/1` verbunden. Home Assistant zeigt `Direkt verbunden mit: SG3428-koch-local`, `Switch-Port: 1`, `Verbindungsnachweis: lldp_last_observed`, `Verbindungstyp: lan`.
+- **SNMP IF-MIB:** Reale Diagnose am SG3428 zeigte `port_telemetry_status: ok`, `if_index: 49153`, `interface_name: gigabitEthernet 1/0/1`, `reported_speed_mbps: 1000`, `speed_source: ifHighSpeed`, `oper_status: up`. LLDP bestätigt die direkte Verbindung; FDB ist nur zusätzlicher Erreichbarkeitsnachweis, kein Ersatz für LLDP.
+- Die SNMP-Porttelemetrie wird nach manueller Geräteerkennung unmittelbar in das interne Gerätemodell übernommen und mit SNMP-Quellenkennzeichnung persistent gespeichert bzw. nach Neustart wiederhergestellt. Der Sensor für die Switch-Portgeschwindigkeit gleicht den eindeutigen LLDP-Switchport mit den tatsächlich beobachteten IF-MIB-Messwerten ab; keine erfundene Geschwindigkeit.
+- **HA-Praxistest erfolgreich:** Am 14.11.2026 zeigt die FRITZ!Box `Switch-Portgeschwindigkeit: 1.000 Mbit/s` zusammen mit den oben genannten Verbindungsdaten.
+- **GitHub-CI:** Für Commit `8f1af1c17e9a97f214daf733841e1eb777fc51be` waren `Validate #866` und `Internal topology tests #169` erfolgreich.
+- **Unverändert:** AVM-Mesh als Topologiegrundlage, keine hartcodierten Verbindungen, LLDP nur bei eindeutigem Nachweis, FDB nicht als direkter Kabelnachweis, WLAN-Geräte ohne LAN-Portgeschwindigkeit. Der bereits zurückgestellte Hinweis zur Größe einzelner Discovery-Attribute (16 KB) ist nicht Bestandteil dieser Änderung.
+- **Nächster Schritt:** Änderungen nach `develop` zusammenführen; `main` unverändert lassen. Für Folgearbeiten von `develop` ausgehen.
+
+## 15.11.2026 – LLDP-Abfragediagnose (HA-Test ausstehend)
+
+- Aktueller Feature-Branch `feature/network-map-card-0729`, inklusive der jüngsten Geräterollen-Korrekturen.
+- Bei SG3428 (MAC `D4:D6:DF:0E:1B:54`) meldete der Geräteerkennungssensor sowohl im aktuellen Stand als auch in `6b450a2` `lldp_neighbor_count: 0` und `lldp_neighbors: []`; FDB und Port-Telemetrie waren erfolgreich. Die Ursache ist noch nicht belegt.
+- `discovery/lldp.py` erfasst jetzt getrennte Diagnosewerte für lokalen Port-Walk und Remote-Nachbartabelle: Status, Anzahl, Dauer und Fehlerphase. Zeitüberschreitungen und SNMP-Fehler werden als Kategorien statt als bloß leere Liste sichtbar. Keine Zugangsdaten oder Fehlermeldungstexte im Sensor.
+- `discovery/snmp.py` veröffentlicht diese Werte als JSON-Attribut `lldp_diagnostics` im bestehenden Geräteerkennungssensor.
+- Die bestehende Rückgabe der LLDP-Nachbarliste und das 2,5-Sekunden-Gesamtlimit bleiben unverändert. Keine Änderung an Rollen, Topologie oder Netzwerkkarte.
+- **Offen:** GitHub-CI und HA-Praxistest; anschließend SG3428-Geräteerkennung manuell starten und `lldp_diagnostics` auswerten.
+
+
+### 15.11.2026 – LLDP-Timeout auf 10 Sekunden erhöht
+
+- HA-Praxistest des Diagnoseattributs `lldp_diagnostics`: `status=timeout`, `local_ports_status=ok`, `local_ports_count=28`, `local_ports_duration_ms=1091`, `failed_phase=remote`, `remote_duration_ms=1409`, `duration_ms=2500`; FDB und Port-Telemetrie weiterhin erfolgreich.
+- Auf Basis dieses Befunds `WALK_TIMEOUT` in `discovery/lldp.py` von 2,5 auf 10,0 Sekunden erhöht (Commit `9817385`). Sonst keine Änderung an der LLDP-Verarbeitung oder an Topologie/Rollen/Karte.
+- **Noch offen:** Installation und erneuter HA-Test mit manuell gestarteter Geräteerkennung des SG3428; `lldp_diagnostics`, `lldp_neighbor_count` und `lldp_neighbors` prüfen. Nicht als behoben markieren, bevor Nachbarn tatsächlich gelesen wurden.
+
+## 23. 2026-11-15 – LLDP-Diagnose bestätigt und PR #48 nach develop gemergt
+
+- **Ausgangslage:** SG3428 (`D4:D6:DF:0E:1B:54`) meldete trotz funktionierender SNMP-/FDB-/Port-Telemetrie zunächst `lldp_neighbor_count: 0`. Der Vergleich mit Commit `6b450a2` ergab ebenfalls null LLDP-Nachbarn; eine Änderung am LLDP-Code durch die jüngsten Geräterollen-Anpassungen ließ sich nicht nachweisen.
+- **Diagnose:** `discovery/lldp.py` unterscheidet jetzt leere LLDP-Tabellen, SNMP-Fehler und Zeitüberschreitungen und erfasst die Laufzeiten der lokalen Port- und Remote-Nachbarabfrage. `discovery/snmp.py` gibt die Messwerte als `lldp_diagnostics` im Geräteerkennungsergebnis aus. Im HA-Test waren 28 lokale LLDP-Ports nach ca. 1.091 ms gelesen; die Remote-Abfrage erreichte anschließend das bisherige Gesamtlimit von 2.500 ms (`status=timeout`, `failed_phase=remote`).
+- **Korrektur:** `WALK_TIMEOUT` von 2,5 auf 10 Sekunden erhöht (Commit `9817385`). Im anschließenden HA-Praxistest wurden **4 LLDP-Nachbarn** erkannt und zugeordnet; die LLDP-Topologie zeigte 4 Verbindungen, die FDB-Portzuordnung 60 Einträge. Damit ist die frühere leere LLDP-Liste auf das zu kurze Abfragelimit zurückzuführen. Die Diagnostik bleibt erhalten.
+- **CI-Nacharbeit:** Vier fehlgeschlagene Tests korrigiert, ohne produktive Rollen-/Topologielogik zu ändern: Erwartungen für Verbindungstypen `LAN`/`WLAN`, Geräterolle `Endgerät` sowie Synchronisierung von `translations/en.json` mit `strings.json`. Commits `85c1418`, `41571eb`, `84c6402`.
+- **GitHub-CI:** Für den abschließenden Feature-Commit `84c64026778428bd019079d4df6ff03ae084da64` liefen **Validate** und **Internal topology tests** beide erfolgreich durch.
+- **Merge:** [PR #48](https://github.com/arator68/fritzbox-network-insight/pull/48) aus `feature/network-map-card-0729` wurde erfolgreich nach `develop` gemergt; Merge-Commit `0bb0bfe0c3369cc752ed48375ed7f888b0086fa9`. Der PR umfasste auch die bereits entwickelten Geräte-/Verbindungsrollen und die Netzwerkkarten-Arbeiten. `main` blieb unverändert.
+- **Unveränderte Grundsätze:** AVM-Mesh als Ausgangsbasis, keine hartcodierten Verbindungen, SNMP/LLDP nur mit belastbarem Nachweis zur Topologie-Korrektur, FDB nicht als direkter Kabelnachweis; keine zusätzliche Änderung der Topologieberechnung durch die LLDP-Timeout-Korrektur.
+- **Nächster Einstieg:** Neue Arbeiten von `develop` aus beginnen. Der erfolgreiche LLDP-Praxistest ist dokumentiert; die konkrete Darstellung aller vier Verbindungen in der Netzwerkkarte wurde damit noch nicht separat bestätigt.

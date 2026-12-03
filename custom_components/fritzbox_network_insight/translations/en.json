@@ -3,9 +3,25 @@
     "step": {
       "user": {
         "title": "Connect FRITZ!Box",
-        "description": "Enter the local address and credentials of your FRITZ!Box. A live TR-064 request verifies the connection.",
+        "description": "Enter the local address and credentials of your FRITZ!Box. A live TR-064 request verifies the connection.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
         "data": {
           "host": "FRITZ!Box address",
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate FRITZ!Box",
+        "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Change FRITZ!Box credentials",
+        "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
           "username": "Username",
           "password": "Password"
         }
@@ -16,7 +32,455 @@
       "cannot_connect": "Could not connect to the FRITZ!Box or read its host list."
     },
     "abort": {
-      "already_configured": "This FRITZ!Box is already configured."
+      "already_configured": "This FRITZ!Box is already configured.",
+      "reauth_successful": "Credentials updated. The integration will reload.",
+      "reconfigure_successful": "Credentials updated. The integration will reload."
+    }
+  },
+  "entity": {
+    "button": {
+      "manual_discovery": {
+        "name": "Start device discovery"
+      }
+    },
+    "sensor": {
+      "device_count": {
+        "name": "Discovered devices"
+      },
+      "lldp_topology": {
+        "name": "LLDP topology"
+      },
+      "fdb_topology": {
+        "name": "FDB port mapping"
+      },
+      "combined_topology": {
+        "name": "Network topology"
+      },
+      "host_ip_address": {
+        "name": "IP address"
+      },
+      "host_status": {
+        "name": "Status",
+        "state": {
+          "online": "Online",
+          "offline": "Offline",
+          "unbekannt": "Unknown",
+          "nicht_gefunden": "Not found"
+        }
+      },
+      "manual_discovery_result": {
+        "name": "Device discovery result",
+        "state": {
+          "not_started": "Not started",
+          "responded": "Responded",
+          "no_response": "No response",
+          "no_targets": "No targets",
+          "no_adapters_configured": "No discovery adapters configured"
+        }
+      },
+      "wlan_mesh_peer_channel_width": {
+        "name": "WLAN channel width"
+      },
+      "wlan_mesh_channel": {
+        "name": "WLAN channel"
+      },
+      "wlan_mesh_signal_rx_raw": {
+        "name": "WLAN receive signal"
+      },
+      "wlan_mesh_signal_tx_raw": {
+        "name": "WLAN transmit signal"
+      },
+      "wlan_channel": {
+        "name": "WLAN channel"
+      },
+      "wlan_channel_width": {
+        "name": "WLAN channel width"
+      },
+      "wlan_mesh_channel_width": {
+        "name": "Mesh radio channel width"
+      },
+      "wlan_rx_rate": {
+        "name": "WLAN data rate RX"
+      },
+      "wlan_tx_rate": {
+        "name": "WLAN data rate TX"
+      },
+      "wlan_signal_strength": {
+        "name": "WLAN signal strength"
+      },
+      "wlan_connection_role": {
+        "name": "Device role"
+      },
+      "wlan_connection_band": {
+        "name": "Frequency band"
+      },
+      "wlan_connection_peer": {
+        "name": "Connected to"
+      },
+      "connection_role": {
+        "name": "Device role"
+      },
+      "connection_type": {
+        "name": "Connection type"
+      },
+      "connection_peer": {
+        "name": "Connected to"
+      },
+      "connection_switch_port": {
+        "name": "Switch port"
+      },
+      "connection_port_speed": {
+        "name": "Switch port speed"
+      },
+      "connection_evidence": {
+        "name": "Connection evidence"
+      },
+      "router_download_rate": {
+        "name": "Download throughput"
+      },
+      "router_upload_rate": {
+        "name": "Upload throughput"
+      },
+      "router_bytes_received": {
+        "name": "Received data"
+      },
+      "router_bytes_sent": {
+        "name": "Sent data"
+      },
+      "router_max_download_rate": {
+        "name": "Maximum download rate"
+      },
+      "router_max_upload_rate": {
+        "name": "Maximum upload rate"
+      },
+      "router_external_ipv4": {
+        "name": "External IPv4"
+      },
+      "router_uptime": {
+        "name": "Connection uptime"
+      },
+      "router_fritz_os": {
+        "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Last device discovery"
+      },
+      "startup_duration": {
+        "name": "Last setup duration"
+      },
+      "refresh_tr064": {
+        "name": "Last TR-064 scan"
+      },
+      "refresh_mesh": {
+        "name": "Last mesh refresh"
+      },
+      "refresh_snmp": {
+        "name": "Last SNMP response"
+      },
+      "refresh_fdb": {
+        "name": "Last FDB refresh"
+      },
+      "refresh_live_port": {
+        "name": "Last live port reading"
+      },
+      "refresh_icmp": {
+        "name": "Last ICMP response"
+      },
+      "refresh_wlan": {
+        "name": "Last WLAN refresh"
+      },
+      "refresh_tplink": {
+        "name": "Last TP-Link discovery"
+      },
+      "switch_agent_uptime": {
+        "name": "SNMP agent uptime"
+      },
+      "switch_if_status": {
+        "name": "{interface}",
+        "state": {
+          "up": "Up",
+          "down": "Down",
+          "testing": "Testing",
+          "unknown": "Unknown",
+          "dormant": "Dormant",
+          "not_present": "Not present",
+          "lower_layer_down": "Lower layer down"
+        }
+      },
+      "switch_if_rx_rate": {
+        "name": "{interface} RX rate"
+      },
+      "switch_if_tx_rate": {
+        "name": "{interface} TX rate"
+      },
+      "switch_if_rx_utilization": {
+        "name": "{interface} RX utilization"
+      },
+      "switch_if_tx_utilization": {
+        "name": "{interface} TX utilization"
+      },
+      "switch_if_rx_bytes": {
+        "name": "{interface} received bytes"
+      },
+      "switch_if_tx_bytes": {
+        "name": "{interface} transmitted bytes"
+      },
+      "switch_if_rx_errors": {
+        "name": "{interface} receive errors"
+      },
+      "switch_if_tx_errors": {
+        "name": "{interface} transmit errors"
+      },
+      "switch_if_rx_discards": {
+        "name": "{interface} receive discards"
+      },
+      "switch_if_tx_discards": {
+        "name": "{interface} transmit discards"
+      },
+      "switch_if_fcs_errors": {
+        "name": "{interface} FCS errors"
+      },
+      "switch_if_duplex": {
+        "name": "{interface} duplex",
+        "state": {
+          "full": "Full duplex",
+          "half": "Half duplex",
+          "unknown": "Unknown"
+        }
+      },
+      "switch_physical_port": {
+        "name": "Port {port}",
+        "state": {
+          "up": "Up",
+          "down": "Down",
+          "testing": "Testing",
+          "unknown": "Unknown",
+          "dormant": "Dormant",
+          "not_present": "Not present",
+          "lower_layer_down": "Lower layer down"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Manage settings",
+        "data": {
+          "section": "Section"
+        },
+        "description": "Choose a section. Basic FRITZ!Box discovery also works without additional options.\n\n- **Repeaters:** retrieve additional WLAN data.\n- **SNMP:** collect switch ports, LLDP, FDB and port measurements.\n- **ICMP:** check reachability when online evidence is missing.\n- **LAN port:** monitor link loss for directly wired endpoints.\n- **FRITZ!Box:** information about router credentials.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md)",
+        "data_description": {
+          "section": "Choose a section and confirm."
+        }
+      },
+      "fritzbox": {
+        "title": "FRITZ!Box connection",
+        "description": "To change credentials, open the integration entry under Settings → Devices & services and choose Reconfigure from its three-dot menu. This options menu does not change credentials. Basic TR-064 discovery remains independent of the additional options.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "repeaters": {
+        "title": "Manage repeaters",
+        "data": {
+          "action": "Choose action"
+        },
+        "description": "Supplement Mesh data with direct TR-064 queries to compatible repeaters. WLAN clients are matched by MAC address.\n\n- **Set up discovered repeaters / Add:** configure credentials.\n- **Edit:** change the address or credentials.\n- **Test connection:** retrieve the WLAN client list using saved credentials.\n- **Enable / Disable:** turn additional queries on or off.\n- **Remove:** remove only the additional repeater configuration.\n- **Back:** return to the main menu.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)"
+      },
+      "repeater_edit": {
+        "title": "Add or edit repeater",
+        "description": "Enter the local address and valid TR-064 credentials of the repeater. When editing, leaving the password field empty retains the saved password.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Repeater address",
+          "username": "Username",
+          "password": "Repeater password",
+          "enabled": "Enabled"
+        },
+        "data_description": {
+          "host": "IP address or resolvable local hostname of the repeater.",
+          "username": "Username for access to the repeater's TR-064 interface.",
+          "password": "Required when adding. Leave blank when editing to retain the saved password.",
+          "enabled": "When disabled, no additional WLAN queries are made for this repeater."
+        }
+      },
+      "snmp": {
+        "title": "Manage SNMP devices",
+        "data": {
+          "action": "Select action"
+        },
+        "description": "SNMPv3 reads compatible network devices, especially managed switches. Depending on the device, identity, LLDP neighbors, FDB entries and IF-MIB port measurements are available.\n\n- **Add / Edit:** manage SNMPv3 credentials.\n- **Test connection:** verify SNMP access.\n- **Enable / Disable:** turn queries on or off.\n- **Remove:** remove only the device's SNMP configuration.\n- **Back:** return to the main menu.\n\nSNMPv3 must first be configured on the network device.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)"
+      },
+      "repeater_test": {
+        "title": "Test repeater connection",
+        "description": "Connection to {host} successful. Found {count} WLAN clients in the device list.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "repeater_discovery": {
+        "title": "Set up discovered repeaters",
+        "description": "Choose an automatically detected repeater that is not configured yet, then enter its credentials. If no device is offered, return to repeater management and add it manually.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Discovered repeater",
+          "back": "Back"
+        },
+        "data_description": {
+          "host": "The detected address is carried into the next form."
+        }
+      },
+      "snmp_edit": {
+        "title": "Add or edit SNMP device",
+        "data": {
+          "mac": "Device",
+          "snmp_username": "SNMP username",
+          "auth_protocol": "Authentication protocol",
+          "priv_protocol": "Privacy protocol",
+          "auth_password": "Authentication password",
+          "priv_password": "Privacy password",
+          "enabled": "Enabled"
+        },
+        "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data_description": {
+          "mac": "Select a known network device. The association is saved by MAC address.",
+          "snmp_username": "SNMPv3 username as configured on the network device.",
+          "auth_protocol": "Authentication protocol matching the SNMPv3 user (SHA-1, SHA256 or MD5).",
+          "auth_password": "Authentication password of the SNMPv3 user. Leave blank when editing to retain it.",
+          "priv_protocol": "Privacy protocol matching the device (AES-128 or DES).",
+          "priv_password": "Privacy password of the SNMPv3 user. Leave blank when editing to retain it.",
+          "enabled": "Enables additional SNMP queries for this device."
+        }
+      },
+      "snmp_test": {
+        "title": "Test SNMP connection",
+        "description": "Connection to {device} successful.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "icmp": {
+        "title": "ICMP presence checks",
+        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
+        "data": {
+          "mode": "Check mode"
+        }
+      },
+      "port_status": {
+        "title": "LAN port presence checks",
+        "description": "This optional monitoring is only for directly wired endpoints without an alternate network connection. The switch must be configured and provide usable SNMP port data.\n\n- Ports are discovered automatically from observations, not assigned manually.\n- An observed link loss may mark a device offline. Additional ping checks help verify recovery.\n- An FDB entry alone does not confirm a direct cable. Do not select devices behind additional switches, wireless devices or devices with a backup connection.\n\nWith no devices selected, additional LAN port presence monitoring is disabled.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#lan-port-presence-checks)",
+        "data": {
+          "devices": "Directly wired endpoints"
+        },
+        "data_description": {
+          "devices": "Select only endpoints whose direct cabling you know with certainty."
+        }
+      },
+      "icmp_devices": {
+        "title": "Select devices for ICMP",
+        "description": "Select devices for the selected-devices-only mode. The selection is saved by MAC address and retained when switching modes. An empty selection means no devices are checked in this mode.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
+        "data": {
+          "devices": "Devices"
+        }
+      },
+      "repeater_target": {
+        "title": "Select repeater",
+        "description": "Choose the configured repeater for the selected action. Removing it deletes only its additional query configuration, not FRITZ!Box device discovery.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "Select SNMP device",
+        "description": "Choose the configured SNMP device for the selected action. Saved credentials apply only to that device.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "Test SNMP connection",
+        "description": "Connection to {device} failed.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#troubleshooting)",
+        "data": {
+          "back": "Back"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Test repeater connection",
+        "description": "Connection to {host} failed.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#troubleshooting)",
+        "data": {
+          "back": "Back"
+        }
+      }
+    },
+    "error": {
+      "required": "Fill all required fields.",
+      "cannot_connect": "Connection failed. Check repeater address and credentials.",
+      "no_repeaters_found": "No additional repeaters detected. Check Mesh discovery or add a repeater manually.",
+      "snmp_invalid_address": "No valid local IPv4 address.",
+      "snmp_authentication": "Authentication failed.",
+      "snmp_encryption": "Encryption failed.",
+      "snmp_unknown_user": "Unknown SNMP user.",
+      "snmp_timeout": "No SNMP response.",
+      "snmp_protocol_error": "SNMP protocol or local library error."
+    },
+    "abort": {
+      "no_devices": "No devices available."
+    }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Manage repeaters",
+        "snmp": "Manage SNMP devices",
+        "icmp": "ICMP presence checks",
+        "port_status": "LAN port presence checks",
+        "fritzbox": "FRITZ!Box connection"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Disabled",
+        "all": "Automatically check all known devices",
+        "selected": "Check selected devices only"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "discover": "Set up discovered repeaters",
+        "add": "Add repeater",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "back": "Back"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "add": "Add SNMP device",
+        "edit": "Edit",
+        "test": "Test connection",
+        "enable": "Enable",
+        "disable": "Disable",
+        "remove": "Remove",
+        "back": "Back"
+      }
+    }
+  },
+  "services": {
+    "switch_monitoring_diagnostics": {
+      "name": "Switch monitoring diagnostics",
+      "description": "Read standard SNMP counters and interface properties once from a configured SNMPv3 device. No sensor creation, topology changes or periodic polling.",
+      "fields": {
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known device with enabled SNMPv3 configuration."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
     }
   }
 }

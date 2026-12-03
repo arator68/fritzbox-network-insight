@@ -1,0 +1,316 @@
+"""Network Center projection uses the central resolver, not names or UI sensors."""
+from pathlib import Path
+import importlib
+import sys
+import types
+import unittest
+
+BASE = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+PKG = "_network_center_test"
+package = types.ModuleType(PKG)
+package.__path__ = [str(BASE)]
+sys.modules[PKG] = package
+model = importlib.import_module(PKG + ".network_center_view")
+DeviceDetails = importlib.import_module(PKG + ".device_details").DeviceDetails
+
+R = "00:00:00:00:00:01"
+S = "00:00:00:00:00:02"
+A = "00:00:00:00:00:03"
+W = "00:00:00:00:00:04"
+E = "00:00:00:00:00:05"
+O = "00:00:00:00:00:06"
+U = "00:00:00:00:00:07"
+ALIAS = "00:00:00:00:00:08"
+
+
+class NetworkCenterTests(unittest.TestCase):
+    def setUp(self):
+        self.hosts = {
+            R: {"name": "Router", "device_type": "router", "active": True},
+            S: {"name": "Switch", "device_type": "switch", "active": True, "interface_type": "Ethernet"},
+            A: {"name": "AP", "device_type": "access_point", "active": True, "interface_type": "Ethernet"},
+            W: {"name": "WLAN", "active": True, "interface_type": "802.11", "device_model": "Shelly"},
+            E: {"name": "LAN", "active": True, "interface_type": "Ethernet"},
+            O: {"name": "Offline", "active": True, "status_active": False, "interface_type": "Ethernet"},
+            U: {"name": "Switch", "active": None, "interface_type": "Ethernet"},
+        }
+        self.snapshot = {
+            "nodes": [dict(host, mac=mac, mesh_role="master" if mac == R else None)
+                      for mac, host in self.hosts.items()],
+            "mesh_links": [
+                {"source_mac": R, "target_mac": S, "source_interface": "LAN 1", "target_interface": "1",
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+                {"source_mac": R, "target_mac": E, "source_interface": "LAN 1", "target_interface": None,
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+                {"source_mac": R, "target_mac": O, "source_interface": "LAN 1",
+                 "link_type": "LAN", "link_state": "CONNECTED"},
+            ],
+            "reachable_via_port": [
+                {"source_mac": S, "target_mac": E, "interface_name": "2", "connection": "reachable_via_port"},
+                {"source_mac": S, "target_mac": U, "interface_name": "3", "connection": "reachable_via_port"},
+                {"source_mac": S, "target_mac": W, "interface_name": "4", "connection": "reachable_via_port"},
+            ],
+        }
+        self.details = {W: DeviceDetails(W)}
+        self.details[W].add("mesh_reported_link", {"peer_mac": ALIAS, "link_type": "WLAN",
+                            "link_state": "CONNECTED"}, source="avm_mesh")
+        self.details[W].add("repeater_tr064_wifi_signal_strength", 93, source="tr064_repeater")
+        self.mesh = {"aliases": {ALIAS: A}, "nodes": [{"mac": A, "name": "AP"}]}
+
+    def view(self):
+        return model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                                          entity_ids={W: "sensor.renamed_status"},
+                                          router_names={R: "FRITZ!Box 7590 AX"})
+
+    def test_selected_connections_and_status(self):
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        groups = {g["component_id"]: g["device_ids"] for g in view["groups"]}
+        self.assertEqual(groups[S], [E])
+        self.assertEqual(groups[A], [W])
+        self.assertEqual(view["offline_ids"], [O])
+        self.assertEqual(view["unassigned_ids"], [U])
+        self.assertIsNone(nodes[U]["online"])
+        self.assertEqual(nodes[W]["peer"]["mac"], A)
+        self.assertEqual(nodes[W]["peer"]["evidence"], "avm_mesh")
+        self.assertFalse(nodes[E]["peer"]["physical_link_confirmed"])
+        self.assertEqual(nodes[E]["peer"]["evidence"], "fdb_reachable_via_port")
+        self.assertEqual(nodes[R]["name"], "FRITZ!Box 7590 AX")
+        self.assertEqual(nodes[W]["status_entity_id"], "sensor.renamed_status")
+        self.assertEqual(nodes[W]["device_model"], "Shelly")
+        self.assertEqual(view["stats"]["online"], 5)
+        self.assertEqual(view["stats"]["offline"], 1)
+        self.assertEqual(view["stats"]["access_point"], 1)
+        self.assertEqual(nodes[W]["signal"]["bars"], 4)
+        self.assertFalse(nodes[W]["signal"]["derived_grade"])
+        self.assertIsNone(nodes[E]["signal"])
+
+    def test_component_edges_only_from_selected_connections(self):
+        view = self.view()
+        self.assertEqual(len(view["component_edges"]), 1)
+        edge = view["component_edges"][0]
+        self.assertEqual((edge["source"], edge["target"]), (R, S))
+        self.assertFalse(edge["physical_link_confirmed"])
+        self.assertEqual(edge["evidence"], "avm_mesh")
+        self.assertEqual(set(sum(view["layout_rows"], [])), {R, S, A})
+
+    def test_no_wlan_name_fallback_or_fdb_promotion(self):
+        self.mesh["aliases"] = {}
+        self.mesh["nodes"] = [{"mac": ALIAS, "name": "AP"}]
+        view = self.view()
+        self.assertIn(W, view["unassigned_ids"])
+        self.assertNotIn(W, [mac for g in view["groups"] for mac in g["device_ids"]])
+
+    def test_signal_missing_invalid_offline(self):
+        self.details[W] = DeviceDetails(W)
+        self.details[W].add("mesh_rx_rcpi_raw", 255, source="mesh")
+        self.assertIsNone(next(n for n in self.view()["nodes"] if n["id"] == W)["signal"])
+        self.details[W].add("mesh_rx_rcpi_raw", -65, source="mesh")
+        signal = next(n for n in self.view()["nodes"] if n["id"] == W)["signal"]
+        self.assertTrue(signal["derived_grade"])
+        self.assertEqual(signal["observation"]["value"], -65)
+        self.hosts[W]["status_active"] = False
+        self.assertIsNone(next(n for n in self.view()["nodes"] if n["id"] == W)["signal"])
+
+    def test_layout_does_not_remove_cross_links(self):
+        edges = [{"source": R, "target": S}, {"source": S, "target": A},
+                 {"source": R, "target": A}]
+        before = list(edges)
+        rows = model._layout_rows([R, S, A, E], edges, [R])
+        self.assertEqual(set(sum(rows, [])), {R, S, A, E})
+        self.assertEqual(edges, before)
+
+    def test_multiple_confirmed_component_links_survive_without_parent_selection(self):
+        self.snapshot["mesh_links"] = []
+        self.snapshot["direct_links"] = [
+            {"source_mac": S, "target_mac": R, "connection": "direct_confirmed",
+             "source_port_id": "1", "target_port_id": "LAN 1"},
+            {"source_mac": S, "target_mac": A, "connection": "direct_confirmed",
+             "source_port_id": "2", "target_port_id": "LAN 1"},
+        ]
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        self.assertIsNone(nodes[S]["peer"])
+        self.assertEqual({frozenset((e["source"], e["target"])) for e in view["component_edges"]},
+                         {frozenset((R, S)), frozenset((S, A))})
+        self.assertTrue(all(e["physical_link_confirmed"] for e in view["component_edges"]))
+
+    def test_repeater_uplink_reaches_map_without_frontend_inference(self):
+        self.hosts[A].update({"device_type": "repeater", "interface_type": "802.11"})
+        self.details[A] = DeviceDetails(A)
+        self.mesh["links"] = [
+            {"source_mac": A, "target_mac": R, "source_interface": "UPLINK:2G:0",
+             "target_interface": "AP:2G:0", "link_type": "WLAN", "link_state": "CONNECTED"},
+            {"source_mac": R, "target_mac": A, "source_interface": "AP:5G:0",
+             "target_interface": "UPLINK:5G:0", "link_type": "WLAN", "link_state": "CONNECTED"},
+            {"source_mac": A, "target_mac": W, "source_interface": "AP:2G:0",
+             "link_type": "WLAN", "link_state": "CONNECTED"},
+        ]
+        for peer in (R, W):
+            self.details[A].add("mesh_reported_link", {
+                "peer_mac": peer, "link_type": "WLAN", "link_state": "CONNECTED",
+            }, source="avm_mesh")
+        view = self.view()
+        nodes = {n["id"]: n for n in view["nodes"]}
+        self.assertEqual(nodes[A]["peer"]["mac"], R)
+        self.assertEqual(nodes[A]["peer"]["name"], "FRITZ!Box 7590 AX")
+        self.assertEqual([edge for edge in view["component_edges"] if edge["medium"] == "wlan"],
+                         [{"source": R, "target": A, "evidence": "avm_mesh",
+                           "medium": "wlan", "physical_link_confirmed": False}])
+        groups = {g["component_id"]: g["device_ids"] for g in view["groups"]}
+        self.assertEqual(groups[A], [W])
+        self.assertIn(A, view["layout_rows"][1])
+
+    def test_component_detail_graph_shows_only_selected_component_and_endpoints(self):
+        view = self.view()
+        graph = view["detail_views"][S]
+        self.assertEqual(graph["node_ids"], [S, E])
+        self.assertEqual(graph["layout_rows"], [[S], [E]])
+        self.assertEqual(len(view["component_edges"]), 1)
+        self.assertEqual((view["component_edges"][0]["source"], view["component_edges"][0]["target"]), (R, S))
+        self.assertNotIn(view["component_edges"][0], graph["edges"])
+        self.assertEqual(len(graph["edges"]), 1)
+        self.assertEqual(graph["edges"][0], {
+            "source": S, "target": E, "evidence": "fdb_reachable_via_port",
+            "medium": "lan", "physical_link_confirmed": False,
+        })
+        self.assertNotIn(O, graph["node_ids"])
+        self.assertNotIn(U, graph["node_ids"])
+        self.assertNotIn(W, graph["node_ids"])
+        wlan = view["detail_views"][A]
+        self.assertEqual(wlan["node_ids"], [A, W])
+        self.assertEqual(wlan["edges"][0]["medium"], "wlan")
+        self.assertEqual(wlan["edges"][0]["evidence"], "avm_mesh")
+        self.assertFalse(wlan["edges"][0]["physical_link_confirmed"])
+
+    def test_detail_graph_rows_keep_every_endpoint_in_large_group(self):
+        devices = [f"00:00:00:00:01:{index:02X}" for index in range(23)]
+        nodes = {mac: {"peer": {"mac": R, "medium": "wlan",
+                                "evidence": "avm_mesh", "physical_link_confirmed": False}}
+                 for mac in devices}
+        groups = {R: {"device_ids": devices}}
+        graph = model._component_detail_views(nodes, groups)[R]
+        self.assertEqual(graph["layout_rows"][0], [R])
+        self.assertEqual(sum(graph["layout_rows"][1:], []), devices)
+        self.assertTrue(all(len(row) <= 4 for row in graph["layout_rows"]))
+        self.assertEqual(len(graph["edges"]), len(devices))
+
+    def test_device_metrics_reuse_sensor_values_and_exclude_wrong_medium(self):
+        for field, value in (("wifi_rate_rx_mbps", 0), ("wifi_rate_tx_mbps", 72),
+                             ("mesh_rx_rcpi_raw", -43), ("mesh_wifi_channel", 7),
+                             ("mesh_connected_ap_band_mhz", 2400)):
+            self.details[W].add(field, value, source="avm_mesh")
+        self.details[W].add("lan_switch_port", {"switch_mac": S, "interface_name": "4",
+                            "endpoint_access": "ethernet", "switch_port_reported_speed_mbps": 1000},
+                            source="snmp")
+        self.details[E] = DeviceDetails(E)
+        self.details[E].add("lan_switch_port", {"switch_mac": S, "interface_name": "2",
+                            "endpoint_access": "ethernet", "switch_port_reported_speed_mbps": 1000},
+                            source="snmp")
+        nodes = {n["id"]: n for n in self.view()["nodes"]}
+        wlan = nodes[W]["connection_metrics"]
+        self.assertEqual(wlan["rx_rate"]["value"], 0)
+        self.assertEqual(wlan["tx_rate"]["value"], 72)
+        self.assertEqual(wlan["signal_strength"]["unit"], "dBm")
+        self.assertEqual(wlan["channel"]["value"], 7)
+        self.assertEqual(wlan["band"]["value"], "2,4 GHz")
+        self.assertNotIn("port_speed", wlan)
+        lan = nodes[E]["connection_metrics"]
+        self.assertEqual(lan["switch_port"]["value"], "2")
+        self.assertEqual(lan["port_speed"]["value"], 1000)
+        self.assertEqual(lan["port_speed"]["direct_connection"], "unconfirmed")
+        self.assertNotIn("rx_rate", lan)
+        self.assertEqual(nodes[O]["connection_metrics"], {})
+        self.assertEqual(nodes[U]["connection_metrics"], {})
+
+
+    def avm_readings(self, port=2, speed=1000, raw_active=True, resolved=True,
+                     mesh_port="LAN:2", interface="Ethernet", master=True, extra_fdb=True):
+        self.hosts[E].update(active=raw_active, status_active=resolved,
+                             interface_type=interface, mac=E,
+                             tr064_observed_at="2026-12-02T08:11:12+00:00",
+                             raw={"X_AVM-DE_Port": port, "X_AVM-DE_Speed": speed})
+        self.details[E] = importlib.import_module(PKG + ".device_details").details_from_host(self.hosts[E])
+        self.snapshot["mesh_links"][1]["source_interface"] = mesh_port
+        self.snapshot["nodes"][0]["mesh_role"] = "master" if master else None
+        if extra_fdb:
+            self.details[E].add("lan_switch_port", {
+                "switch_mac": S, "interface_name": "2", "endpoint_access": "ethernet",
+                "switch_port_reported_speed_mbps": 2500}, source="snmp")
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        return node["connection_metrics"]
+
+    def test_avm_reported_lan_speed_uses_host_fields_not_unrelated_switch(self):
+        for port, speed in ((2, 1000), ("2", "1000")):
+            metrics = self.avm_readings(port, speed)
+            self.assertEqual(metrics["avm_lan_port"]["value"], 2)
+            self.assertEqual(metrics["avm_lan_speed"]["value"], 1000)
+            self.assertEqual(metrics["avm_lan_speed"]["source"], "tr064")
+            self.assertEqual(metrics["avm_lan_speed"]["source_field"], "X_AVM-DE_Speed")
+            self.assertEqual(metrics["avm_lan_speed"]["unit"], "Mbit/s")
+            self.assertEqual(metrics["avm_lan_speed"]["observed_at"], "2026-12-02T08:11:12+00:00")
+            self.assertNotIn("port_speed", metrics)
+            self.assertNotIn("rx_rate", metrics)
+
+    def test_avm_port_mismatch_does_not_publish(self):
+        for port in (None, 1, 0, True, "2.0", "invalid"):
+            self.assertNotIn("avm_lan_speed", self.avm_readings(port=port))
+            self.assertNotIn("avm_lan_port", self.avm_readings(port=port))
+
+    def test_avm_missing_or_invalid_speed_does_not_invent_value(self):
+        for speed in (None, 0, -1, True, 1000.5, "invalid"):
+            metrics = self.avm_readings(speed=speed)
+            self.assertIn("avm_lan_port", metrics)
+            self.assertNotIn("avm_lan_speed", metrics)
+
+    def test_avm_lan_readings_require_online_ethernet_and_master(self):
+        for kwargs in ({"raw_active":False}, {"resolved":False}, {"interface":"802.11"},
+                       {"interface":None}, {"master":False}):
+            self.assertNotIn("avm_lan_speed", self.avm_readings(**kwargs))
+
+    def test_avm_lan_readings_do_not_override_selected_switch(self):
+        metrics = self.avm_readings(port=1, mesh_port="LAN 1")
+        self.assertNotIn("avm_lan_speed", metrics)
+        self.assertEqual(metrics["port_speed"]["value"], 2500)
+
+    def test_identity_sources_only_for_displayed_fields(self):
+        self.hosts[W].update({
+            "device_manufacturer": "Meross", "device_model": "mss305-un",
+            "device_hardware_version": "8.0.0", "device_software_version": "8.3.15",
+            "mac_vendor": "Chengdu Meross Technology Co., Ltd.", "mac_vendor_source": "ieee_prefix",
+            "registry_identity_sources": {
+                field: {"source": "ha_registry", "integrations": ["meross_lan"]}
+                for field in ("device_manufacturer", "device_model", "device_hardware_version",
+                              "device_software_version", "device_model_id")
+            },
+        })
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertEqual(node["identity_sources"], {
+            "device_manufacturer": "ha_registry · meross_lan",
+            "device_model": "ha_registry · meross_lan",
+            "device_hardware_version": "ha_registry · meross_lan",
+            "device_software_version": "ha_registry · meross_lan",
+            "mac_vendor": "ieee_prefix",
+        })
+        self.assertNotIn("device_model_id", node)
+        self.assertNotIn("registry_identity_sources", node)
+
+    def test_identity_source_not_inferred_from_classification_or_unselected_registry(self):
+        self.hosts[W].update({"device_type_source": "snmp_sys_object_id",
+                              "ha_registry": {"metadata": {"model": "Shelly"}},
+                              "registry_identity_sources": {"device_model": {"source": "ha_registry"}}})
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertNotIn("identity_sources", node)
+
+    def test_protocol_firmware_source_only_when_its_value_is_displayed(self):
+        self.hosts[E].update({"device_firmware_version": "1.2.3",
+                              "device_firmware_source": "entity_mib",
+                              "device_model": "Switch", "device_model_source": "snmp_sys_object_id"})
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        self.assertEqual(node["device_software_version"], "1.2.3")
+        self.assertEqual(node["identity_sources"], {"device_software_version": "entity_mib",
+                                                    "device_model": "snmp_sys_object_id"})
+        self.hosts[E]["device_software_version"] = "2.0"
+        node = next(n for n in self.view()["nodes"] if n["id"] == E)
+        self.assertEqual(node["device_software_version"], "2.0")
+        self.assertNotIn("device_software_version", node["identity_sources"])

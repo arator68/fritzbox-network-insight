@@ -6,8 +6,19 @@ on:
       - main
       - develop
       - "feature/**"
+      - "fix/**"
+      - "release/**"
   pull_request:
   workflow_dispatch:
+    inputs:
+      stable_version:
+        description: "On main only: exact stable version to prepare as a draft release (leave empty for normal validation)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -15,18 +26,168 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Compile Python files
         run: python -m compileall -q custom_components tests
 
+      - name: Validate network map JavaScript syntax
+        run: |
+          find custom_components/fritzbox_network_insight/www -name "*.js" -type f -exec node --check {} \;
+
       - name: Run tests
         run: python -m unittest discover -s tests -v
 
       - name: Validate with hassfest
         uses: home-assistant/actions/hassfest@master
+
+      - name: Build stable candidate package when applicable
+        id: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python -c 'import json; print(json.load(open("custom_components/fritzbox_network_insight/manifest.json"))["version"])')"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            python scripts/build_development_release.py --stable --output dist
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload stable candidate for manual installation test
+        if: steps.candidate.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: fritzbox-network-insight-${{ steps.candidate.outputs.version }}-candidate
+          path: dist/fritzbox_network_insight.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish development pre-release
+    needs: validate
+    if: >-
+      ${{ github.repository == 'arator68/fritzbox-network-insight' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+           (github.event_name == 'workflow_dispatch' && inputs.stable_version == '' &&
+            (github.ref == 'refs/heads/develop' ||
+             startsWith(github.ref, 'refs/heads/feature/') ||
+             startsWith(github.ref, 'refs/heads/fix/')))) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out validated commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build Marketplace integration package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version="$(python scripts/build_development_release.py --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT" --output dist)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version"
+
+      - name: Publish immutable pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)"
+            if [[ "$current" != "$GITHUB_SHA" ]]; then
+              echo "Superseded develop commit; not publishing an outdated build."
+              exit 0
+            fi
+          fi
+          # Never move an existing tag, even on a retry. The run attempt
+          # suffix gives retries a separate version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" >/dev/null
+          notes="$(mktemp)"
+          printf 'Development pre-release (not a stable release).\n\nSource branch: %s\n\nValidated commit: %s\n\nValidation: %s/%s/actions/runs/%s\n\nInstall the integration ZIP through Marketplace with Pre-release enabled. Restart Home Assistant after updating.\n' \
+            "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$notes"
+          gh release create "$VERSION" dist/fritzbox_network_insight.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "FRITZ!Box Network Insight $VERSION ($GITHUB_REF_NAME)" \
+            --notes-file "$notes"
+
+  stable_release:
+    name: Prepare stable release draft
+    needs: validate
+    if: >-
+      ${{ github.repository == 'arator68/fritzbox-network-insight' &&
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' && inputs.stable_version != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out validated commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build exact stable version
+        id: package
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.stable_version }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version="$(python scripts/build_development_release.py --stable --output dist)"
+          test "$version" = "$REQUESTED_VERSION"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare immutable tag and unpublished draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$current" = "$GITHUB_SHA"
+          # Never overwrite an existing release or move a tag. An existing tag
+          # from an interrupted run may be reused only at the identical commit.
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; inspect it rather than overwriting."
+            exit 1
+          fi
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq .object.sha 2>/dev/null)"; then
+            test "$tagged" = "$GITHUB_SHA"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+          notes="$(mktemp)"
+          printf 'Stable release %s.\n\nValidated commit: %s\n\nValidation: %s/%s/actions/runs/%s\n\nInstall the integration ZIP via Marketplace or manually, then restart Home Assistant.\n\n' \
+            "$VERSION" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$notes"
+          cat CHANGELOG.md >> "$notes"
+          gh release create "$VERSION" dist/fritzbox_network_insight.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "FRITZ!Box Network Insight $VERSION" --notes-file "$notes"

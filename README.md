@@ -1,31 +1,89 @@
 # FRITZ!Box Network Insight
 
 [![Home Assistant Custom Integration](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/MARKETPLACE_RELEASES.md)
+[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](docs/MARKETPLACE_RELEASES.md)
+[![Latest stable release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?label=stable&sort=semver)](https://github.com/arator68/fritzbox-network-insight/releases/latest)
 [![Latest pre-release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?include_prereleases&sort=semver&filter=*-dev.*&label=pre-release&color=orange)](https://github.com/arator68/fritzbox-network-insight/releases)
 [![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
 [![MIT License](https://img.shields.io/github/license/arator68/fritzbox-network-insight)](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE)
 
-A Home Assistant custom integration for FRITZ!Box networks, combining device discovery, network status, AVM Mesh topology and switch observations in one Network Center.
 
-> **Development / pre-release:** the functionality described here belongs to the current development releases, not the older runtime on `main`. There is no stable release yet. Marketplace distribution, initial adoption of an existing installation, and a subsequent update have been verified in one Home Assistant installation. The manual feature-release flow remains to be tested.
+**English** · [Deutsch](README.de.md)
 
-## Features
+**Your home network at a glance – devices, connections and network quality directly in Home Assistant.**
 
-- **Device discovery and status:** TR-064 host discovery, MAC-based identity, IP addresses, DNS names, manufacturer/OUI data, device classification and status sensors.
-- **Network topology:** AVM Mesh is the baseline. LLDP and SNMP/FDB observations refine the topology when supported by evidence. FDB reachability is kept distinct from a confirmed direct link. No manually defined topology links.
-- **LAN information:** network partner, switch port, reported port speed, IF-MIB status, last-observed evidence and port history.
-- **WLAN information:** signal strength, band, channel, channel width and reported data rates where available from AVM Mesh or repeater TR-064. LAN port speeds are not assigned to wireless clients.
-- **Device identification:** supported Home Assistant device registry sources supplement known devices by matching network MAC addresses, without merging different devices or replacing authoritative protocol data. TP-Link Easy Smart switch discovery is also supported.
-- **Additional presence evidence:** optional ICMP checks for all known devices or selected devices. A missing ping reply is not treated as proof that a device is offline.
-- **Network Center:** searchable device overview, network map, network component groups, device detail dialogs and source-aware diagnostics. The frontend displays topology calculated by the integration.
-- **Languages:** German and English configuration, card and entity translations.
+FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-Availability of individual measurements depends on the network equipment, supported protocols and configured access. Missing or ambiguous data is not invented.
+> **Release channels:** prefer the latest published regular release for everyday use. Version 0.2.0 is the first regular release candidate; until it is published, only use explicitly selected tested pre-releases. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+
+## Network Center – your network at a glance
+
+![Network Center with device overview, network components and offline devices](docs/images/network-center.png)
+
+The included Lovelace card displays known devices, online/offline counts, network components and connections. Search or filter by device name, IP address or MAC address, expand network component groups, open the network map and inspect individual devices in detail dialogs.
+
+## Automatic device discovery and status
+
+- Local FRITZ!Box TR-064 discovery and stable MAC-based identity, even when an IP address or device name changes.
+- IP address, DNS name, manufacturer/OUI, device type, model and hardware/firmware details where available.
+- Online, offline, unknown and not-found states. Optional ICMP checks supplement router information; a missing ping alone does not prove a device is offline.
+- Supported Home Assistant device registry sources (for example Shelly, Tapo, Meross LAN and Dreame) supplement known devices by matching MAC addresses without replacing authoritative observations. TP-Link Easy Smart switch discovery is also supported.
+- Automatic cleanup of permanently removed devices, only after three consecutive successful scans and confirmed MAC absence. Normally powered-off devices are retained.
+
+## Network topology, LAN and WLAN
+
+AVM Mesh is the baseline. LLDP can prove a direct neighbor; SNMP forwarding databases (FDB) provide reachability through switch ports, not necessarily a direct cable connection. The integration resolves topology centrally and the card displays it. No manually defined topology links.
+
+### LAN devices
+
+![LAN device details with reported connection and link speed](docs/images/lan-details.png)
+
+Depending on the available sources, the integration displays the network partner, switch port, reported link speed, IF-MIB status, last-observed evidence and port history. An optional LAN port presence check is available for suitable, directly wired devices without alternate network paths. Unmanaged switches cannot be inspected at individual port level.
+
+### WLAN devices
+
+![Wireless device details with signal strength, channel, frequency band and link rates](docs/images/wlan-details.png)
+
+View signal strength in dBm, frequency band, channel, channel width and reported RX/TX link rates where AVM Mesh or compatible repeater TR-064 data is available. Link rates are not measured traffic throughput. LAN port speeds are never assigned to wireless clients. Compatible repeaters can be configured individually.
+
+## Managed switches – detailed monitoring with fewer entities
+
+![Compact SG3428 port list with link status](docs/images/switch-ports.png)
+
+Known devices identified as switches with configured SNMPv3 access can be monitored using standard IF-MIB, EtherLike-MIB and SNMPv2-MIB data. A separate polling cycle normally runs every 60 seconds; actual measurement intervals may be longer. Each reported interface normally has one status entity containing its measurements as attributes, plus a separate SNMP-agent uptime entity per switch. Customized legacy entities may be preserved.
+
+| Measurement | What it tells you |
+| --- | --- |
+| Link status, speed, duplex | Interface condition |
+| RX/TX traffic rate (Mbit/s) | Average traffic from successive valid 64-bit counter samples |
+| RX/TX utilization (%) | Traffic rate relative to reported interface speed |
+| Received/sent bytes | Observed cumulative counters |
+| Errors, discards, CRC/FCS | Possible transmission or port problems |
+| SNMP-agent uptime | Time since the management subsystem initialized |
+
+Physical ports are named compactly only when the evidence is sufficient; logical interfaces remain separate. Port measurements describe the interface, not necessarily an individual connected device. Missing or invalid rate inputs do not produce invented rates. A locally deferred poll may retain the last valid measurement for a bounded time with its original timestamp.
+
+The TP-Link TL-SG3428 has been tested in practice. Other compatible managed switches may work without manufacturer-specific code, but have not yet been individually verified. Availability of measurements depends on the device and supported MIBs.
+
+## What you get in Home Assistant
+
+- Devices and status entities with technical attributes, plus additional relevant sensors where supported.
+- Included Lovelace Network Center, network map and device detail dialogs.
+- Configuration of repeaters, SNMPv3 devices, optional ICMP and targeted LAN port presence checks.
+- Read-only diagnostic actions for topology, device information and switch measurements.
+- German and English configuration, card and entity translations.
+
+Use entities and attributes in dashboards, templates and automations. Individual attributes do not automatically create independent Home Assistant long-term statistics. Device polling is local, with no additional cloud monitoring service; the integration does not modify switch configuration.
+
+## Requirements and limitations
+
+A locally reachable FRITZ!Box with enabled TR-064 access and an authorized user is required. Additional sources are optional. Switch monitoring requires a compatible switch with a local read-only SNMPv3 user using authentication and encryption (authPriv). SNMPv1/v2c is not configured by the current integration.
+
+The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics and a dedicated graphical switch view are planned, not current features.
 
 ## Installation and updates
 
-### Home Assistant Marketplace (development pre-releases)
+### Home Assistant Marketplace
 
 Requires Home Assistant 2026.11 or later for the native Marketplace.
 
@@ -34,17 +92,17 @@ Requires Home Assistant 2026.11 or later for the native Marketplace.
 
    `https://github.com/arator68/fritzbox-network-insight`
 
-3. Connect GitHub if prompted. Enable the repository's **Pre-release** option and choose a published development version.
+3. Connect GitHub if prompted. For normal use, leave **Include pre-releases** disabled and select the published regular release. Enable pre-releases only if you deliberately want to test a development build. Until a regular release is published, no stable version is available.
 4. Install the selected version and restart Home Assistant. For a new installation, add **FRITZ!Box Network Insight** under **Settings → Devices & services → Add integration** and configure the FRITZ!Box address and an authorized TR-064 user.
 5. Subsequent versions can be selected in Marketplace or under **Settings → Updates** after repository metadata is refreshed.
 
-Do not delete an existing integration or its devices and entities when adopting Marketplace. If the repository cannot be added or no pre-release is offered, use the manual method below instead of installing the old default-branch runtime.
+Do not delete an existing integration or its devices and entities when adopting Marketplace. If the repository cannot be added or no suitable published release is offered, inspect the repository information and use the manual method below if an appropriate release asset exists. Do not install an arbitrary source snapshot.
 
-See the [Marketplace and development release guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/MARKETPLACE_RELEASES.md) for details and current limitations. This is a custom repository, not a claim of listing in the official Marketplace or HACS default catalog.
+See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/MARKETPLACE_RELEASES.md) for details and current limitations. This is a custom repository, not a claim of listing in the official Marketplace or HACS default catalog.
 
 ### Manual installation (fallback)
 
-1. Select the desired [GitHub pre-release](https://github.com/arator68/fritzbox-network-insight/releases).
+1. Select the desired [GitHub release](https://github.com/arator68/fritzbox-network-insight/releases).
 2. Download its asset `fritzbox_network_insight.zip` (not the generated Source code ZIP).
 3. Extract the asset into `config/custom_components/fritzbox_network_insight/` so that `manifest.json` is directly inside that directory.
 4. Restart Home Assistant and configure the integration if not already configured.
@@ -52,6 +110,12 @@ See the [Marketplace and development release guide](https://github.com/arator68/
 The release package includes the integration, card, translations and vendor data. The version in the packaged manifest matches the release tag.
 
 Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
+
+Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.2.0 is newer than 0.2.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
+
+## Configuration help
+
+The options dialogs include localized explanations and direct chapter links in German and English. The help icon in the dialog header opens the [bilingual help page](docs/HELP.md). Read the configuration guide for repeater and SNMP setup, presence checks, topology sources and troubleshooting: [English](docs/CONFIGURATION.md) · [Deutsch](docs/CONFIGURATION.de.md).
 
 ## Network Center and network map
 
@@ -73,7 +137,8 @@ Select the appropriate integration instance in the card editor when necessary. T
 
 - `develop`: current tested development line; successful validation of the current head publishes a versioned GitHub pre-release.
 - `feature/*` and `fix/*`: isolated changes, reviewed through pull requests to `develop`. Manual Validate runs can publish test pre-releases.
-- `main`: protected default branch reserved for stable releases and public project metadata. No stable release has been published yet.
+- `release/*`: frozen release candidates with full validation and installable CI artifacts; no automatic public release.
+- `main`: protected default branch for stable releases and public project metadata. Stable release drafts are prepared only by explicitly requested, validated workflows and require approval before publication.
 
 The [Validate workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) runs Python compilation, JavaScript syntax checks, the complete regression test suite and Hassfest. New tests are discovered automatically.
 
@@ -85,4 +150,4 @@ FRITZ!Box Network Insight uses Home Assistant's native entity translations. Enti
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE).
+This project is licensed under the MIT License. See [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE). Independent community project; not an official AVM or TP-Link integration.

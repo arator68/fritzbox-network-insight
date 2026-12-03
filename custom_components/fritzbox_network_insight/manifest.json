@@ -1,13 +1,23 @@
 {
   "domain": "fritzbox_network_insight",
   "name": "FRITZ!Box Network Insight",
-  "codeowners": ["@arator68"],
+  "codeowners": [
+    "@arator68"
+  ],
   "config_flow": true,
-  "documentation": "https://github.com/arator68/fritzbox-network-insight",
+  "dependencies": [
+    "http",
+    "network"
+  ],
+  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/arator68/fritzbox-network-insight/issues",
-  "requirements": ["fritzconnection>=1.15.1"],
+  "requirements": [
+    "fritzconnection>=1.15.1",
+    "pysnmp>=7.1.0,<8",
+    "icmplib>=3.0.4"
+  ],
   "single_config_entry": true,
-  "version": "0.2.0-dev.2"
+  "version": "0.2.0"
 }

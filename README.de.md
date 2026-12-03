@@ -1,0 +1,150 @@
+# FRITZ!Box Network Insight
+
+[![Home Assistant Custom Integration](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](docs/MARKETPLACE_RELEASES.md)
+[![Latest stable release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?label=stable&sort=semver)](https://github.com/arator68/fritzbox-network-insight/releases/latest)
+[![Latest pre-release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?include_prereleases&sort=semver&filter=*-dev.*&label=pre-release&color=orange)](https://github.com/arator68/fritzbox-network-insight/releases)
+[![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
+[![MIT License](https://img.shields.io/github/license/arator68/fritzbox-network-insight)](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE)
+
+
+[English](README.md) · **Deutsch**
+
+**Dein Heimnetz im Blick – Geräte, Verbindungen und Netzwerkqualität direkt in Home Assistant.**
+
+FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
+
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Version 0.2.0 ist der erste reguläre Release-Kandidat; bis zur Veröffentlichung ausschließlich gezielt ausgewählte, getestete Vorabversionen nutzen. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+
+## Network Center – dein Netzwerk auf einen Blick
+
+![Network Center mit Geräteübersicht, Netzwerkkomponenten und Offline-Geräten](docs/images/network-center.png)
+
+Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashboard. Es zeigt bekannte Geräte, Online-/Offline-Anzahlen, Netzwerkkomponenten und Verbindungen. Geräte lassen sich nach Name, IP- oder MAC-Adresse suchen und filtern. Die Netzwerkkomponenten können aufgeklappt werden. Über die Netzwerk-Map und die Gerätedialoge gelangst du zu weiteren Details.
+
+## Automatische Geräteerkennung und Status
+
+- Erfassung bekannter Geräte über die lokale TR-064-Schnittstelle der FRITZ!Box.
+- Stabile Geräteidentität anhand der MAC-Adresse, auch wenn sich IP-Adresse oder Name ändern.
+- IP-Adresse, DNS-Name, Hersteller/OUI, Geräteart, Modell, Hardware- und Softwareversion, soweit tatsächlich verfügbar.
+- Online-, Offline-, Unbekannt- und Nicht-gefunden-Status; optionale ICMP-Prüfungen ergänzen die Routerinformationen. Ein fehlender Ping allein ist kein Offline-Nachweis.
+- Zusätzliche Geräteidentifikation aus unterstützten Home-Assistant-Integrationen, z. B. Shelly, Tapo, Meross LAN und Dreame, bei eindeutigem MAC-Abgleich, ohne maßgebliche Protokolldaten zu überschreiben. Auch TP-Link Easy Smart Switch Discovery wird unterstützt.
+- Automatische Bereinigung dauerhaft entfernter Geräte: erst nach drei aufeinanderfolgenden erfolgreichen Scans und bestätigter MAC-Abwesenheit. Normale ausgeschaltete Geräte bleiben erhalten.
+
+## Netzwerktopologie, LAN und WLAN
+
+AVM Mesh bildet die Grundlage der Topologie. LLDP kann einen direkten Nachbarn nachweisen; SNMP-MAC-Tabellen (FDB) zeigen die Erreichbarkeit über Switch-Ports, nicht zwingend eine direkte Kabelverbindung. Die Integration berechnet die Topologie zentral; die Karte stellt sie dar. Keine manuell definierten Topologieverbindungen.
+
+### LAN-Geräte
+
+![Gerätedialog mit gemeldeter LAN-Verbindung und Geschwindigkeit](docs/images/lan-details.png)
+
+Soweit die Datenquellen dies ermöglichen, werden Netzwerkpartner, Port, Verbindungsgeschwindigkeit, IF-MIB-Status, letzter Verbindungsnachweis und Port-Historie angezeigt. Für geeignete, direkt verkabelte Geräte ohne alternative Netzwerkpfade kann zusätzlich eine LAN-Port-Statusprüfung aktiviert werden. Nicht verwaltbare Switches können nicht auf Portebene ausgelesen werden.
+
+### WLAN-Geräte
+
+![WLAN-Gerätedialog mit Signalstärke, Kanal, Frequenzband und Datenraten](docs/images/wlan-details.png)
+
+Bei WLAN-Geräten sind je nach Mesh-/Repeater-Daten Signalstärke in dBm, Frequenzband, Kanal, Kanalbreite und gemeldete RX-/TX-Verbindungsraten sichtbar. Diese Verbindungsraten sind nicht mit dem tatsächlich übertragenen Datenverkehr gleichzusetzen. LAN-Portgeschwindigkeiten werden WLAN-Geräten nicht zugewiesen. Kompatible Repeater können zusätzlich per TR-064 abgefragt werden.
+
+## Managed Switches – Portüberwachung ohne Entitätenflut
+
+![Kompakte Portliste des SG3428 mit Verbindungsstatus](docs/images/switch-ports.png)
+
+Konfigurierte, als Switch erkannte SNMPv3-Geräte können zusätzlich überwacht werden. Die Messung erfolgt in einem eigenen, regulär 60-sekündigen Abfragezyklus; tatsächliche Messintervalle können länger sein. Pro erkannter Schnittstelle gibt es regulär eine Status-Entität mit Messwerten als Attribute, ergänzt durch eine separate SNMP-Agent-Betriebszeit pro Switch. Individuell angepasste Altentitäten können erhalten bleiben.
+
+| Messinformation | Bedeutung |
+| --- | --- |
+| Verbindungsstatus, Portgeschwindigkeit, Duplex | Zustand der Schnittstelle |
+| RX-/TX-Datenrate (Mbit/s) | Gemittelter Datenverkehr aus aufeinanderfolgenden gültigen 64-Bit-Zählerständen |
+| RX-/TX-Auslastung (%) | Datenrate relativ zur gemeldeten Schnittstellengeschwindigkeit |
+| Empfangene/gesendete Bytes | Ausgelesene kumulierte Zählerstände |
+| Fehler, Discards, CRC/FCS | Hinweise auf Übertragungs- oder Portprobleme |
+| SNMP-Agent-Betriebszeit | Zeit seit Initialisierung des Management-Subsystems |
+
+Physische Ports werden bei ausreichendem Nachweis kompakt benannt; logische Schnittstellen bleiben separat. Die Portdaten beziehen sich auf die Schnittstelle, nicht zwangsläufig auf ein einzelnes angeschlossenes Gerät. Datenraten werden bei fehlender oder ungültiger Berechnungsgrundlage nicht angezeigt. Eine kurzfristig verschobene Abfrage kann die letzte gültige Messung begrenzt beibehalten; der ursprüngliche Messzeitpunkt bleibt nachvollziehbar.
+
+Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SNMPv3). Der TP-Link TL-SG3428 ist praktisch getestet; andere kompatible Switches können grundsätzlich unterstützt werden, sind aber noch nicht individuell verifiziert. Nicht alle Geräte liefern alle Messwerte.
+
+## Was du für Home Assistant bekommst
+
+- Geräte und Status-Entitäten mit technischen Attributen; je nach Verbindung zusätzliche relevante Sensoren.
+- Fertige Lovelace-Karte samt Network Center, Netzwerk-Map und Gerätedialogen.
+- Konfiguration für Repeater, SNMPv3-Geräte, ICMP und gezielte LAN-Port-Statusprüfung.
+- Lesende Diagnoseaktionen für Topologie, Geräteinformationen und Switch-Messwerte.
+- Deutsch und Englisch für Konfiguration, Entitäten und Karte.
+
+Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboards genutzt werden. Einzelne Attribute erzeugen nicht automatisch eigene Home-Assistant-Langzeitstatistiken. Das Auslesen der Geräte erfolgt lokal; die Integration ist kein Cloud-Monitoring-Dienst und verändert keine Switch-Konfiguration.
+
+## Voraussetzungen und Grenzen
+
+Eine erreichbare FRITZ!Box mit aktiviertem TR-064-Zugriff und entsprechend berechtigtem Benutzer ist die Grundlage. Weitere Datenquellen sind optional. Für SNMP benötigt der Switch einen lokalen SNMPv3-Benutzer mit Lesezugriff, Authentifizierung und Verschlüsselung (authPriv). SNMPv1/v2c wird derzeit nicht konfiguriert.
+
+Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sowie eine eigene grafische Switch-Ansicht sind geplante Erweiterungen und noch nicht Bestandteil dieses Funktionsumfangs.
+
+## Installation und Updates
+
+### Home Assistant Marketplace
+
+Der native Marketplace erfordert Home Assistant ab Version 2026.11.
+
+1. Erstelle ein Backup, insbesondere bei Übernahme einer bereits manuell installierten Integration.
+2. Öffne **Einstellungen → Marketplace → Aus Link hinzufügen** und gib das Repository ein:
+
+   `https://github.com/arator68/fritzbox-network-insight`
+
+3. Verbinde GitHub, falls erforderlich. Für den normalen Betrieb **Vorabversionen einschließen** deaktiviert lassen und eine veröffentlichte reguläre Version wählen. Vorabversionen nur für bewusste Entwicklungstests aktivieren. Vor Veröffentlichung des ersten regulären Releases ist noch keine stabile Version verfügbar.
+4. Installiere die ausgewählte Version und starte Home Assistant neu. Bei Neueinrichtung füge unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **FRITZ!Box Network Insight** hinzu und konfiguriere die FRITZ!Box-Adresse und den berechtigten TR-064-Benutzer.
+5. Weitere Versionen können im Marketplace oder unter **Einstellungen → Updates** nach Aktualisierung der Repository-Informationen ausgewählt werden.
+
+Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls das Repository nicht hinzugefügt werden kann oder keine passende veröffentlichte Version angeboten wird, prüfe die Repository-Informationen. Verwende bei Bedarf das passende veröffentlichte ZIP-Paket aus der manuellen Installationsanleitung statt eines beliebigen Quellcode-Stands.
+
+Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es handelt sich um ein Custom Repository, nicht um eine bestätigte Aufnahme in den offiziellen Marketplace- oder HACS-Standardkatalog.
+
+### Manuelle Installation (Alternative)
+
+1. Wähle die gewünschte [GitHub-Release](https://github.com/arator68/fritzbox-network-insight/releases).
+2. Lade das Release-Asset `fritzbox_network_insight.zip` herunter (nicht den automatisch erzeugten Source-Code-ZIP).
+3. Entpacke das Asset nach `config/custom_components/fritzbox_network_insight/`, sodass `manifest.json` direkt in diesem Verzeichnis liegt.
+4. Starte Home Assistant neu und richte die Integration ein, falls noch nicht geschehen.
+
+Das Release enthält Integration, Karte, Übersetzungen und Herstellerdaten. Die Version im Paketmanifest entspricht dem Release-Tag. Veröffentliche keine Zugangsdaten oder unbereinigten Diagnosedaten.
+
+Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.2.0 ist neuer als 0.2.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
+
+## Konfigurationshilfe
+
+Die Optionsdialoge enthalten deutsch- und englischsprachige Erklärungen und Kapitelverweise. Das Fragezeichen im Dialogkopf öffnet die [zweisprachige Hilfeseite](docs/HELP.md). Die Anleitungen beschreiben Repeater, SNMP, Statusprüfungen, Topologiequellen und Fehlerbehebung: [Deutsch](docs/CONFIGURATION.de.md) · [English](docs/CONFIGURATION.md).
+
+## Network Center und Netzwerk-Map einrichten
+
+Die Lovelace-Karte wird mitgeliefert. Falls noch nicht registriert, füge nach der Installation und dem Neustart unter **Einstellungen → Dashboards → Ressourcen** folgendes JavaScript-Modul hinzu:
+
+```text
+/fritzbox_network_insight/fritz-network-insight-map-card.js
+```
+
+Füge die Custom Card zum Dashboard hinzu:
+
+```yaml
+type: custom:fritz-network-insight-map-card
+```
+
+Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte stellt die Topologiedaten der Integration dar, ohne selbst eine Topologie zu berechnen.
+
+## Entwicklung und Qualitätssicherung
+
+- `develop`: aktueller Entwicklungszweig; erfolgreiche Validierung des aktuellen Stands veröffentlicht ein versioniertes GitHub-Vorabrelease.
+- `feature/*` und `fix/*`: isolierte Änderungen mit Pull Requests nach develop. Manuelle Validate-Läufe können Testreleases veröffentlichen.
+- `release/*`: eingefrorene Release-Kandidaten mit vollständiger Validierung und installierbaren CI-Artefakten; keine automatische öffentliche Veröffentlichung.
+- `main`: geschützter Standardzweig für stabile Releases und öffentliche Projektinformationen. Reguläre Release-Entwürfe entstehen nur durch ausdrücklich gestartete, validierte Workflows und werden erst nach Freigabe veröffentlicht.
+
+Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) prüft Python, JavaScript, die vollständigen Regressionstests und Hassfest. Neue Tests werden automatisch erkannt. Der [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md) dokumentiert geprüfte Funktionen, Praxistests, Grenzen und offene Aufgaben.
+
+## Sprachunterstützung und bestehende Entitätsnamen
+
+FRITZ!Box Network Insight nutzt die nativen Home-Assistant-Entitätsübersetzungen. Entitätsnamen werden bei der erstmaligen Registrierung anhand der Backend-Sprache aufgelöst. Eine Änderung allein der Frontend-Sprache benennt bestehende Entitäten nicht um. Vorhandene Namen und Entity-IDs bleiben bewusst erhalten, damit Dashboards und Automatisierungen weiter funktionieren. Entitäten nicht allein für einen Sprachtest löschen oder neu anlegen.
+
+## Lizenz
+
+MIT-Lizenz. Siehe [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE). Unabhängiges Community-Projekt; keine offizielle Integration von AVM oder TP-Link.
