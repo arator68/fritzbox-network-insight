@@ -19,6 +19,19 @@ class ManualDiscoveryResultSensor(
     """Expose the latest explicit discovery attempt, not a protocol support claim."""
 
     _attr_has_entity_name = True
+    # Keep full discovery diagnostics in live state, not in Recorder history.
+    _unrecorded_attributes = frozenset({
+        "lldp_diagnostics",
+        "lldp_neighbors",
+        "fdb_entries",
+        "fdb_status_summary",
+        "port_telemetry",
+        "port_telemetry_columns",
+        "entity_mib_classes",
+        "entity_mib_parents",
+        "host_resources_mib_rows",
+        "printer_mib_rows",
+    })
     _attr_translation_key = "manual_discovery_result"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["not_started", "responded", "no_response", "no_targets", "no_adapters_configured"]
@@ -74,7 +87,7 @@ class ManualDiscoveryResultSensor(
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose only summary counts and time, never credentials."""
+        """Expose the full live discovery result; Recorder omits bulky details."""
         record = self._result()
         if record is None:
             return {"last_run": None, "requested": 0, "checked": 0}

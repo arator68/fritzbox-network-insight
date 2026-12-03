@@ -1,5 +1,7 @@
 import ast
 import asyncio
+import json
+from typing import Any
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -12,7 +14,7 @@ def method(file, cls, name):
     node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls)
     fn = next(n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
     fn.decorator_list = []
-    ns = {}
+    ns = {"Any": Any}
     exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])), "<method>", "exec"), ns)
     return ns[name]
 
@@ -38,3 +40,45 @@ class DiscoveryPersistenceTests(unittest.IsolatedAsyncioTestCase):
         sensor = SimpleNamespace(coordinator=c, _mac=mac)
         self.assertEqual(result(sensor)["status"], "responded")
         self.assertEqual(result(sensor)["last_run"], record["last_run"])
+
+
+class DiscoveryRecorderTests(unittest.TestCase):
+    def test_large_discovery_details_remain_live_but_are_not_recorded(self):
+        tree = ast.parse((ROOT / "discovery_result.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "ManualDiscoveryResultSensor")
+        assignment = next(n for n in cls.body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == "_unrecorded_attributes"
+                                  for t in n.targets))
+        excluded = eval(compile(ast.Expression(assignment.value), "<attributes>", "eval"))
+        self.assertIsInstance(excluded, frozenset)
+        details = {
+            "lldp_diagnostics": json.dumps({"sample": "x" * 20000}),
+            "lldp_neighbors": json.dumps({"sample": "x" * 20000}),
+            "fdb_entries": json.dumps({"sample": "x" * 20000}),
+            "fdb_status_summary": json.dumps({"sample": "x" * 20000}),
+            "port_telemetry": json.dumps({"sample": "x" * 20000}),
+            "port_telemetry_columns": json.dumps({"sample": "x" * 20000}),
+            "entity_mib_classes": json.dumps({"sample": "x" * 20000}),
+            "entity_mib_parents": json.dumps({"sample": "x" * 20000}),
+            "host_resources_mib_rows": json.dumps({"sample": "x" * 20000}),
+            "printer_mib_rows": json.dumps({"sample": "x" * 20000}),
+        }
+        summary = {
+            "status": "responded", "requested": 1, "checked": 1,
+            "protocols": ["snmp"], "last_run": "2026-12-03T06:00:00+00:00",
+            "discovery_mode": "automatic", "fdb_entry_count": "100",
+            "lldp_neighbor_count": "4", "port_telemetry_count": "24",
+            "port_telemetry_status": "ok", "fdb_status": "ok",
+            "port_telemetry_observed_at": "2026-12-03T06:00:00+00:00",
+        }
+        record = {**summary, **details}
+        sensor = SimpleNamespace(_result=lambda: record)
+        live = method("discovery_result.py", "ManualDiscoveryResultSensor",
+                      "extra_state_attributes")(sensor)
+        self.assertEqual(live, record)
+        self.assertGreater(len(json.dumps(live).encode("utf-8")), 16384)
+        recorded = {key: value for key, value in live.items() if key not in excluded}
+        self.assertEqual(recorded, summary)
+        self.assertLess(len(json.dumps(recorded).encode("utf-8")), 16384)
+        self.assertEqual(record, {**summary, **details})
