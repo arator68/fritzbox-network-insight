@@ -125,7 +125,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
-        self._dns_resolver = DnsIdentityResolver()
+        self._dns_resolver = DnsIdentityResolver(
+            Store(hass, 1, f"{DOMAIN}.dns_identity.{entry.entry_id}")
+        )
         self._missing_devices = MissingDeviceTracker()
         self._device_lifecycle_lock = asyncio.Lock()
         self.retired_macs: set[str] = set()

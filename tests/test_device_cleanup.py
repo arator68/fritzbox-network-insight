@@ -170,7 +170,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             entry=NS(options={}), mesh_topology={"nodes": [{"mac": A}, {"mac": B}], "links": [], "aliases": {}},
             _device_status=NS(forget=Mock()), _port_status_monitor=NS(forget=Mock()),
             _topology_refresh=NS(forget=Mock()), refresh_diagnostics=NS(forget=Mock()),
-            _dns_resolver=NS(forget=Mock()),
+            _dns_resolver=NS(async_forget=AsyncMock()),
             identification_store=store(), discovery_summary_store=store(), topology_store=store(),
             fdb_topology_store=store(), port_history_store=store(), switch_port_telemetry_store=store())
 
@@ -186,7 +186,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         c.discovery_summary_store.async_save.assert_awaited_once_with({B: {"name": "kept"}, "global": {"status": "global"}})
         for store in (c.identification_store, c.topology_store, c.fdb_topology_store, c.port_history_store):
             store.async_save.assert_awaited_once()
-        c._dns_resolver.forget.assert_called_once_with({A})
+        c._dns_resolver.async_forget.assert_awaited_once_with({A})
         self.assertEqual(c._repeater_client_values["ap"], {B: {"name": "kept"}})
 
     async def test_storage_failure_leaves_in_memory_state_for_retry(self):
@@ -196,7 +196,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             await model.purge_device_data(c, {A})
         self.assertIn(A, c.device_identifications)
         self.assertIn(A, c.discovery_results)
-        c._dns_resolver.forget.assert_not_called()
+        c._dns_resolver.async_forget.assert_not_awaited()
 
 
 class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):

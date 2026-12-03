@@ -221,13 +221,15 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         rows = wlan_details_attribute(observations, host.get("interface_type"))
         node = {
             "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
-            "name": router_names.get(mac) or host.get("dns_name") or host.get("name") or mac,
+            "name": (router_names.get(mac) or host.get("display_name")
+                     or host.get("dns_name") or host.get("name") or mac),
             "online": online, "peer": peer,
             "connection_type": connection["connection_type"],
             "signal": _signal(rows) if online is True and connection["connection_type"] == "wlan" else None,
             "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details),
         }
-        for field in ("ip_address", "dns_name", "device_manufacturer", "device_model",
+        for field in ("ip_address", "dns_name", "last_verified_dns_name", "display_name_source",
+                      "device_manufacturer", "device_model",
                       "device_model_id", "device_software_version", "device_hardware_version",
                       "mac_vendor", "status_source"):
             value = host.get(field)

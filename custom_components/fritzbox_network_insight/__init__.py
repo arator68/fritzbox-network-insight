@@ -371,6 +371,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.port_history.{entry.entry_id}",
         f"{DOMAIN}.discovery_results.{entry.entry_id}",
         f"{DOMAIN}.switch_ports.{entry.entry_id}",
+        f"{DOMAIN}.dns_identity.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()

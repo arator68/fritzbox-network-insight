@@ -31,8 +31,8 @@ class ReleaseLifecycleTests(unittest.TestCase):
         remove = load_function("async_remove_entry", {"Store": store}, drop_imports=True)
         asyncio.run(remove(object(), SimpleNamespace(entry_id="current")))
         self.assertEqual(set(keys), {f"{DOMAIN}.{kind}.current" for kind in (
-            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports")})
-        self.assertEqual(len(keys), 6)
+            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity")})
+        self.assertEqual(len(keys), 7)
 
     def test_last_unload_removes_all_registered_services(self):
         hass = SimpleNamespace(data={DOMAIN: {"current": object()}},
