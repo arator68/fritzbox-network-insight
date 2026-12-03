@@ -241,11 +241,14 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         snapshot = self._snapshot()
         attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at"),
-                      "monitoring_refresh_status": snapshot.get("monitoring_refresh_status")}
+                      "monitoring_refresh_status": snapshot.get("monitoring_refresh_status"),
+                      "switch_mac": self._mac, "switch_monitoring_kind": self._metric}
         if self._index is not None:
             row = self._row()
             if self._metric == "status":
                 attributes.update(row)
+                if self._attr_translation_key == "switch_physical_port":
+                    attributes["switch_port_label"] = self._attr_translation_placeholders["port"]
             else:
                 attributes.update({key: row.get(key) for key in
                                    ("if_index", "if_name", "if_description", "interface_scope",

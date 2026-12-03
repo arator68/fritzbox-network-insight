@@ -1,3 +1,11 @@
+# Switch Monitor Card – Vorbereitung (03.12.2026)
+
+- Isolierter Branch `feature/switch-monitor-card` auf geprüftem Release-Stand `4ad5320`, ausschließlich für spätere Entwicklung, Manifest `0.3.0-dev.1`. Release 0.2.0, main und develop nicht verändern.
+- Erste eigenständige Lovelace-Karte ohne Gehäuse, generische Port-Symbole, dynamische Auswahl über beobachtete Switch-MAC und ifIndex, nur explizit physische Schnittstellen. Bestehende Status-Entitäten erhalten zusätzlich MAC, Monitoring-Kind und beobachtetes Portlabel als Darstellungsmetadaten; keine neuen Sensoren, keine Änderung der Messung oder Topologie. Aktuelle RX/TX- und Auslastungsbalken, Portdetails, HA-More-Info, manuell abrufbarer Recorder-Verlauf für gewählten Port (1/6/24h), deutsche/englische UI. Fehlende Messwerte und Lücken bleiben sichtbar, keine SFP/RJ45-Vermutungen. YAML-Layout optional anhand expliziter ifIndex-Werte.
+- Node-Regressionsprüfungen, statische Registrierung, Paketpflicht und zweisprachige Einrichtungshinweise in docs/SWITCH_MONITOR_CARD.md. CI und echte HA-/Tablet-Validierung offen; Gesamtverlauf, Backend-Gerätezuordnung im Portdetail und visueller Editor später. Keine Installation während 0.2.0-Laufzeittest.
+
+---
+
 # Release-Vorbereitung 0.2.0 (03.12.2026)
 
 - Funktionsstand eingefroren auf develop `0546c48fc90ba328b59b4c5f0b859ac748d72c03`; release/0.2.0 übernimmt zusätzlich die Historie des geprüften main-Heads `556f6d86a5a7981f340de9c9a1366c1446abb5bd`. Drei main-exklusive Dateiunterschiede (hacs.json und beide Icons) bereits byteidentisch im develop; neuere zweisprachige README aus develop bewusst beibehalten.

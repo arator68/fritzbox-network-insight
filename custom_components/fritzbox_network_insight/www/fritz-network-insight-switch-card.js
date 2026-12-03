@@ -1,0 +1,221 @@
+/* FRITZ!Box Network Insight – standalone read-only switch monitoring card.
+ * Consumes current SNMP status entities. Never derives link rates from counters,
+ * guesses physical ports from ifIndex, or builds a topology in the browser.
+ */
+(() => {
+  "use strict";
+  const TAG = "fritz-network-insight-switch-card";
+  const TEXT = {
+    en: {title:"Switch Monitor", choose:"Choose a monitored switch", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Agent uptime", missing:"Not reported"},
+    de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Agent-Laufzeit", missing:"Nicht gemeldet"}
+  };
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+  const numeric = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+  const mac = v => {
+    const s = String(v ?? "").replace(/[:-]/g,"").toLowerCase();
+    return /^[0-9a-f]{12}$/.test(s) ? s : null;
+  };
+  const lang = hass => String(hass?.language || hass?.locale?.language || "en").toLowerCase().split(/[-_]/)[0] === "de" ? "de" : "en";
+  const live = s => s && !["unknown","unavailable"].includes(s.state) && s.attributes?.monitoring_refresh_status === "observed";
+  const metric = (s,key) => live(s) && s.state === "up" ? numeric(s.attributes[key]) : null;
+  const cmp = (a,b) => String(a).localeCompare(String(b), "en", {numeric:true, sensitivity:"base"});
+  const label = s => s.attributes.switch_port_label || s.attributes.if_name || s.attributes.if_description || String(s.attributes.if_index);
+  const known = s => live(s) ? s.state : "unknown";
+  const speed = s => live(s) ? numeric(s.attributes.reported_speed_bps) : null;
+  const collect = states => {
+    const groups = new Map();
+    for (const [id,s] of Object.entries(states || {})) {
+      if (!id.startsWith("sensor.")) continue;
+      const a = s?.attributes || {}, m = mac(a.switch_mac);
+      if (!m || !["status","uptime"].includes(a.switch_monitoring_kind)) continue;
+      if (!groups.has(m)) groups.set(m,{mac:m,ports:[],other:[],uptime:null});
+      const g = groups.get(m);
+      if (a.switch_monitoring_kind === "uptime") { g.uptime = s; continue; }
+      if (!Number.isInteger(a.if_index) || a.if_index < 1) continue;
+      (a.if_connector_present === true && a.interface_scope === "physical_connector" ? g.ports : g.other).push(s);
+    }
+    for (const g of groups.values()) {
+      // Only a unique explicitly reported ifIndex is eligible for a port.
+      const counts = new Map();
+      for (const s of [...g.ports,...g.other]) counts.set(s.attributes.if_index,(counts.get(s.attributes.if_index)||0)+1);
+      g.ports = g.ports.filter(s => counts.get(s.attributes.if_index) === 1);
+      g.other = g.other.filter(s => counts.get(s.attributes.if_index) === 1);
+      const sort = (a,b) => cmp(label(a),label(b)) || a.attributes.if_index-b.attributes.if_index;
+      g.ports.sort(sort); g.other.sort(sort);
+    }
+    return groups;
+  };
+  function orderPorts(ports, rows) {
+    if (!rows) return [{ports, explicit:false}];
+    const byIndex = new Map(ports.map(s=>[s.attributes.if_index,s]));
+    const out = [];
+    for (const row of rows) {
+      const current = [];
+      for (const i of row) if (byIndex.has(i)) { current.push(byIndex.get(i)); byIndex.delete(i); }
+      if (current.length) out.push({ports:current,explicit:true});
+    }
+    const remaining = ports.filter(s=>byIndex.has(s.attributes.if_index));
+    if (remaining.length) out.push({ports:remaining,explicit:false});
+    return out;
+  }
+  function historyPoints(rows, start, end) {
+    // Recorder stores actual observations. Do not invent a zero for missing
+    // rates or extend an old observation to the start/end of the time window.
+    const result = new Map();
+    for (const row of rows || []) {
+      const a = row?.attributes || {};
+      const t = Date.parse(a.observed_at || row?.last_updated || row?.last_changed || "");
+      if (!Number.isFinite(t) || t < start || t > end) continue;
+      const valid = row.state === "up" && a.monitoring_refresh_status === "observed";
+      const point = {t,rx:valid?numeric(a.rx_rate_mbps):null,tx:valid?numeric(a.tx_rate_mbps):null};
+      // A deferred copy of an earlier observation must not overwrite it.
+      if (a.monitoring_refresh_status === "deferred_snmp_busy" && result.has(t)) continue;
+      result.set(t,point);
+    }
+    return [...result.values()].sort((a,b)=>a.t-b.t);
+  }
+  function segments(points,key,maxGap=180000) {
+    const parts = []; let part = [];
+    for (const p of points) {
+      if (p[key] === null || (part.length && p.t-part[part.length-1].t>maxGap)) {
+        if (part.length) parts.push(part);
+        part=[];
+      }
+      if (p[key] !== null) part.push(p);
+    }
+    if (part.length) parts.push(part);
+    return parts;
+  }
+  class SwitchCard extends HTMLElement {
+    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false;}
+    setConfig(config) {
+      const m = config.switch_mac == null ? null : mac(config.switch_mac);
+      if (config.switch_mac != null && !m) throw Error("switch_mac must be a MAC address");
+      const columns = config.columns ?? 12;
+      if (!Number.isInteger(columns) || columns<2 || columns>24) throw Error("columns must be an integer from 2 to 24");
+      const rows = config.port_rows;
+      if (rows != null && (!Array.isArray(rows) || rows.some(r=>!Array.isArray(r)||!r.length||r.some(i=>!Number.isInteger(i)||i<1))||new Set(rows.flat()).size!==rows.flat().length)) throw Error("port_rows must contain unique observed ifIndex values");
+      if (config.history_hours != null && ![1,6,24].includes(config.history_hours)) throw Error("history_hours must be 1, 6 or 24");
+      this.config={...config,switch_mac:m,columns,port_rows:rows};
+      this._switch=m; this._selected=null; this._hours=config.history_hours??24; this._resetHistory(); this._signature=""; this._schedule();
+    }
+    static getStubConfig(){return {columns:12,history_hours:24};}
+    getCardSize(){return 8;}
+    getGridOptions(){return {columns:"full",rows:"auto"};}
+    connectedCallback(){this._schedule();}
+    disconnectedCallback(){this._token++; this._loading=false; this._signature="";}
+    set hass(value){this._hass=value;this._schedule();}
+    _t(k){return TEXT[lang(this._hass)][k]||k;}
+    _fmt(v,unit=""){return v===null||v===undefined?"—":new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:2}).format(v)+(unit?" "+unit:"");}
+    _resetHistory(){this._token++; this._loading=false;this._history=null;this._historyError=false;}
+    _schedule(){
+      if(this._queued)return;
+      this._queued=true;
+      queueMicrotask(()=>{this._queued=false;if(this.isConnected&&this.config&&this._hass)this._render();});
+    }
+    _groups(){return collect(this._hass?.states);}
+    _render(force=false){
+      const groups=this._groups(), switches=[...groups.keys()].sort();
+      const chosen=this.config.switch_mac||this._switch||(switches.length===1?switches[0]:null);
+      const group=groups.get(chosen), ports=group?.ports||[], other=group?.other||[];
+      const selected=ports.find(s=>s.entity_id===this._selected);
+      if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
+      const current=ports.find(s=>s.entity_id===this._selected);
+      const signature=JSON.stringify([lang(this._hass),switches,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history]);
+      if(!force&&signature===this._signature)return;
+      this._signature=signature;
+      const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
+      const count=ports.filter(s=>known(s)==="up").length;
+      const portMarkup=s=>{
+        const state=known(s), bps=speed(s), color=state==="up"?(bps===null?"unknown":bps<1e9?"amber":"green"):state==="down"?"down":"unknown";
+        const title=String(label(s))+" · "+state+" · "+this._fmt(bps===null?null:bps/1e6,"Mbit/s");
+        return '<button class="port '+color+(isSelected(s)?" selected":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" aria-pressed="'+isSelected(s)+'"><span class="portlabel">'+esc(label(s))+'</span><span class="socket"><i></i><span></span></span><small>'+f(bps===null?null:bps/1e6,"M")+'</small></button>';
+      };
+      const portRows=orderPorts(ports,this.config.port_rows).map(row=>'<div class="ports" style="--columns:'+Math.min(this.config.columns,Math.max(1,row.explicit?row.ports.length:this.config.columns))+'">'+row.ports.map(portMarkup).join("")+'</div>').join("");
+      const unit=this._mode==="util"?"%":"Mbit/s", keys=this._mode==="util"?["rx_utilization_percent","tx_utilization_percent"]:["rx_rate_mbps","tx_rate_mbps"];
+      let maximum=this._mode==="util"?100:1, haveRate=false;
+      for(const s of ports)for(const k of keys){const v=metric(s,k);if(v!==null){maximum=Math.max(maximum,v);haveRate=true;}}
+      const bars=ports.map(s=>{
+        const values=keys.map(k=>metric(s,k));
+        return '<button class="bar-item'+(isSelected(s)?" selected":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(label(s)+" · RX "+this._fmt(values[0],unit)+" / TX "+this._fmt(values[1],unit))+'"><span class="bar-pair">'+values.map((v,i)=>v===null?'<i class="missing-bar">—</i>':'<i class="'+(i?"tx":"rx")+'" style="height:'+Math.max(0,Math.min(100,v/maximum*100))+'%"></i>').join("")+'</span><span class="barlabel">'+esc(label(s))+'</span></button>';
+      }).join("");
+      const attr=current?.attributes||{}, read=k=>live(current)?attr[k]:null, nums=(a,b)=>f(numeric(read(a)))+" / "+f(numeric(read(b)));
+      const details=current?'<div class="detail-grid">'+[
+        [t("status"),esc(known(current))],[t("speed"),f(speed(current)===null?null:speed(current)/1e6,"Mbit/s")],[t("duplex"),esc(read("dot3_duplex_status")??"—")],
+        ["RX / TX",f(metric(current,"rx_rate_mbps"))+" / "+f(metric(current,"tx_rate_mbps"),"Mbit/s")],
+        [t("util"),f(metric(current,"rx_utilization_percent"))+" / "+f(metric(current,"tx_utilization_percent"),"%")],
+        [t("errors"),nums("if_in_errors","if_out_errors")],[t("discards"),nums("if_in_discards","if_out_discards")],[t("fcs"),f(numeric(read("dot3_fcs_errors")))]
+      ].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join("")+'</div><div class="muted">'+t("observed")+": "+esc(attr.observed_at||"—")+(!live(current)?" · "+t("stale"):"")+'</div>':"<p>"+t("select")+"</p>";
+      const uptime=group?.uptime, uptimeValue=live(uptime)&&uptime.state!==""?numeric(Number(uptime.state)):null;
+      this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><div class="heading"><div><h2>'+esc(this.config.title||this._t("title"))+'</h2><small>'+esc(chosen?chosen.match(/.{2}/g).join(":").toUpperCase():"")+'</small></div>'+(!this.config.switch_mac&&switches.length>1?'<select id="switch" aria-label="'+t("choose")+'"><option value="">'+t("choose")+'</option>'+switches.map(m=>'<option value="'+m+'"'+(chosen===m?" selected":"")+'>'+esc(m.match(/.{2}/g).join(":").toUpperCase())+'</option>').join("")+'</select>':"")+'</div>'+
+      (ports.length?'<div class="section"><div class="subheading"><span>'+t("scope")+'</span><strong>'+t("active")+": "+count+" / "+ports.length+'</strong></div>'+portRows+'<div class="legend"><span class="green-dot">● '+t("up")+' ≥ 1 Gbit/s</span><span class="amber-dot">● '+t("up")+' &lt; 1 Gbit/s</span><span class="gray-dot">● '+t("other")+'</span><span>'+t("down")+' = '+ports.filter(s=>known(s)==="down").length+'</span></div></div>'+
+      '<div class="stats"><div><small>'+t("active")+'</small><strong>'+count+" / "+ports.length+'</strong></div><div><small>'+t("uptime")+'</small><strong>'+f(uptimeValue,"s")+'</strong></div><div><small>'+t("logical")+'</small><strong>'+other.length+'</strong></div></div>'+
+      '<div class="section"><div class="subheading"><span>'+t("activity")+'</span><div class="controls"><button data-mode="rate" aria-pressed="'+(this._mode==="rate")+'">'+t("rate")+'</button><button data-mode="util" aria-pressed="'+(this._mode==="util")+'">'+t("util")+'</button></div></div><small class="muted">'+f(maximum,unit)+' · '+(haveRate?"":t("noRate"))+'</small><div class="bar-scroll"><div class="bars">'+bars+'</div></div><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>— '+t("missing")+'</span></div></div>'+
+      '<div class="section"><div class="subheading"><span>'+t("details")+(current?" · "+esc(label(current)):"")+'</span>'+(current?'<button id="more">'+t("open")+'</button>':"")+'</div>'+details+'</div>'+
+      '<div class="section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span><div class="controls"><select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load" '+(this._loading?"disabled":"")+'>'+t("load")+'</button></div></div>'+this._historyMarkup()+'</div>':'<p class="empty">'+t("empty")+'</p>')+
+      '<small class="muted footer">'+t("source")+'</small></ha-card>';
+      this.shadowRoot.querySelectorAll("[data-port]").forEach(b=>b.onclick=()=>{if(this._selected!==b.dataset.port){this._selected=b.dataset.port;this._resetHistory();this._render(true);}});
+      this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
+      const switchSelect=this.shadowRoot.getElementById("switch");if(switchSelect)switchSelect.onchange=()=>{this._switch=switchSelect.value||null;this._selected=null;this._resetHistory();this._render(true);};
+      const hours=this.shadowRoot.getElementById("hours");if(hours)hours.onchange=()=>{this._hours=Number(hours.value);this._resetHistory();this._render(true);};
+      const load=this.shadowRoot.getElementById("load");if(load)load.onclick=()=>this._loadHistory();
+      const more=this.shadowRoot.getElementById("more");if(more)more.onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:this._selected},bubbles:true,composed:true}));
+    }
+    async _loadHistory(){
+      if(!this._selected||this._loading)return;
+      const id=this._selected, token=++this._token,end=Date.now(),start=end-this._hours*3600000;
+      this._loading=true;this._history=null;this._historyError=false;this._render(true);
+      try{
+        const data=await this._hass.callApi("GET","history/period/"+encodeURIComponent(new Date(start).toISOString())+"?filter_entity_id="+encodeURIComponent(id)+"&end_time="+encodeURIComponent(new Date(end).toISOString())+"&significant_changes_only=0");
+        if(token!==this._token||!this.isConnected)return;
+        if(!Array.isArray(data)||data.some(r=>!Array.isArray(r)))throw Error("Invalid history");
+        this._history={start,end,points:historyPoints(data[0]||[],start,end)};
+      }catch(e){if(token===this._token)this._historyError=true;}
+      finally{if(token===this._token){this._loading=false;this._render(true);}}
+    }
+    _historyMarkup(){
+      const t=k=>esc(this._t(k)), h=this._history;
+      if(this._loading)return '<p class="muted">'+t("loading")+'</p>';
+      if(this._historyError)return '<p class="muted">'+t("historyError")+'</p>';
+      if(!h)return '<p class="muted">'+t("load")+'</p>';
+      if(!h.points.some(p=>p.rx!==null||p.tx!==null))return '<p class="muted">'+t("noHistory")+'</p>';
+      const max=Math.max(1,...h.points.flatMap(p=>[p.rx??0,p.tx??0]));
+      const x=p=>42+550*(p.t-h.start)/(h.end-h.start), y=v=>110-92*v/max;
+      const traces=["rx","tx"].map(key=>segments(h.points,key).map(part=>{
+        const color=key==="rx"?"#00c4ef":"#65df86";
+        return part.length===1?'<circle cx="'+x(part[0])+'" cy="'+y(part[0][key])+'" r="2" fill="'+color+'"/>':'<polyline fill="none" stroke="'+color+'" stroke-width="1.7" points="'+part.map(p=>x(p).toFixed(2)+","+y(p[key]).toFixed(2)).join(" ")+'"/>';
+      }).join("")).join("");
+      const ticks=[0,.5,1].map(f=>'<line x1="42" x2="592" y1="'+y(max*f)+'" y2="'+y(max*f)+'" stroke="#28485b"/><text x="36" y="'+(y(max*f)+4)+'" text-anchor="end">'+esc(this._fmt(max*f))+'</text>').join("");
+      const times=[0,.5,1].map(f=>'<text x="'+(42+550*f)+'" y="130" text-anchor="'+(f===0?"start":f===1?"end":"middle")+'">'+esc(new Date(h.start+(h.end-h.start)*f).toLocaleTimeString(lang(this._hass),{hour:"2-digit",minute:"2-digit"}))+'</text>').join("");
+      return '<svg class="history" viewBox="0 0 604 136" role="img" aria-label="'+t("history")+' (Mbit/s)">'+ticks+traces+times+'</svg><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>Mbit/s</span></div>';
+    }
+  }
+  const STYLE=String.raw`
+:host{display:block;--sm-bg:#091925;--sm-panel:#102838;--sm-line:#245167;--sm-text:#e5f1fb;--sm-muted:#a0bdce;--sm-cyan:#00c4ef}
+ha-card{background:var(--sm-bg);color:var(--sm-text);padding:16px;border:1px solid var(--sm-line);border-radius:16px;box-sizing:border-box;font-family:inherit}
+h2{font-size:20px;margin:0;color:var(--sm-cyan)}small,.muted{color:var(--sm-muted);font-size:12px}
+.heading,.subheading,.controls,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.heading,.subheading{justify-content:space-between}.subheading{font-weight:600;margin-bottom:10px;color:var(--sm-cyan)}
+.section{border:1px solid var(--sm-line);border-radius:12px;padding:12px;margin:12px 0;background:var(--sm-panel);min-width:0}
+.ports{display:grid;grid-template-columns:repeat(var(--columns),minmax(44px,1fr));gap:7px;overflow-x:auto;padding:3px 1px 5px}
+button,select{font:inherit;color:var(--sm-text);background:#102b3c;border:1px solid var(--sm-line);border-radius:7px;padding:6px 9px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outline-offset:2px}button[aria-pressed=true],button.selected{border-color:var(--sm-cyan);background:#12384b}button:disabled{opacity:.5;cursor:default}
+.port{display:flex;flex-direction:column;align-items:center;min-width:0;gap:4px;padding:5px 2px;background:#0b1c28}.portlabel,.barlabel{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.socket{position:relative;width:min(34px,95%);height:24px;border:1px solid #67808f;border-radius:4px;background:#030d14;box-sizing:border-box}
+.socket:after{content:"";position:absolute;bottom:0;left:34%;width:32%;height:4px;background:#67808f;border-radius:2px 2px 0 0}
+.socket i{position:absolute;left:3px;top:3px;width:7px;height:4px;border-radius:2px;background:#536775}.green .socket i{background:#65df86;box-shadow:0 0 5px #65df86}.amber .socket i{background:#e8bc5c;box-shadow:0 0 5px #e8bc5c}
+.socket span{position:absolute;top:8px;left:20%;width:60%;height:6px;background:repeating-linear-gradient(90deg,#9c8b62 0 1px,transparent 1px 3px)}
+.green{border-color:#33835a}.amber{border-color:#a17b36}.down{opacity:.7}.unknown{border-style:dashed}
+.legend{justify-content:center;font-size:11px;color:var(--sm-muted);gap:12px;margin-top:8px}
+.green-dot,.tx-text{color:#65df86}.amber-dot{color:#e8bc5c}.gray-dot{color:#9aafbe}.rx-text{color:#00c4ef}
+.stats,.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.stats>div,.detail-grid>div{border:1px solid var(--sm-line);border-radius:8px;background:var(--sm-panel);padding:8px;display:grid;gap:4px}.stats strong{font-size:20px;color:var(--sm-cyan)}.detail-grid strong{font-size:14px;overflow-wrap:anywhere}
+.bar-scroll{overflow:auto}.bars{display:flex;min-width:max-content;gap:4px;padding:6px 1px;border-bottom:1px solid var(--sm-line);background:repeating-linear-gradient(to top,transparent 0 24px,#254457 24px 25px)}
+.bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;display:block}.history text{font-size:9px;fill:var(--sm-muted)}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
+@media(max-width:600px){ha-card{padding:10px}.section{padding:8px}.ports{grid-template-columns:repeat(auto-fit,minmax(45px,1fr))}}
+`;
+  if(!customElements.get(TAG))customElements.define(TAG,SwitchCard);
+  window.customCards=window.customCards||[];
+  if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Switch Monitor",description:"Read-only SNMP port monitoring",preview:false});
+  // Expose pure helpers only to the dependency-free Node regression harness.
+  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac};
+})();

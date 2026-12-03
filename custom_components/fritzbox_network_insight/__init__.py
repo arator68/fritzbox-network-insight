@@ -91,14 +91,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     startup.mark("register_services_and_card")
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-    # Serve only the new, standalone read-only Lovelace map.
-    # No changes to sensors, topology or protocol discovery.
+    # Serve the standalone, read-only Lovelace cards.
     if not hass.data.get("_fritzbox_network_insight_map_registered"):
         card_path = Path(__file__).parent / "www" / "fritz-network-insight-map-card.js"
         await hass.http.async_register_static_paths([
             StaticPathConfig(
                 "/fritzbox_network_insight/fritz-network-insight-map-card.js",
                 str(card_path),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/fritzbox_network_insight/fritz-network-insight-switch-card.js",
+                str(card_path.parent / "fritz-network-insight-switch-card.js"),
                 cache_headers=False,
             ),
             *[StaticPathConfig(
