@@ -29,7 +29,7 @@ from .wlan_device_attributes import wlan_details_attribute
 from .connection_details import connection_details
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
-from .wlan_metric_sensors import WLAN_METRICS, metric_observation
+from .wlan_metric_sensors import WLAN_METRICS, metric_observation, existing_wlan_entities
 from .wlan_connection_metadata import connection_metadata
 from .switch_monitoring_sensors import async_setup_switch_monitoring
 
@@ -93,7 +93,6 @@ async def async_setup_entry(
                 result.append(FritzBoxDeviceConnectionSensor(coordinator, mac, field))
         return result
 
-    wlan_macs: set[str] = set()
     registered_wlan_metrics: set[tuple[str, str]] = set()
     registered_wlan_metadata: set[tuple[str, str]] = set()
     registry = er.async_get(hass)
@@ -141,49 +140,36 @@ async def async_setup_entry(
         ):
             registry.async_remove(registered.entity_id)
 
-    # Older versions registered WLAN entities even when the metric had no
-    # observation. Those orphaned registry entries retain their old labels.
-    # Prune only unavailable WLAN metrics for this config entry at startup;
-    # a later scan recreates the same stable unique ID if data becomes valid.
-    for registered in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
-        if registered.domain != "sensor" or registered.platform != DOMAIN:
-            continue
-        unique_id = registered.unique_id
-        for metric in VISIBLE_WLAN_METRICS:
-            suffix = f"_wlan_{metric}"
-            if not unique_id.startswith("host_") or not unique_id.endswith(suffix):
-                continue
-            compact_mac = unique_id[len("host_"):-len(suffix)]
-            if len(compact_mac) != 12:
-                continue
-            mac = ":".join(compact_mac[i:i+2] for i in range(0, 12, 2)).upper()
-            host = (coordinator.data or {}).get(mac)
-            details = coordinator.device_details.get(mac)
-            if not _is_wlan(host) or not host or not host.get("active") or details is None:
-                break
-            rows = wlan_details_attribute(details, host.get("interface_type"))
-            if metric_observation(rows, metric) is None:
-                registry.async_remove(registered.entity_id)
-            break
+    # Existing registry entries define entity lifetime, not a single scan.
+    # A missing observation (including the provisional startup snapshot) is
+    # never evidence that a previously created sensor should be removed.
+    retained_wlan_metrics, retained_wlan_metadata = existing_wlan_entities(
+        er.async_entries_for_config_entry(registry, entry.entry_id),
+        DOMAIN, VISIBLE_WLAN_METRICS,
+    )
 
     def _wlan_entities(mac: str) -> list[SensorEntity]:
         host = (coordinator.data or {}).get(mac)
-        if not _is_wlan(host) or host.get("active") is not True:
+        if host is None:
             return []
         details = coordinator.device_details.get(mac)
-        if details is None:
-            return []
-        rows = wlan_details_attribute(details, host.get("interface_type"))
+        rows = (wlan_details_attribute(details, host.get("interface_type"))
+                if _is_wlan(host) and host.get("active") is True and details is not None
+                else [])
         result: list[SensorEntity] = []
         for key in VISIBLE_WLAN_METRICS:
             identity = (mac, key)
-            if identity not in registered_wlan_metrics and metric_observation(rows, key) is not None:
+            if identity not in registered_wlan_metrics and (
+                identity in retained_wlan_metrics or metric_observation(rows, key) is not None
+            ):
                 registered_wlan_metrics.add(identity)
                 result.append(FritzBoxWlanMetricSensor(coordinator, mac, key))
         return result
 
     def _wlan_metadata_entities(mac: str) -> list[SensorEntity]:
         host = (coordinator.data or {}).get(mac)
+        if host is None:
+            return []
         details = coordinator.device_details.get(mac)
         observations = connection_metadata(
             mac, host, details, coordinator.data or {}, coordinator.mesh_topology
@@ -191,7 +177,9 @@ async def async_setup_entry(
         result: list[SensorEntity] = []
         for key in ("band", "peer"):
             identity = (mac, key)
-            if key in observations and identity not in registered_wlan_metadata:
+            if identity not in registered_wlan_metadata and (
+                identity in retained_wlan_metadata or key in observations
+            ):
                 registered_wlan_metadata.add(identity)
                 result.append(FritzBoxWlanConnectionSensor(coordinator, mac, key))
         return result
@@ -237,10 +225,8 @@ async def async_setup_entry(
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
             entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
-        if _is_wlan((coordinator.data or {}).get(mac)):
-            entities.extend(_wlan_entities(mac))
-            entities.extend(_wlan_metadata_entities(mac))
-            wlan_macs.add(mac)
+        entities.extend(_wlan_entities(mac))
+        entities.extend(_wlan_metadata_entities(mac))
         known_macs.add(mac)
     async_add_entities(entities)
 
@@ -250,9 +236,9 @@ async def async_setup_entry(
         retired = coordinator.retired_macs
         known_macs.difference_update(retired)
         registered_ip_macs.difference_update(retired)
-        wlan_macs.difference_update(retired)
         for registered_set in (registered_connection_sensors, registered_wlan_metrics,
-                               registered_wlan_metadata):
+                               registered_wlan_metadata, retained_wlan_metrics,
+                               retained_wlan_metadata):
             registered_set.difference_update({key for key in registered_set if key[0] in retired})
         _prune_wlan_lan_sensors()
         new_entities: list[SensorEntity] = _router_metric_entities() + _refresh_entities()
@@ -287,11 +273,9 @@ async def async_setup_entry(
                 if mac != router_mac(coordinator, entry):
                     new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
                     new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
-            if mac not in wlan_macs and _is_wlan((coordinator.data or {}).get(mac)):
-                wlan_macs.add(mac)
-                new_entities.extend(_wlan_entities(mac))
-                new_entities.extend(_wlan_metadata_entities(mac))
-        for mac in sorted(wlan_macs):
+            # Restore existing sensors even if the host is offline or its
+            # interface type is not yet known. First observations still gate
+            # creation of entirely new sensors.
             new_entities.extend(_wlan_entities(mac))
             new_entities.extend(_wlan_metadata_entities(mac))
         if new_entities:
@@ -372,7 +356,7 @@ class FritzBoxWlanMetricSensor(
 
     @property
     def available(self) -> bool:
-        return super().available and self._observation is not None
+        return super().available and self._mac in (self.coordinator.data or {})
 
     @property
     def native_unit_of_measurement(self) -> str | None:
@@ -430,7 +414,7 @@ class FritzBoxWlanConnectionSensor(
 
     @property
     def available(self) -> bool:
-        return super().available and self._observation is not None
+        return super().available and self._mac in (self.coordinator.data or {})
 
     @property
     def native_value(self) -> str | None:

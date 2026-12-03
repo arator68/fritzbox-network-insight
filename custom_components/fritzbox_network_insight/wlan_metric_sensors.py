@@ -61,3 +61,25 @@ def metric_observation(rows: list[dict[str, Any]], metric: str) -> dict[str, Any
                 ),
             }
     return None
+
+
+def existing_wlan_entities(entries, platform: str, visible_metrics):
+    """Recover supported WLAN identities from this entry's active registry records.
+
+    Registry existence preserves entity identity, never proves a measurement.
+    Deleted records and retired legacy metric keys must not be resurrected.
+    """
+    metrics, metadata = set(), set()
+    for entry in entries:
+        if entry.domain != "sensor" or entry.platform != platform:
+            continue
+        match = re.fullmatch(r"host_([0-9a-f]{12})_wlan_(.+)", entry.unique_id)
+        if match is None:
+            continue
+        compact, key = match.groups()
+        mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
+        if key in visible_metrics:
+            metrics.add((mac, key))
+        elif key in ("connection_band", "connection_peer"):
+            metadata.add((mac, key.removeprefix("connection_")))
+    return metrics, metadata
