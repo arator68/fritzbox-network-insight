@@ -121,6 +121,12 @@
     if (part.length) parts.push(part);
     return parts;
   }
+  function historyScale(points) {
+    const peak=points.reduce((max,p)=>Math.max(max,p.rx??0,p.tx??0),0);
+    const raw=Math.max(peak,0.001)/4, magnitude=10**Math.floor(Math.log10(raw));
+    const step=[1,2,2.5,5,10].map(v=>v*magnitude).find(v=>v>=raw)||10*magnitude;
+    return {step,max:step*4,peak};
+  }
   class SwitchCard extends HTMLElement {
     constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false;}
     setConfig(config) {
@@ -138,8 +144,13 @@
     static getConfigElement(){return document.createElement(EDITOR_TAG);}
     getCardSize(){return 8;}
     getGridOptions(){return {columns:"full",rows:"auto"};}
-    connectedCallback(){this._schedule();}
-    disconnectedCallback(){this._token++; this._loading=false; this._signature="";}
+    connectedCallback(){
+      if(typeof ResizeObserver!=="undefined"&&!this._resize){
+        this._resize=new ResizeObserver(()=>this._schedule());this._resize.observe(this);
+      }
+      this._schedule();
+    }
+    disconnectedCallback(){this._resize?.disconnect();this._resize=null;this._token++; this._loading=false; this._signature="";}
     set hass(value){this._hass=value;this._schedule();}
     _t(k){return TEXT[lang(this._hass)][k]||k;}
     _fmt(v,unit=""){return v===null||v===undefined?"—":new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:2}).format(v)+(unit?" "+unit:"");}
@@ -158,7 +169,7 @@
       const selected=ports.find(s=>s.entity_id===this._selected);
       if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
       const current=ports.find(s=>s.entity_id===this._selected);
-      const signature=JSON.stringify([lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history]);
+      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -215,15 +226,29 @@
       if(this._historyError)return '<p class="muted">'+t("historyError")+'</p>';
       if(!h)return '<p class="muted">'+t("load")+'</p>';
       if(!h.points.some(p=>p.rx!==null||p.tx!==null))return '<p class="muted">'+t("noHistory")+'</p>';
-      const max=Math.max(1,...h.points.flatMap(p=>[p.rx??0,p.tx??0]));
-      const x=p=>42+550*(p.t-h.start)/(h.end-h.start), y=v=>110-92*v/max;
+      const width=Math.max(280,Math.round((this.clientWidth||600)-60)),height=220;
+      const left=65,right=width-12,top=18,bottom=height-32;
+      const {max,step}=historyScale(h.points);
+      const x=p=>left+(right-left)*(p.t-h.start)/(h.end-h.start), y=v=>bottom-(bottom-top)*v/max;
+      const precision=Math.min(6,Math.max(0,Math.ceil(-Math.log10(step))+1));
+      const format=v=>new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:precision}).format(v);
       const traces=["rx","tx"].map(key=>segments(h.points,key).map(part=>{
         const color=key==="rx"?"#00c4ef":"#65df86";
-        return part.length===1?'<circle cx="'+x(part[0])+'" cy="'+y(part[0][key])+'" r="2" fill="'+color+'"/>':'<polyline fill="none" stroke="'+color+'" stroke-width="1.7" points="'+part.map(p=>x(p).toFixed(2)+","+y(p[key]).toFixed(2)).join(" ")+'"/>';
+        const coords=part.map(p=>x(p).toFixed(2)+","+y(p[key]).toFixed(2)).join(" ");
+        return part.length===1?'<circle cx="'+x(part[0])+'" cy="'+y(part[0][key])+'" r="2" fill="'+color+'"/>':
+          '<polygon points="'+x(part[0])+','+bottom+' '+coords+' '+x(part[part.length-1])+','+bottom+'" fill="'+color+'" opacity=".10"/><polyline fill="none" stroke="'+color+'" stroke-width="1.5" stroke-linejoin="round" points="'+coords+'"/>';
       }).join("")).join("");
-      const ticks=[0,.5,1].map(f=>'<line x1="42" x2="592" y1="'+y(max*f)+'" y2="'+y(max*f)+'" stroke="#28485b"/><text x="36" y="'+(y(max*f)+4)+'" text-anchor="end">'+esc(this._fmt(max*f))+'</text>').join("");
-      const times=[0,.5,1].map(f=>'<text x="'+(42+550*f)+'" y="130" text-anchor="'+(f===0?"start":f===1?"end":"middle")+'">'+esc(new Date(h.start+(h.end-h.start)*f).toLocaleTimeString(lang(this._hass),{hour:"2-digit",minute:"2-digit"}))+'</text>').join("");
-      return '<svg class="history" viewBox="0 0 604 136" role="img" aria-label="'+t("history")+' (Mbit/s)">'+ticks+traces+times+'</svg><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>Mbit/s</span></div>';
+      const ticks=Array.from({length:5},(_,i)=>'<line x1="'+left+'" x2="'+right+'" y1="'+y(step*i)+'" y2="'+y(step*i)+'" stroke="#28485b"/><text x="'+(left-8)+'" y="'+(y(step*i)+4)+'" text-anchor="end">'+esc(format(step*i))+'</text>').join("");
+      const intervals=Math.max(2,Math.min(12,Math.floor((right-left)/90)));
+      const times=Array.from({length:intervals+1},(_,i)=>{
+        const f=i/intervals,px=left+(right-left)*f;
+        return '<line x1="'+px+'" x2="'+px+'" y1="'+top+'" y2="'+bottom+'" stroke="#28485b" opacity=".45"/><text x="'+px+'" y="'+(bottom+19)+'" text-anchor="'+(i===0?"start":i===intervals?"end":"middle")+'">'+esc(new Date(h.start+(h.end-h.start)*f).toLocaleTimeString(lang(this._hass),{hour:"2-digit",minute:"2-digit"}))+'</text>';
+      }).join("");
+      const peaks=["rx","tx"].map(key=>{
+        const values=h.points.filter(p=>p[key]!==null).map(p=>p[key]);
+        return values.length?format(values.reduce((m,v)=>Math.max(m,v),0)):"—";
+      });
+      return '<div class="history-summary"><span class="rx-text">RX · '+esc(peaks[0])+' Mbit/s max.</span><span class="tx-text">TX · '+esc(peaks[1])+' Mbit/s max.</span></div><svg class="history" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+t("history")+' (Mbit/s)"><text x="4" y="12">Mbit/s</text>'+ticks+times+traces+'</svg><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span></div>';
     }
   }
   const EDITOR_TAG=TAG+"-editor";
@@ -280,7 +305,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
 .green-dot,.tx-text{color:#65df86}.amber-dot{color:#e8bc5c}.gray-dot{color:#9aafbe}.rx-text{color:#00c4ef}
 .stats,.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.stats>div,.detail-grid>div{border:1px solid var(--sm-line);border-radius:8px;background:var(--sm-panel);padding:8px;display:grid;gap:4px}.stats strong{font-size:20px;color:var(--sm-cyan)}.detail-grid strong{font-size:14px;overflow-wrap:anywhere}
 .bar-scroll{overflow:auto}.bars{display:flex;min-width:max-content;gap:4px;padding:6px 1px;border-bottom:1px solid var(--sm-line);background:repeating-linear-gradient(to top,transparent 0 24px,#254457 24px 25px)}
-.bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;display:block}.history text{font-size:9px;fill:var(--sm-muted)}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
+.bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;height:auto;max-height:240px;display:block}.history text{font-size:11px;fill:var(--sm-muted)}.history-summary{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;padding:4px 0 8px}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
 @media(max-width:600px){ha-card{padding:10px}.section{padding:8px}.ports{grid-template-columns:repeat(auto-fit,minmax(45px,1fr))}}
 `;
   if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,SwitchCardEditor);
@@ -288,5 +313,5 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Switch Monitor",description:"Read-only SNMP port monitoring",preview:false});
   // Expose pure helpers only to the dependency-free Node regression harness.
-  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime};
+  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime,historyScale};
 })();

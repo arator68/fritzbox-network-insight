@@ -10,6 +10,40 @@ class RefreshDiagnostics:
         self.records = {}
         self._started = {}
         self._cleanup = {}
+        self._cycle = {}
+        self._cycle_started = None
+        self._cycle_previous_start = None
+        self._cycle_phase = None
+
+    def begin_cycle(self):
+        now = monotonic()
+        interval = None if self._cycle_previous_start is None else round(now - self._cycle_previous_start, 3)
+        self._cycle_previous_start = now
+        self._cycle_started = now
+        self._cycle_phase = None
+        self._cycle = {"started_at": datetime.now(timezone.utc).isoformat(),
+                       "result": "running", "phases_seconds": {}}
+        if interval is not None:
+            self._cycle["start_interval_seconds"] = interval
+
+    def mark_cycle(self, phase):
+        if self._cycle_started is None:
+            return
+        now = monotonic()
+        if self._cycle_phase is not None:
+            name, started = self._cycle_phase
+            phases = self._cycle["phases_seconds"]
+            phases[name] = round(phases.get(name, 0) + now - started, 3)
+        self._cycle_phase = (phase, now)
+
+    def finish_cycle(self, result):
+        if self._cycle_started is None:
+            return
+        self.mark_cycle("completed")
+        self._cycle.update(result=result, completed_at=datetime.now(timezone.utc).isoformat(),
+                           duration_seconds=round(monotonic() - self._cycle_started, 3))
+        self._cycle_started = None
+        self._cycle_phase = None
 
     def set_cleanup(self, result):
         self._cleanup = dict(result)
@@ -58,6 +92,10 @@ class RefreshDiagnostics:
         if successes:
             result["last_success"] = max(successes)
         result["targets"] = {key: dict(row) for key, row in sorted(records.items())}
-        if source == "tr064" and self._cleanup:
-            result["cleanup"] = dict(self._cleanup)
+        if source == "tr064":
+            if self._cleanup:
+                result["cleanup"] = dict(self._cleanup)
+            if self._cycle:
+                result["refresh_cycle"] = {**self._cycle,
+                    "phases_seconds": dict(self._cycle["phases_seconds"])}
         return result

@@ -212,7 +212,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.update = ns[fn.name]
         self.coordinator = NS(_device_lifecycle_lock=asyncio.Lock(), retired_macs={A},
                               _missing_devices=model.MissingDeviceTracker(),
-                              refresh_diagnostics=NS(set_cleanup=Mock()),
+                              refresh_diagnostics=NS(set_cleanup=Mock(), begin_cycle=Mock(), mark_cycle=Mock(), finish_cycle=Mock()),
                               _async_collect_data=AsyncMock(return_value={B: {"active": False}}),
                               _publish_connection_views=Mock())
 

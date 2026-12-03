@@ -618,66 +618,80 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             return
         async with self._snmp_scan_lock:
             self._snmp_last_attempt = monotonic()
-            adapter = SnmpDiscoveryAdapter(configured)
-            for mac in sorted(configured):
-                if not configured[mac].get("enabled", True):
-                    continue
-                host = hosts.get(mac)
-                if not host:
-                    continue
-                self.refresh_diagnostics.attempt("snmp", mac)
-                switch = (mac in self.fdb_observations or host.get("device_type") == "switch"
-                          or (self.data or {}).get(mac, {}).get("device_type") == "switch")
-                if switch:
-                    self.refresh_diagnostics.attempt("fdb", mac)
-                phase = "snmp_request"
-                snmp_succeeded = False
+            # Read at most two different targets concurrently, with separate
+            # worker adapters. All state application and persistence stays serial.
+            targets = [(mac, hosts[mac]) for mac in sorted(configured)
+                       if configured[mac].get("enabled", True) and mac in hosts]
+            async def read_target(mac, host):
+                adapter = SnmpDiscoveryAdapter(configured)
                 try:
-                    self._topology_refresh.note_attempt(mac, monotonic())
                     evidence = await asyncio.wait_for(adapter.async_discover(host), timeout=15)
-                    if evidence is None:
-                        progress = getattr(adapter, "progress", {}).get(mac, {})
-                        diagnostic = {"phase": phase, "worker_phase": progress.get("phase"),
-                                      "error_type": progress.get("error_type"), "reason": progress.get("reason")}
-                        self.refresh_diagnostics.finish("snmp", mac, result="no_response", **diagnostic)
-                        if switch:
-                            self.refresh_diagnostics.finish("fdb", mac, result="no_response", **diagnostic)
-                        continue
-                    phase = "response_processing"
-                    details = adapter.results.get(mac, {})
-                    response = adapter.responses.get(mac)
-                    if response is not None:
-                        self._device_status.record_snmp(mac, response)
-                    snmp_succeeded = response is not None
-                    self.refresh_diagnostics.finish("snmp", mac, result="success" if snmp_succeeded else "no_response", phase="snmp_request")
-                    if not switch and details.get("fdb_status") == "ok":
-                        switch = True
-                        self.refresh_diagnostics.attempt("fdb", mac)
-                    if switch:
-                        # Only a valid accepted FDB snapshot counts as success below.
-                        self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
-                    # LLDP, FDB, identity and port telemetry have independent
-                    # success criteria. The regular scan publishes only once.
-                    phase = "apply_and_persist_discovery"
-                    fdb_accepted = await self.async_record_manual_discovery(
-                        mac, status="responded", requested=1, checked=1,
-                        protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
-                    )
-                    if fdb_accepted:
-                        phase = "resolve_refresh_event"
-                        self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
-                        if switch:
-                            self.refresh_diagnostics.finish("fdb", mac)
+                    return adapter, evidence, None
                 except Exception as err:
-                    progress = getattr(adapter, "progress", {}).get(mac, {})
-                    diagnostic = {"phase": phase, "error_type": type(err).__name__,
-                                  "worker_phase": progress.get("phase")}
-                    if not snmp_succeeded:
-                        self.refresh_diagnostics.finish("snmp", mac, result="failed", **diagnostic)
-                    if switch:
-                        self.refresh_diagnostics.finish("fdb", mac, result="failed", **diagnostic)
-                    _LOGGER.warning("Automatic SNMP topology refresh failed for %s: phase=%s type=%s worker=%s",
-                                    mac, phase, type(err).__name__, progress.get("phase"))
+                    return adapter, None, err
+
+            for offset in range(0, len(targets), 2):
+                batch = targets[offset:offset+2]
+                for mac, host in batch:
+                    self.refresh_diagnostics.attempt("snmp", mac)
+                    self._topology_refresh.note_attempt(mac, monotonic())
+                readings = await asyncio.gather(*(read_target(mac, host) for mac, host in batch))
+                for (mac, host), (adapter, evidence, read_error) in zip(batch, readings):
+                    await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts)
+
+    async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts):
+        switch = (mac in self.fdb_observations or host.get("device_type") == "switch"
+                  or (self.data or {}).get(mac, {}).get("device_type") == "switch")
+        if switch:
+            self.refresh_diagnostics.attempt("fdb", mac)
+        phase = "snmp_request"
+        snmp_succeeded = False
+        try:
+            if read_error is not None:
+                raise read_error
+            if evidence is None:
+                progress = getattr(adapter, "progress", {}).get(mac, {})
+                diagnostic = {"phase": phase, "worker_phase": progress.get("phase"),
+                              "error_type": progress.get("error_type"), "reason": progress.get("reason")}
+                self.refresh_diagnostics.finish("snmp", mac, result="no_response", **diagnostic)
+                if switch:
+                    self.refresh_diagnostics.finish("fdb", mac, result="no_response", **diagnostic)
+                return
+            phase = "response_processing"
+            details = adapter.results.get(mac, {})
+            response = adapter.responses.get(mac)
+            if response is not None:
+                self._device_status.record_snmp(mac, response)
+            snmp_succeeded = response is not None
+            self.refresh_diagnostics.finish("snmp", mac, result="success" if snmp_succeeded else "no_response", phase="snmp_request")
+            if not switch and details.get("fdb_status") == "ok":
+                switch = True
+                self.refresh_diagnostics.attempt("fdb", mac)
+            if switch:
+                # Only a valid accepted FDB snapshot counts as success below.
+                self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
+            # LLDP, FDB, identity and port telemetry have independent
+            # success criteria. The regular scan publishes only once.
+            phase = "apply_and_persist_discovery"
+            fdb_accepted = await self.async_record_manual_discovery(
+                mac, status="responded", requested=1, checked=1,
+                protocols=("snmp",), details=details, publish=False, scan_hosts=hosts,
+            )
+            if fdb_accepted:
+                phase = "resolve_refresh_event"
+                self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
+                if switch:
+                    self.refresh_diagnostics.finish("fdb", mac)
+        except Exception as err:
+            progress = getattr(adapter, "progress", {}).get(mac, {})
+            diagnostic = {"phase": phase, "error_type": type(err).__name__,
+                          "worker_phase": progress.get("phase")}
+            if not snmp_succeeded:
+                self.refresh_diagnostics.finish("snmp", mac, result="failed", **diagnostic)
+            if switch:
+                self.refresh_diagnostics.finish("fdb", mac, result="failed", **diagnostic)
+            _LOGGER.warning("Automatic SNMP topology refresh failed for %s: phase=%s type=%s worker=%s",
+                            mac, phase, type(err).__name__, progress.get("phase"))
 
     async def _async_refresh_event_switches(self, hosts, configured) -> None:
         """Refresh only affected switch FDB/IF-MIB; preserve independent identity data."""
@@ -770,6 +784,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Retire missing devices only after a fully successful coordinator cycle."""
         async with self._device_lifecycle_lock:
+            self.refresh_diagnostics.begin_cycle()
             self.retired_macs.clear()
             basis_only = getattr(self, "_startup_basis_only", False)
             follow_up = not basis_only and getattr(self, "_startup_needs_full_refresh", False)
@@ -779,6 +794,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             try:
                 indexed = await self._async_collect_data()
             except BaseException:
+                self.refresh_diagnostics.finish_cycle("failed")
                 self._missing_devices.reset()
                 self.refresh_diagnostics.set_cleanup({"result": "scan_failed", "pending": {}})
                 if follow_up and startup is not None:
@@ -786,9 +802,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 raise
             if basis_only:
                 # A partial scan must not count towards automatic retirement.
+                self.refresh_diagnostics.mark_cycle("publish")
                 self._publish_connection_views(indexed)
+                self.refresh_diagnostics.finish_cycle("startup_basis")
                 return indexed
             try:
+                self.refresh_diagnostics.mark_cycle("device_cleanup")
                 if startup is not None:
                     startup.mark_refresh("device_cleanup")
                 await async_cleanup_missing_devices(self, indexed)
@@ -797,7 +816,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.refresh_diagnostics.set_cleanup({"result": "cleanup_failed",
                                                       "pending": dict(self._missing_devices.counts)})
                 _LOGGER.exception("Automatic device cleanup failed; will retry")
+            self.refresh_diagnostics.mark_cycle("publish")
             self._publish_connection_views(indexed)
+            self.refresh_diagnostics.finish_cycle("success")
             if follow_up:
                 self._startup_needs_full_refresh = False
                 if startup is not None:
@@ -810,7 +831,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         # Do not generate presence-transition events from a provisional snapshot.
         previous = None if getattr(self, "_startup_needs_full_refresh", False) else self.data
         startup = getattr(self, "startup_diagnostics", None)
-        mark = startup.mark_refresh if startup is not None else lambda _name: None
+        def mark(name):
+            self.refresh_diagnostics.mark_cycle(name)
+            if startup is not None:
+                startup.mark_refresh(name)
         mark("tr064")
         self.refresh_diagnostics.attempt("tr064")
         try:

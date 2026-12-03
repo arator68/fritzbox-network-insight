@@ -53,7 +53,8 @@ front-panel placement.
 - Select 1/6/24 hours and load the selected port's history through the HA
   history endpoint with attributes. Recorder must retain these attributes;
   history may be absent. Missing readings and gaps are not interpolated.
-  No polling of historical data in the background.
+  No polling of historical data in the background. The graph uses a compact responsive height,
+  rounded linear scale, separate RX/TX peak labels and actual sampled gaps.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.
 - Future work: verified hardware-specific port layout
