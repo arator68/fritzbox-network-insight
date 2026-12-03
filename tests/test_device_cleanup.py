@@ -215,6 +215,34 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
                               refresh_diagnostics=NS(set_cleanup=Mock()),
                               _async_collect_data=AsyncMock(return_value={B: {"active": False}}))
 
+    async def test_startup_basis_defers_cleanup_until_full_refresh(self):
+        self.coordinator._startup_basis_only = True
+        self.coordinator._startup_needs_full_refresh = True
+        self.coordinator.startup_diagnostics = Mock()
+        await self.update(self.coordinator)
+        self.cleanup.assert_not_awaited()
+        self.coordinator.startup_diagnostics.begin_follow_up.assert_not_called()
+        self.assertTrue(self.coordinator._startup_needs_full_refresh)
+        self.coordinator._startup_basis_only = False
+        await self.update(self.coordinator)
+        self.cleanup.assert_awaited_once()
+        self.coordinator.startup_diagnostics.begin_follow_up.assert_called_once()
+        self.coordinator.startup_diagnostics.end_follow_up.assert_called_once_with("completed")
+        self.assertFalse(self.coordinator._startup_needs_full_refresh)
+        await self.update(self.coordinator)
+        self.coordinator.startup_diagnostics.begin_follow_up.assert_called_once()
+
+    async def test_failed_follow_up_remains_pending_for_retry(self):
+        self.coordinator._startup_basis_only = False
+        self.coordinator._startup_needs_full_refresh = True
+        self.coordinator.startup_diagnostics = Mock()
+        self.coordinator._async_collect_data.side_effect = OSError("unreachable")
+        with self.assertRaises(OSError):
+            await self.update(self.coordinator)
+        self.cleanup.assert_not_awaited()
+        self.assertTrue(self.coordinator._startup_needs_full_refresh)
+        self.coordinator.startup_diagnostics.end_follow_up.assert_called_once_with("failed")
+
     async def test_cleanup_after_complete_collection(self):
         self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})
         self.cleanup.assert_awaited_once_with(self.coordinator, {B: {"active": False}})

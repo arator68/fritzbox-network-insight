@@ -68,6 +68,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     startup.mark("first_refresh")
     startup.begin_refresh()
+    startup.expect_follow_up()
+    coordinator._startup_basis_only = True
+    coordinator._startup_needs_full_refresh = True
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryAuthFailed:
@@ -83,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ) from err
 
     finally:
+        coordinator._startup_basis_only = False
         startup.end_refresh()
 
     startup.mark("register_services_and_card")
@@ -320,6 +324,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(options_updated))
     startup.finish()
     _LOGGER.info("FRITZ!Box Network Insight setup timing: %s", startup.snapshot())
+    # Config-entry-owned background work does not delay HA startup and is
+    # cancelled by HA on unload. Use the normal coordinator refresh path.
+    entry.async_create_background_task(
+        hass, coordinator.async_refresh(), f"{DOMAIN}_startup_follow_up",
+        eager_start=False,
+    )
     return True
 
 

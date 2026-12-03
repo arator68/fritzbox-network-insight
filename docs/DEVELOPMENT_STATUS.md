@@ -13,6 +13,8 @@
 
 - Kandidat #1638: Discovery-Rohdaten von Recorder ausgeschlossen, Live-Daten unverändert; im Nutzerprotokoll nach Neustart keine erneute Recorder-Warnung. Verbleibende HA-Setup-Warnung: neue entry-spezifische Diagnose `startup_duration` misst Gesamtdauer, Setup-Phasen und die Abschnitte des ersten Coordinator-Refreshs; bleibt bis zum nächsten Setup unverändert. Messung rein diagnostisch, keine Änderung der Abfragereihenfolge, Intervalle oder Topologie. Phasen sind inklusive lokaler Verarbeitung und bei optionalen, übersprungenen Abfragen ggf. nahezu null; verschachtelte Refresh-Zeiten nicht zur Gesamtdauer addieren. CI und Praxismessung offen.
 
+- Praxismessung #1641, FRITZ!Box 7590 AX: Setup 53,752 s, erster Refresh 52,114 s; TR-064 8,620 s, WLAN 11,772 s, Repeater 10,773 s, Mesh einschließlich Eventvorbereitung 10,025 s, SNMP 5,497 s, TP-Link 3,048 s, ICMP 2,003 s, Live-Port 0,285 s. Optimierung: erster Refresh beschränkt auf TR-064, Mesh und lokale Anreicherung; optionale Netzwerkabfragen anschließend über normalen Coordinator-Refresh in HA-ConfigEntry-Hintergrundtask (bei Unload automatisch abgebrochen). Einmalige erneute TR-064-Abfrage zur aktuellen MAC/IP-Validierung; Mesh folgt bestehender Intervalllogik. Inaktiv laut TR-064 und für unabhängige Prüfung ausgewählt: bis zur ersten ergänzenden Abfrage unbekannt statt vorläufig offline; Rohbeobachtung bleibt erhalten. Keine Cleanup-Zählung im Basisscan, keine künstlichen Statuswechsel-Events aus vorläufigem Snapshot. Diagnose misst Setup und Follow-up getrennt, Ergebnis completed bedeutet abgeschlossener Zyklus, nicht Erfolg jedes Protokolls; reguläre Intervalle unverändert. CI und Praxistest offen.
+
 ---
 
 # Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)
