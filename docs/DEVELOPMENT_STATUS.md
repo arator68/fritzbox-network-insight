@@ -1,3 +1,11 @@
+# Entwicklungsbeginn 0.3.0 (03.12.2026)
+
+- Stabile Version 0.2.0 am 03.12.2026 um 15:34:37 UTC veröffentlicht; GitHub latest und reguläres Release bestätigt. Tag 0.2.0 und main: `5a475a88cf4de0754d61d82c5b1c08f0c2c625a9`, Validate #1658/#1659 erfolgreich, 556 Tests. Marketplace zeigte 0.2.0 als Update für den dort vermerkten Stand 0.2.0-dev.1623 und anschließend als installiert/eingerichtet. Separater Neustart und Logprüfung nach diesem Marketplace-Update nicht dokumentiert; vorheriger Kandidat mit identischem Integrationscode praktisch getestet.
+- Develop übernimmt den stabilen Commit einschließlich vollständiger Historie und wechselt atomar auf Manifestbasis 0.3.0-dev.1; Entwicklungshilfe wieder auf develop. Stabiles main, Tag und Release unverändert. Release-Checkliste behält alle nicht nachgewiesenen Prüfungen offen.
+- Nächste Funktion: separate Switch Monitor Card; kein Bestandteil von 0.2.0. Vorbereiteter Feature-Branch wird auf die neue Basis abgeglichen, anschließend isoliert validiert. Keine Änderung der Topologie-Auflösungsregeln.
+
+---
+
 # Release-Vorbereitung 0.2.0 (03.12.2026)
 
 - Funktionsstand eingefroren auf develop `0546c48fc90ba328b59b4c5f0b859ac748d72c03`; release/0.2.0 übernimmt zusätzlich die Historie des geprüften main-Heads `556f6d86a5a7981f340de9c9a1366c1446abb5bd`. Drei main-exklusive Dateiunterschiede (hacs.json und beide Icons) bereits byteidentisch im develop; neuere zweisprachige README aus develop bewusst beibehalten.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 – development
+
+- Development resumed from the published stable 0.2.0 baseline. New features remain isolated until validated.
+
 ## 0.2.0 – first regular release
 
 - Local FRITZ!Box TR-064 device discovery, MAC-based identity, status and router metrics.

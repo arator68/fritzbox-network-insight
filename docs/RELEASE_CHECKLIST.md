@@ -1,6 +1,6 @@
 # Release checklist – 0.2.0
 
-Status: practically tested release candidate #1654 (`96180f2`); maintainer agreed to prepare the stable release draft on 2026-12-03. Public release still requires explicit approval.
+Status: 0.2.0 published on 2026-12-03 at 15:34:37 UTC after maintainer approval; GitHub latest confirmed. Tag and validated main commit 5a475a88cf4de0754d61d82c5b1c08f0c2c625a9. Validate #1658/#1659 successful. Marketplace offered 0.2.0 and reported it installed after update. Post-Marketplace restart/log check, independent clean install and all unchecked items below remain unverified.
 
 Latest evidence (2026-12-03): Validate #1654 passed all 556 tests, Hassfest and candidate packaging. Installed candidate and restarted HA: setup 25.114 s, 71 devices, 1022 entities (1018 before restart; exact additional IDs not identified), 65 online / 6 offline, 64 connections, all six network components and expected map topology visible. Filtered integration log showed no problems after restart. Previous candidate #1647 ran for several hours: only four intentional redundant LAN deletions remained in the deleted registry since 08:00 UTC; one 2.037 s connection_type update warning prompted the shared connection-view optimization. Its long-term effect has not yet been measured. Earlier #1645 passed native reauth/reconfigure. The maintainer agreed to proceed without another multi-hour run; the full 24-hour observation and separate clean installation remain unperformed.
 
@@ -30,7 +30,7 @@ Unchecked items are not claimed as passed. Maintainer approval to prepare a draf
 - [ ] Verify desktop and tablet UI and language switching; check rendered public README screenshots.
 - [x] Prepare stable installation and update documentation; review final rendered version before publication.
 
-## Stable publication (only after approval)
+## Stable publication (historical procedure; completed steps 1–3 and public publication in step 4, Marketplace update shown installed; remaining verification as noted)
 
 1. Merge the reviewed release branch into main; do not force-push or rewrite history.
 2. Check the exact main commit and its successful validation.
