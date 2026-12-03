@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Version 0.2.0 ist der erste reguläre Release-Kandidat; bis zur Veröffentlichung ausschließlich gezielt ausgewählte, getestete Vorabversionen nutzen. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Version 0.2.0 ist die erste veröffentlichte reguläre Version. Die Entwicklung von 0.3.0 erfolgt getrennt. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -93,7 +93,7 @@ Der native Marketplace erfordert Home Assistant ab Version 2026.11.
 
    `https://github.com/arator68/fritzbox-network-insight`
 
-3. Verbinde GitHub, falls erforderlich. Für den normalen Betrieb **Vorabversionen einschließen** deaktiviert lassen und eine veröffentlichte reguläre Version wählen. Vorabversionen nur für bewusste Entwicklungstests aktivieren. Vor Veröffentlichung des ersten regulären Releases ist noch keine stabile Version verfügbar.
+3. Verbinde GitHub, falls erforderlich. Für den normalen Betrieb **Vorabversionen einschließen** deaktiviert lassen und eine veröffentlichte reguläre Version wählen. Vorabversionen nur für bewusste Entwicklungstests aktivieren.
 4. Installiere die ausgewählte Version und starte Home Assistant neu. Bei Neueinrichtung füge unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **FRITZ!Box Network Insight** hinzu und konfiguriere die FRITZ!Box-Adresse und den berechtigten TR-064-Benutzer.
 5. Weitere Versionen können im Marketplace oder unter **Einstellungen → Updates** nach Aktualisierung der Repository-Informationen ausgewählt werden.
 

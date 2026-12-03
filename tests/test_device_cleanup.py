@@ -213,7 +213,8 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator = NS(_device_lifecycle_lock=asyncio.Lock(), retired_macs={A},
                               _missing_devices=model.MissingDeviceTracker(),
                               refresh_diagnostics=NS(set_cleanup=Mock()),
-                              _async_collect_data=AsyncMock(return_value={B: {"active": False}}))
+                              _async_collect_data=AsyncMock(return_value={B: {"active": False}}),
+                              _publish_connection_views=Mock())
 
     async def test_startup_basis_defers_cleanup_until_full_refresh(self):
         self.coordinator._startup_basis_only = True
@@ -221,6 +222,7 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.startup_diagnostics = Mock()
         await self.update(self.coordinator)
         self.cleanup.assert_not_awaited()
+        self.coordinator._publish_connection_views.assert_called_once_with({B: {"active": False}})
         self.coordinator.startup_diagnostics.begin_follow_up.assert_not_called()
         self.assertTrue(self.coordinator._startup_needs_full_refresh)
         self.coordinator._startup_basis_only = False
@@ -242,10 +244,12 @@ class CoordinatorLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.cleanup.assert_not_awaited()
         self.assertTrue(self.coordinator._startup_needs_full_refresh)
         self.coordinator.startup_diagnostics.end_follow_up.assert_called_once_with("failed")
+        self.coordinator._publish_connection_views.assert_not_called()
 
     async def test_cleanup_after_complete_collection(self):
         self.assertEqual(await self.update(self.coordinator), {B: {"active": False}})
         self.cleanup.assert_awaited_once_with(self.coordinator, {B: {"active": False}})
+        self.coordinator._publish_connection_views.assert_called_once_with({B: {"active": False}})
         self.assertEqual(self.coordinator.retired_macs, set())
 
     async def test_failed_collection_resets_and_never_removes(self):

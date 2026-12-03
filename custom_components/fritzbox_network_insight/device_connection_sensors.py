@@ -8,7 +8,6 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .connection_details import connection_details
 from .lan_port_metadata import lan_port_reading
 from .coordinator import FritzBoxDataUpdateCoordinator
 
@@ -45,8 +44,7 @@ class FritzBoxDeviceConnectionSensor(
         if self._field == "role":
             kind = str(host.get("device_type") or "").strip().lower()
             return {"router": "Router", "switch": "Switch", "repeater": "Repeater", "access_point": "Access Point", "access point": "Access Point"}.get(kind, "Endgerät"), {"device_type_source": host.get("device_type_source")}
-        snapshot = self.coordinator.get_combined_topology_snapshot()
-        connection = connection_details(self._mac, host, snapshot)
+        snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
         kind = connection.get("connection_type")
         # The router itself may lack an interface_type in the TR-064 host list.
         # Only a unique, explicitly confirmed LLDP link can establish LAN.

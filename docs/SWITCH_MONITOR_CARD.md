@@ -48,7 +48,8 @@ front-panel placement.
 
 ## Test status
 
-Initial implementation for isolated feature branch. Node data-contract
-tests and normal validation must pass; desktop/tablet rendering and
-Recorder history require a real HA test. Do not install during the
-0.2.0 stability observation. No merge or publication authorized.
+Initial feature implementation passed Validate #1651. The branch now includes
+the published 0.2.0 baseline and the 0.3.0 development base. Validate the
+updated branch before a manual feature pre-release. Desktop/tablet rendering
+and Recorder history still require a real HA test. Do not merge the feature
+into develop until those tests are complete. Stable 0.2.0 is unchanged.

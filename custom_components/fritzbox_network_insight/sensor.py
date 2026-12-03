@@ -26,7 +26,6 @@ from .entity_id_migration import (
 )
 from .discovery_result import ManualDiscoveryResultSensor, DiscoveryTimestampSensor
 from .wlan_device_attributes import wlan_details_attribute
-from .connection_details import connection_details
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
 from .wlan_metric_sensors import WLAN_METRICS, metric_observation, existing_wlan_entities
@@ -608,8 +607,8 @@ class FritzBoxHostStatusSensor(
                         self.coordinator.repeater_raw_store.summary(configured_host)
                     )
                     break
-        snapshot = self.coordinator.get_combined_topology_snapshot()
-        attributes["connection_details"] = connection_details(self._mac, host, snapshot)
+        snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
+        attributes["connection_details"] = connection
         if attributes["active"] is True:
             avm_metrics = avm_lan_metrics(self._mac, attributes["connection_details"],
                                           snapshot, self.coordinator.device_details)

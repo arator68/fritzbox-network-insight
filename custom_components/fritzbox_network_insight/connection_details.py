@@ -202,3 +202,25 @@ def connection_details(
             "selected_connection": selected,
         })
     return result
+
+
+class PublishedConnectionViews:
+    """One read-only per-MAC projection for a successful publication.
+
+    The combined snapshot is replaced, not mutated, by CombinedTopologyCache.
+    Build all views before swapping the published pair. Sensor reads must not
+    compare or scan the topology again. Manual publication uses the same path
+    even when the host dictionary was updated in place.
+    """
+
+    def __init__(self) -> None:
+        self._published: tuple[dict[str, Any], dict[str, dict[str, Any]]] = ({}, {})
+
+    def publish(self, hosts: Mapping[str, Mapping[str, Any]], snapshot: dict[str, Any]) -> None:
+        views = {mac: connection_details(mac, host, snapshot) for mac, host in hosts.items()}
+        self._published = (snapshot, views)
+
+    def view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        snapshot, views = self._published
+        # A retired or not-yet-published MAC carries no connection evidence.
+        return snapshot, views.get(mac, {})
