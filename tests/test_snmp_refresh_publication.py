@@ -71,7 +71,8 @@ class SnmpRefreshPublicationTests(unittest.IsolatedAsyncioTestCase):
             _topology_refresh=SimpleNamespace(record=Mock()),
             _record_snmp_identity=Mock(return_value=True), _async_save_identifications=AsyncMock(),
             async_save_discovery_summary=AsyncMock(), _async_save_port_telemetry=AsyncMock(),
-            _apply_device_status=Mock(), async_update_listeners=Mock(),
+            _apply_device_status=Mock(), _publish_connection_views=Mock(),
+            async_update_listeners=Mock(),
             topology_store=SimpleNamespace(async_save=AsyncMock()),
             fdb_topology_store=SimpleNamespace(async_save=AsyncMock()),
             port_history_store=SimpleNamespace(async_save=AsyncMock()))
@@ -95,6 +96,7 @@ class SnmpRefreshPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.c.discovery_results[SW]["port_telemetry_observed_at"], OLD)
         self.c._port_status_monitor.record_snapshot.assert_not_called()
         self.c.async_update_listeners.assert_not_called()
+        self.c._publish_connection_views.assert_not_called()
 
     async def test_failed_lldp_preserves_port16_while_fdb_updates(self):
         accepted = await self.apply({"lldp_status": "timeout", "lldp_neighbors": "[]",
@@ -143,11 +145,16 @@ class SnmpRefreshPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.c.async_update_listeners.assert_not_called()
 
     async def test_manual_no_response_retains_port_data_and_publishes_once(self):
+        publication = Mock()
+        publication.attach_mock(self.c._publish_connection_views, "views")
+        publication.attach_mock(self.c.async_update_listeners, "listeners")
         await self.apply({}, publish=True, protocols=())
         self.assertEqual(self.c.topology_observations[SW], self.old_links)
         self.assertEqual(self.c.discovery_results[SW]["port_telemetry_observed_at"], OLD)
         self.c._async_save_port_telemetry.assert_not_awaited()
         self.c.async_update_listeners.assert_called_once()
+        self.c._publish_connection_views.assert_called_once_with(self.hosts)
+        self.assertEqual([call[0] for call in publication.mock_calls], ["views", "listeners"])
         self.c._port_status_monitor.record_snapshot.assert_not_called()
 
     def test_automatic_scan_defers_publication(self):
