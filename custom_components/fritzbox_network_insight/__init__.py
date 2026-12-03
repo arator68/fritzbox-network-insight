@@ -310,6 +310,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             domain_data.pop(entry.entry_id, None)
             if not domain_data:
                 hass.data.pop(DOMAIN, None)
+                hass.services.async_remove(DOMAIN, "device_details_diagnostics")
                 hass.services.async_remove(DOMAIN, "switch_monitoring_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")
                 hass.services.async_remove(DOMAIN, "repeater_client_raw_diagnostics")
@@ -333,6 +334,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.fdb.{entry.entry_id}",
         f"{DOMAIN}.port_history.{entry.entry_id}",
         f"{DOMAIN}.discovery_results.{entry.entry_id}",
+        f"{DOMAIN}.switch_ports.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()

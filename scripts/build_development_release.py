@@ -1,4 +1,4 @@
-"""Package the exact validated integration tree for a Marketplace pre-release."""
+"""Package the exact validated integration tree for a Marketplace release."""
 
 from __future__ import annotations
 
@@ -33,8 +33,20 @@ def development_version(source_version: str, run_number: int, run_attempt: int =
     return version if run_attempt == 1 else f"{version}.{run_attempt}"
 
 
-def build_package(root: Path, output: Path, run_number: int, run_attempt: int = 1) -> str:
+def stable_version(source_version: str) -> str:
+    """Accept only a canonical final semantic version, never a pre-release."""
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", source_version):
+        raise ValueError("A stable manifest version is required")
+    return source_version
+
+
+def build_package(root: Path, output: Path, run_number: int | None = None,
+                  run_attempt: int = 1, *, stable: bool = False) -> str:
     """Archive tracked component files only; rewrite the manifest inside the ZIP."""
+    if stable and (run_number is not None or run_attempt != 1):
+        raise ValueError("Stable releases must not use a CI version suffix")
+    if not stable and run_number is None:
+        raise ValueError("Development releases require a CI run number")
     component = root / COMPONENT
     metadata = json.loads((root / "hacs.json").read_text(encoding="utf-8"))
     if metadata.get("zip_release") is not True or metadata.get("filename") != ASSET:
@@ -42,7 +54,8 @@ def build_package(root: Path, output: Path, run_number: int, run_attempt: int = 
     manifest = json.loads((component / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("domain") != DOMAIN:
         raise ValueError("Integration domain mismatch")
-    version = development_version(manifest["version"], run_number, run_attempt)
+    version = (stable_version(manifest["version"]) if stable
+               else development_version(manifest["version"], run_number, run_attempt))
     manifest["version"] = version
 
     tracked = subprocess.check_output(
@@ -81,11 +94,12 @@ def build_package(root: Path, output: Path, run_number: int, run_attempt: int = 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-number", type=int, required=True)
+    parser.add_argument("--run-number", type=int)
+    parser.add_argument("--stable", action="store_true")
     parser.add_argument("--run-attempt", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    print(build_package(ROOT, args.output, args.run_number, args.run_attempt))
+    print(build_package(ROOT, args.output, args.run_number, args.run_attempt, stable=args.stable))
 
 
 if __name__ == "__main__":

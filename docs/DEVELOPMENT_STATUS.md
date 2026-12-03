@@ -1,3 +1,12 @@
+# Release-Vorbereitung 0.2.0 (03.12.2026)
+
+- Funktionsstand eingefroren auf develop `0546c48fc90ba328b59b4c5f0b859ac748d72c03`; release/0.2.0 übernimmt zusätzlich die Historie des geprüften main-Heads `556f6d86a5a7981f340de9c9a1366c1446abb5bd`. Drei main-exklusive Dateiunterschiede (hacs.json und beide Icons) bereits byteidentisch im develop; neuere zweisprachige README aus develop bewusst beibehalten.
+- Stabiles Manifest 0.2.0 auf Release-Branch, eigener stabiler Paketierungsmodus, CI-Kandidatenartefakt, expliziter manueller main-Workflow mit exakter Versionsprüfung und unveränderlichem Tag. Release zunächst unveröffentlicht als Draft. Reguläre develop-Prereleases bleiben getrennt.
+- Kleine Release-Korrekturen: alle registrierten Diagnoseaktionen beim letzten Unload entfernen; entry-spezifischen Switch-Port-Store bei endgültiger Entfernung löschen; Kennwortfeld der Ersteinrichtung maskieren; rohe TR-064-Host-Zeilen nicht mehr protokollieren. Andere lokale Diagnosedaten bleiben vertraulich.
+- Noch offen: CI des Release-Branches, frische HA-Installation und Update mit Kandidaten-ZIP, Reauth/Reconfigure ohne Löschen des Eintrags, längerer Laufzeit-/Tablet-Test, abschließende Prüfung der Gerätebereinigung und vertraulicher Diagnoseinformationen. Keine stabile Veröffentlichung ohne Praxistest. Details siehe RELEASE_CHECKLIST.md.
+
+---
+
 # Dokumentation – zweisprachige Produktbeschreibung (03.12.2026)
 
 - Branch `docs/bilingual-product-description` auf Basis develop. Englische und deutsche README mit Sprachnavigation, ausführlicher Produktbeschreibung entsprechend dem geprüften Stand nach PR #79, Installations-/Update-Anleitung, Grenzen und bestehender Hilfe. Hilfeseite verlinkt beide Sprachfassungen.

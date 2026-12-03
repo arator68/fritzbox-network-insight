@@ -9,7 +9,7 @@
     "http",
     "network"
   ],
-  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
+  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/arator68/fritzbox-network-insight/issues",
@@ -19,5 +19,5 @@
     "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
-  "version": "0.2.0-dev.2"
+  "version": "0.2.0"
 }

@@ -1,0 +1,69 @@
+"""Check entry-scoped cleanup and masked initial password without HA runtime."""
+import ast
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+DOMAIN = "fritzbox_network_insight"
+
+
+def load_function(name, namespace, *, drop_imports=False):
+    tree = ast.parse((ROOT / "__init__.py").read_text())
+    node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == name)
+    if drop_imports:
+        node.body = [n for n in node.body if not isinstance(n, ast.ImportFrom)]
+    module = ast.Module(body=[node], type_ignores=[])
+    namespace.update({"HomeAssistant": object, "ConfigEntry": object,
+                      "DOMAIN": DOMAIN, "_LOGGER": Mock(), "PLATFORMS": ["sensor", "button"]})
+    exec(compile(ast.fix_missing_locations(module), "<lifecycle>", "exec"), namespace)
+    return namespace[name]
+
+
+class ReleaseLifecycleTests(unittest.TestCase):
+    def test_removal_deletes_only_current_entry_stores(self):
+        keys = []
+        def store(hass, version, key):
+            keys.append(key)
+            return SimpleNamespace(async_remove=AsyncMock())
+        remove = load_function("async_remove_entry", {"Store": store}, drop_imports=True)
+        asyncio.run(remove(object(), SimpleNamespace(entry_id="current")))
+        self.assertEqual(set(keys), {f"{DOMAIN}.{kind}.current" for kind in (
+            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports")})
+        self.assertEqual(len(keys), 6)
+
+    def test_last_unload_removes_all_registered_services(self):
+        hass = SimpleNamespace(data={DOMAIN: {"current": object()}},
+                               config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
+                               services=SimpleNamespace(async_remove=Mock()))
+        unload = load_function("async_unload_entry", {})
+        self.assertTrue(asyncio.run(unload(hass, SimpleNamespace(entry_id="current"))))
+        self.assertNotIn(DOMAIN, hass.data)
+        tree = ast.parse((ROOT / "__init__.py").read_text())
+        registered = {n.args[1].value for n in ast.walk(tree) if isinstance(n, ast.Call)
+                      and isinstance(n.func, ast.Attribute) and n.func.attr == "async_register"
+                      and len(n.args) >= 2 and isinstance(n.args[1], ast.Constant)}
+        removed = {call.args[1] for call in hass.services.async_remove.call_args_list}
+        self.assertEqual(removed, registered)
+
+    def test_unload_preserves_other_entry_services(self):
+        hass = SimpleNamespace(data={DOMAIN: {"current": object(), "other": object()}},
+                               config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
+                               services=SimpleNamespace(async_remove=Mock()))
+        unload = load_function("async_unload_entry", {})
+        asyncio.run(unload(hass, SimpleNamespace(entry_id="current")))
+        self.assertEqual(set(hass.data[DOMAIN]), {"other"})
+        hass.services.async_remove.assert_not_called()
+
+    def test_initial_password_uses_password_selector(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text())
+        step = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
+                    and n.name == "async_step_user")
+        matches = [value for n in ast.walk(step) if isinstance(n, ast.Dict)
+                   for key, value in zip(n.keys, n.values) if isinstance(key, ast.Call)
+                   and key.args and isinstance(key.args[0], ast.Name)
+                   and key.args[0].id == "CONF_PASSWORD"]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("TextSelectorType.PASSWORD", ast.unparse(matches[0]))

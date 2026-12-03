@@ -70,7 +70,6 @@ class FritzBoxClient:
 
         unique: dict[str, dict[str, Any]] = {}
         for raw in raw_hosts:
-            _LOGGER.debug("TR-064 raw host: router=%s row=%r", self.host, raw)
             host = normalize_host(raw)
             if host is not None:
                 # MAC address is the stable identity; retain the first record.

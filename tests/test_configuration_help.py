@@ -83,7 +83,7 @@ class ConfigurationHelpTests(unittest.TestCase):
         manifest = read(ROOT / "manifest.json")
         self.assertEqual(
             manifest["documentation"],
-            "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
+            "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
         )
         help_page = (REPO / "docs" / "HELP.md").read_text(encoding="utf-8")
         for heading, filename in (("Deutsch", "CONFIGURATION.de.md"),
@@ -122,7 +122,7 @@ class ConfigurationHelpTests(unittest.TestCase):
             "icmp_devices": ("icmp-statusprüfung", "icmp-presence-checks"),
             "port_status": ("lan-port-statusprüfung", "lan-port-presence-checks"),
         }
-        prefix = "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/"
+        prefix = "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/"
         for idx, language, filename in ((0, self.de, "CONFIGURATION.de.md"),
                                          (1, self.en, "CONFIGURATION.md")):
             steps = language["options"]["step"]

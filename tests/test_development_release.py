@@ -47,8 +47,16 @@ class DevelopmentReleaseTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            version = release.build_package(ROOT, output, 1509)
-            self.assertEqual(version, release.development_version(manifest["version"], 1509))
+            if "-dev." in manifest["version"]:
+                version = release.build_package(ROOT, output, 1509)
+                self.assertEqual(version, release.development_version(manifest["version"], 1509))
+                with self.assertRaises(ValueError):
+                    release.build_package(ROOT, output, stable=True)
+            else:
+                version = release.build_package(ROOT, output, stable=True)
+                self.assertEqual(version, manifest["version"])
+                with self.assertRaises(ValueError):
+                    release.build_package(ROOT, output, 1509)
             with ZipFile(output / release.ASSET) as archive:
                 self.assertIsNone(archive.testzip())
                 self.assertEqual(set(archive.namelist()), expected)
@@ -58,6 +66,22 @@ class DevelopmentReleaseTests(unittest.TestCase):
                 for name in expected - {"manifest.json"}:
                     self.assertEqual(archive.read(name), (component / name).read_bytes(), name)
         self.assertEqual(manifest_path.read_bytes(), original)
+
+    def test_stable_version_is_exact_and_canonical(self):
+        for version in ("0.2.0", "1.0.0", "10.20.30"):
+            self.assertEqual(release.stable_version(version), version)
+        for version in ("0.2.0-dev.1627", "0.2.0-rc.1", "v0.2.0", "00.2.0",
+                        "0.02.0", "0.2.00", "0.2", "0.2.0+build", ""):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                release.stable_version(version)
+
+    def test_release_modes_cannot_mix_version_suffixes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            for args in ({"stable": True, "run_number": 10},
+                         {"stable": True, "run_attempt": 2}, {}):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    release.build_package(ROOT, output, **args)
 
     def test_brand_icons_are_valid_png_at_required_resolutions(self):
         for name, size in (("icon.png", 256), ("icon@2x.png", 512)):
