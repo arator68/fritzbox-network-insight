@@ -109,3 +109,42 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(row["points"]), 130)
         self.assertEqual(row["points"][0]["minimum_rate_mbps"], 8)
         self.assertEqual(len(row["sample_preview"]), 5)
+
+
+    def test_time_axis_only_for_consistent_recent_epoch(self):
+        def data():
+            points = m.history_points([
+                {"sample_index": 1, "interval_start_ticks": 88000,
+                 "octets_counter32": "60000000", "utilization_raw": 100},
+                {"sample_index": 2, "interval_start_ticks": 94000,
+                 "octets_counter32": "0", "utilization_raw": 0},
+            ], 60)
+            return {"history_controls": [{"interval_seconds": 60, "points": points,
+                                         "time_axis": "sample_index"}]}
+        before = (99900, 1700000000, 100, .1)
+        after = (100100, 1700000002, 102, .1)
+        result = data()
+        m.apply_time_axis(result, before, after)
+        row = result["history_controls"][0]
+        self.assertEqual(row["time_axis"], "estimated_sys_uptime")
+        self.assertEqual(row["period_end_ms"]-row["period_start_ms"], 120000)
+        self.assertEqual(row["points"][1]["timestamp_ms"]-row["points"][0]["timestamp_ms"], 60000)
+        for bad in (None, (10, 1700000002, 102, .1), (100100, 1700000040, 102, .1),
+                    (150000, 1700000002, 102, .1)):
+            result = data()
+            m.apply_time_axis(result, before, bad)
+            self.assertEqual(result["history_controls"][0]["time_axis"], "sample_index")
+            self.assertNotIn("timestamp_ms", result["history_controls"][0]["points"][0])
+        result = data()
+        result["history_controls"][0]["points"][0]["interval_start_ticks"] -= 1
+        m.apply_time_axis(result, before, after)
+        self.assertEqual(result["history_controls"][0]["time_axis"], "sample_index")
+
+    def test_statistics_exclude_missing_but_keep_zero(self):
+        stats = m.summarize_points([
+            {"minimum_rate_mbps": 0, "utilization_percent": None},
+            {"minimum_rate_mbps": 8, "utilization_percent": 1},
+            {"minimum_rate_mbps": None, "utilization_percent": 0},
+        ])
+        self.assertEqual(stats["minimum_rate_mbps"], {"min": 0, "mean": 4, "max": 8, "count": 2})
+        self.assertEqual(stats["utilization_percent"]["mean"], .5)

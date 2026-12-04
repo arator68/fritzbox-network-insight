@@ -46,6 +46,8 @@
 
 - RMON-Kartenregression nach Installation: lokale Variable metric in _render überschattete die bestehende metric()-Funktion (Temporal Dead Zone); bei vorhandenen Ports brach der gesamte Render-Vorgang ab. Umbenennung in metricSelect, vollständiger Render-Regressionstest für zwei Switch-Karten in EN/DE mit Portdaten und RMON-Schaltfläche. Keine Änderung der Integrationserfassung oder der RMON-Abfrage. Erneuter Praxistest erforderlich.
 
+- RMON Stufe 3: optionale zeitliche Rekonstruktion aus zwei zeitnahen sysUpTime-Abfragen derselben SNMP-Sitzung, UTC-/Monotonie-Abgleich und Prüfung auf konsistente Sample-Abstände, Aktualität und plausible Laufzeit. Bei unklarer Zeitbasis (Reset, Wrap, fehlende Antwort, unstimmige Abstände) unverändert Sample-Indizes. Zeitpunkte als rekonstruierter Intervallbeginn gekennzeichnet; HA-Zeitzone zur Darstellung. Backend berechnet Minimum, arithmetischen Mittelwert und Maximum je RMON-Messgröße aus gültigen Werten. Zeitraum, native SVG-Tooltips für echte Messpunkte, Flächendarstellung analog HA-Verlauf; HA-Verlauf zusätzlich Beobachtungsstatistik und Tooltips. Keine periodischen Zusatzabfragen; zwei optionale kurze Uptime-Abfragen nur beim manuellen RMON-Portabruf. Diagnose ohne Port unverändert. Tests für Zeitfallback, Statistik und vollständiges Kartenrendering. Praxistest offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

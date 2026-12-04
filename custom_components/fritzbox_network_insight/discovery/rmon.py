@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+from time import monotonic, time
 
 from .snmp_columns import async_read_bulk_column
-from .switch_monitoring import _read_monitoring, select_target, parse_value
+from .switch_monitoring import SYS_UPTIME, _read_monitoring, select_target, parse_value
 from ..device import normalize_mac
 
 CONTROL = "1.3.6.1.2.1.16.2.1.1"
@@ -74,11 +75,59 @@ def history_points(samples, interval):
         util = sample.get("utilization_raw")
         points.append({
             "sample_index": sample["sample_index"],
+            "interval_start_ticks": sample["interval_start_ticks"],
             "minimum_rate_mbps": round(int(octets) * 8 / interval / 1_000_000, 6)
                 if matching and octets is not None else None,
             "utilization_percent": util / 100 if type(util) is int and 0 <= util <= 10000 else None,
         })
     return points
+
+
+def summarize_points(points):
+    """Only valid observations contribute; missing values never become zero."""
+    stats = {}
+    for key in ("minimum_rate_mbps", "utilization_percent"):
+        values = [point[key] for point in points if point[key] is not None]
+        if values:
+            stats[key] = {"min": min(values), "mean": sum(values) / len(values),
+                          "max": max(values), "count": len(values)}
+    return stats
+
+
+def apply_time_axis(result, before, after):
+    """Reconstruct estimated UTC sample starts only within a consistent uptime epoch.
+
+    Each anchor is (uptime ticks, UTC midpoint seconds, monotonic midpoint seconds,
+    request round-trip seconds). Never infer a TimeTicks rollover or reset.
+    """
+    if before is None or after is None:
+        return
+    a, aw, am, ar = before
+    b, bw, bm, br = after
+    elapsed = bm - am
+    if (b < a or elapsed < 0 or ar > 1 or br > 1
+            or abs((b-a)/100 - elapsed) > 1 + (ar+br)/2
+            or abs(bw-aw-elapsed) > 1):
+        return
+    for row in result.get("history_controls", []):
+        points = row.get("points", [])
+        interval = row.get("interval_seconds")
+        if not points or type(interval) is not int or not 1 <= interval <= 3600:
+            continue
+        # History must be recent and internally consistent. Old or wrapped
+        # epochs cannot be assigned a reliable wall-clock time.
+        ticks = [point["interval_start_ticks"] for point in points]
+        if (ticks[-1] > b or b-ticks[-1] < interval*100-100
+                or b-ticks[-1] > (2*interval+15)*100
+                or b-ticks[0] > (MAX_HISTORY_ROWS+2)*interval*100
+                or any(n-o != (q["sample_index"]-p["sample_index"])*interval*100
+                       for o,n,p,q in zip(ticks,ticks[1:],points,points[1:]))):
+            continue
+        for point in points:
+            point["timestamp_ms"] = round((bw-(b-point["interval_start_ticks"])/100)*1000)
+        row["time_axis"] = "estimated_sys_uptime"
+        row["period_start_ms"] = points[0]["timestamp_ms"]
+        row["period_end_ms"] = points[-1]["timestamp_ms"] + interval*1000
 
 
 async def collect_rmon(read_column, *, if_index=None):
@@ -138,6 +187,8 @@ async def collect_rmon(read_column, *, if_index=None):
         row["sample_preview"] = samples[-PREVIEW_ROWS:]
         if if_index is not None:
             row["points"] = history_points(samples, row.get("interval_seconds"))
+            row["statistics"] = summarize_points(row["points"])
+            row["time_axis"] = "sample_index"
     result["result"] = ("history_observed" if any(row.get("observed_sample_count", 0)
                                                  for row in result["history_controls"])
                         else "no_readable_history_samples")
@@ -149,7 +200,34 @@ async def async_rmon_session(engine, user, target, *, if_index=None):
     async def read(base, limit):
         return await async_read_bulk_column(
             engine, user, target, base, timeout=2, max_rows=limit)
-    return await collect_rmon(read, if_index=if_index)
+    if if_index is None:
+        return await collect_rmon(read, if_index=if_index)
+    from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, get_cmd
+
+    async def anchor():
+        try:
+            w0, m0 = time(), monotonic()
+            error, status, _, bindings = await asyncio.wait_for(
+                get_cmd(engine, user, target, ContextData(),
+                        ObjectType(ObjectIdentity(SYS_UPTIME)), lookupMib=False), 1)
+            w1, m1 = time(), monotonic()
+            if error or status or abs((w1-w0)-(m1-m0)) > 0.25:
+                return None
+            for oid, raw in bindings:
+                if str(oid).lstrip(".") == SYS_UPTIME:
+                    value = parse_value(raw, "uint32")
+                    if value is not None:
+                        return value, (w0+w1)/2, (m0+m1)/2, m1-m0
+        except Exception:
+            pass
+        return None
+
+    before = await anchor()
+    result = await collect_rmon(read, if_index=if_index)
+    if result.get("result") == "history_observed":
+        after = await anchor()
+        apply_time_axis(result, before, after)
+    return result
 
 
 async def async_rmon_diagnostics(coordinators, entry_id, requested_mac, if_index=None):
@@ -177,7 +255,7 @@ async def async_rmon_diagnostics(coordinators, entry_id, requested_mac, if_index
                 return await async_rmon_session(engine, user, target, if_index=if_index)
 
             result = await asyncio.to_thread(lambda: asyncio.run(
-                _read_monitoring(ip, settings, session_reader=session, scan_timeout=12)))
+                _read_monitoring(ip, settings, session_reader=session, scan_timeout=14 if if_index is not None else 12)))
         except Exception:
             return {"result": "snmp_error"}
     current, current_ip, current_settings, error = select_target(coordinators, entry_id, requested_mac)
