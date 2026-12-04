@@ -34,6 +34,8 @@
 
 - SNMP-IF-MIB-Deduplizierung (erste Stufe): FDB und Port-Telemetrie teilen innerhalb derselben authentifizierten Discovery-Session einen frischen ifName-Walk. Gilt für vollständige und ereignisgesteuerte Discovery. Gemeinsamer Walk mit 3-s-FDB-Budget und Port-Telemetrie-Zeilengrenze, bei unvollständiger Tabelle kann FDB seinen bisherigen größeren Walk ausführen; Telemetrie behält bei Fehlschlag ihren separaten 6-s-Walk. Keine Wiederverwendung über Scans/Hosts, keine geänderte Evidenz oder Messwertalter. Live-Port-GET (ifName/ifOperStatus) und unabhängiges Switch-Monitoring bleiben bewusst separat; zeitversetzte Abfragen nicht durch alte Messwerte ersetzen. Regressionen zu einem gemeinsamen Walk, Fehlerfall und Scangrenzen ergänzt. Effekt auf SNMP-Dauer im Betrieb noch messen.
 
+- SNMP gemeinsame Leseschicht: neuer begrenzter GETBULK-Spaltenleser für Switch-Monitoring und die fünf gemeinsamen IF-/BRIDGE-MIB-Spalten in der Topologie (ifName, ifOperStatus, ifHighSpeed, ifSpeed, dot1dBasePortIfIndex). Topologie versucht GETBULK innerhalb eines Teilbudgets und fällt bei Fehler, leerer oder zu großer Tabelle auf den bisherigen GETNEXT-Leser innerhalb des ursprünglichen Gesamtzeitlimits zurück. Keine Mischung von Teilantworten, keine Wiederverwendung älterer Messwerte. Monitoring-Raten, Zeitstempel, Sperren, Intervalle und Live-Port-GET bleiben unverändert. Tatsächliche Zusammenführung zeitlich zusammenfallender Monitoring- und Topologiescans ist noch offen; die gemeinsame Transportschicht ist die Voraussetzung, kein scanübergreifender Cache. Tests für Bulk-Erfolg, Fallback, Grenzen und Originalwerte ergänzt. Vorherige SNMP-Praxismessung 8,242 s, Hauptzyklus 4,813 s, ICMP 1,003 s.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

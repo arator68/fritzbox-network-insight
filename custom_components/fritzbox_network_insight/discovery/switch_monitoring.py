@@ -13,6 +13,7 @@ import ipaddress
 from time import monotonic
 
 from ..device import normalize_mac
+from .snmp_columns import async_read_bulk_column
 
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_TABLE = "1.3.6.1.2.1.2.2.1"
@@ -194,7 +195,7 @@ async def collect_standard_monitoring(read_scalar, read_column):
 async def _read_monitoring(ip, settings):
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
-        UdpTransportTarget, UsmUserData, get_cmd, bulk_walk_cmd,
+        UdpTransportTarget, UsmUserData, get_cmd,
         usmDESPrivProtocol, usmHMACSHAAuthProtocol, usmHMACMD5AuthProtocol,
         usmHMAC192SHA256AuthProtocol, usmAesCfb128Protocol,
     )
@@ -228,31 +229,8 @@ async def _read_monitoring(ip, settings):
                 return None, "snmp_error"
 
         async def column(base):
-            async def read():
-                rows = []
-                async for error, status, _, bindings in bulk_walk_cmd(
-                    engine, user, target, ContextData(), 0, 12,
-                    ObjectType(ObjectIdentity(base)), lexicographicMode=False,
-                    lookupMib=False,
-                ):
-                    if error or status:
-                        return [], "snmp_error"
-                    for oid, value in bindings:
-                        if not str(oid).lstrip(".").startswith(base + "."):
-                            return rows, "ok" if rows else "empty"
-                        if type(value).__name__ in EXCEPTIONS:
-                            continue
-                        rows.append((oid, value))
-                        if len(rows) > MAX_ROWS:
-                            return [], "row_limit"
-                return rows, "ok" if rows else "empty"
-
-            try:
-                return await asyncio.wait_for(read(), COLUMN_TIMEOUT)
-            except TimeoutError:
-                return [], "timeout"
-            except Exception:
-                return [], "snmp_error"
+            return await async_read_bulk_column(
+                engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
 
         return await asyncio.wait_for(collect_standard_monitoring(scalar, column), SCAN_TIMEOUT)
     except TimeoutError:

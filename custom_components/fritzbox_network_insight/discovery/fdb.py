@@ -135,7 +135,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
         ContextData, ObjectIdentity, ObjectType, walk_cmd,
     )
 
-    async def _walk(base: str) -> list[tuple[str, str]]:
+    async def _walk(base: str, timeout=READ_TIMEOUT) -> list[tuple[str, str]]:
         async def _read() -> list[tuple[str, str]]:
             rows: list[tuple[str, str]] = []
             async for error, status, _, var_binds in walk_cmd(
@@ -153,7 +153,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
                     if len(rows) >= MAX_ROWS:
                         return rows
             return rows
-        return await asyncio.wait_for(_read(), timeout=READ_TIMEOUT)
+        return await asyncio.wait_for(_read(), timeout=timeout)
 
     async def _optional_walk(base: str) -> list[tuple[str, str]] | None:
         # Unsupported or inaccessible MIB columns must not cancel other reads.
@@ -161,6 +161,21 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
             return await _walk(base)
         except Exception:
             return None
+
+    async def read_bridge():
+        from .snmp_columns import async_read_prefer_bulk
+
+        async def fallback(remaining):
+            try:
+                rows = await _walk(BRIDGE_PORT_IFINDEX, remaining)
+                return rows, "ok" if rows else "empty"
+            except Exception:
+                return None, "snmp_error"
+
+        rows, _ = await async_read_prefer_bulk(
+            engine, user, target, BRIDGE_PORT_IFINDEX, timeout=READ_TIMEOUT,
+            max_rows=MAX_ROWS - 1, fallback=fallback)
+        return rows
 
     async def read_names():
         if shared_names is None:
@@ -176,7 +191,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
     q_ports, q_statuses, bridge_rows, name_rows = await asyncio.gather(
         _optional_walk(Q_FDB_PORT),
         _optional_walk(Q_FDB_STATUS),
-        _optional_walk(BRIDGE_PORT_IFINDEX),
+        read_bridge(),
         read_names(),
     )
     bridge = bridge_rows or []

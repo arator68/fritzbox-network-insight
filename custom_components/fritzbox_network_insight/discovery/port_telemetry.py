@@ -81,15 +81,22 @@ async def async_walk_port_column(engine: Any, user: Any, target: Any, base: str,
                     raise OverflowError("row_limit")
         return rows
 
-    try:
-        rows = await asyncio.wait_for(read(), timeout=timeout)
-        return rows, "ok" if rows else "empty"
-    except OverflowError:
-        return None, "incomplete"
-    except asyncio.TimeoutError:
-        return None, "timeout"
-    except Exception:
-        return None, "snmp_error"
+    async def fallback(remaining):
+        try:
+            rows = await asyncio.wait_for(read(), timeout=remaining)
+            return rows, "ok" if rows else "empty"
+        except OverflowError:
+            return None, "incomplete"
+        except asyncio.TimeoutError:
+            return None, "timeout"
+        except Exception:
+            return None, "snmp_error"
+
+    from .snmp_columns import async_read_prefer_bulk
+
+    return await async_read_prefer_bulk(
+        engine, user, target, base, timeout=timeout, max_rows=MAX_ROWS - 1,
+        fallback=fallback)
 
 async def async_read_if_names(engine: Any, user: Any, target: Any):
     """Read shared interface identity in the shorter FDB timeout budget."""
