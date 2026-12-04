@@ -15,6 +15,80 @@ class NetworkCenterFrontendTests(unittest.TestCase):
                               "sensor.fritzbox_network_insight_"):
                 self.assertNotIn(forbidden, source, name)
 
+    def test_map_card_subscribes_without_polling_or_service_calls(self):
+        source = (WWW / "fritz-network-insight-map-card.js").read_text()
+        card_source = source.split("class FritzNetworkInsightMapCardEditor")[0]
+        for forbidden in ("setInterval", "setTimeout", "callWS(", "callService(", "refresh_seconds"):
+            self.assertNotIn(forbidden, card_source)
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+(async()=>{
+ const card=new (registry.get('fritz-network-insight-map-card'))();
+ card.setConfig({entry_id:'a',refresh_seconds:15});
+ card._active=true;
+ card._closeMap=()=>{};
+ let renders=0;
+ card.render=()=>renders++;
+ const calls=[];
+ const connection={subscribeMessage(callback,message){
+   let resolve;
+   const call={callback,message,stopped:0};
+   calls.push(call);
+   const p=new Promise(r=>resolve=r);
+   call.finish=()=>resolve(()=>{call.stopped++;});
+   return p;
+ }};
+ const valid={network_center:{schema_version:1,nodes:[],component_ids:[],groups:[],
+   offline_ids:[],unassigned_ids:[],component_edges:[],layout_rows:[],stats:{total:0}}};
+ card.hass={connection,language:'en'};
+ card.hass={connection,language:'en'};
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].message.type,'fritzbox_network_insight/subscribe_network_center');
+ assert.equal(calls[0].message.entry_id,'a');
+ calls[0].callback(valid);
+ assert.equal(card._data,valid);
+ const count=renders;
+ calls[0].callback(valid);
+ assert.equal(renders,count);
+ // An entry change before subscription acknowledgement must not leak the old one.
+ card.setConfig({entry_id:'b'});
+ assert.equal(calls.length,2);
+ calls[0].callback(valid);
+ assert.equal(card._data,null);
+ calls[0].finish();
+ await Promise.resolve();await Promise.resolve();
+ assert.equal(calls[0].stopped,1);
+ calls[1].finish();
+ await Promise.resolve();
+ calls[1].callback({error:'missing_data'});
+ assert(card._error);
+ calls[1].callback(valid);
+ assert.equal(card._error,'');
+ assert.equal(card._data,valid);
+ card._active=false;
+ card._unsubscribe();
+ await Promise.resolve();await Promise.resolve();
+ assert.equal(calls[1].stopped,1);
+ calls[1].callback({error:'missing_data'});
+ assert.equal(card._data,valid);
+ card._active=true;
+ card.hass={connection,language:'en'};
+ assert.equal(calls.length,3);
+ calls[2].finish();
+ await Promise.resolve();
+ card._unsubscribe();
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
     def test_backend_groups_stats_and_cross_links_are_used(self):
         script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');

@@ -7,7 +7,8 @@
   "config_flow": true,
   "dependencies": [
     "http",
-    "network"
+    "network",
+    "websocket_api"
   ],
   "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
   "integration_type": "hub",

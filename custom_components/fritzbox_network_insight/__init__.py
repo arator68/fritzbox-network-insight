@@ -25,6 +25,7 @@ from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
+from .network_center_publication import async_register_network_center
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -323,6 +324,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrated = migrate_router_device(hass, coordinator, entry)
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
+    async_register_network_center(hass, coordinator)
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 
@@ -359,6 +361,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the configured integration entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        hub = hass.data.get("_fritzbox_network_insight_network_center_hub")
+        if hub is not None:
+            hub.remove(entry.entry_id)
         domain_data = hass.data.get(DOMAIN)
         if domain_data is not None:
             domain_data.pop(entry.entry_id, None)
