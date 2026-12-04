@@ -6,6 +6,7 @@ attached. This module intentionally creates no topology edges.
 from __future__ import annotations
 
 import asyncio
+from time import monotonic
 from typing import Any
 
 Q_FDB_PORT = "1.3.6.1.2.1.17.7.1.2.2.1.2"
@@ -135,70 +136,102 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
         ContextData, ObjectIdentity, ObjectType, walk_cmd,
     )
 
-    async def _walk(base: str, timeout=READ_TIMEOUT) -> list[tuple[str, str]]:
-        async def _read() -> list[tuple[str, str]]:
-            rows: list[tuple[str, str]] = []
-            async for error, status, _, var_binds in walk_cmd(
-                engine, user, target, ContextData(),
-                ObjectType(ObjectIdentity(base)),
-                lexicographicMode=False,
-            ):
-                if error or status:
-                    raise RuntimeError("SNMP walk failed")
-                for oid, value in var_binds:
-                    text = str(oid)
-                    if not text.startswith(base + "."):
-                        return rows
-                    rows.append((text[len(base) + 1:], str(value)))
-                    if len(rows) >= MAX_ROWS:
-                        return rows
-            return rows
-        return await asyncio.wait_for(_read(), timeout=timeout)
+    from .snmp_columns import (
+        EXCEPTION_VALUES, async_read_bulk_column, async_read_prefer_bulk,
+    )
 
-    async def _optional_walk(base: str) -> list[tuple[str, str]] | None:
-        # Unsupported or inaccessible MIB columns must not cancel other reads.
-        try:
-            return await _walk(base)
-        except Exception:
-            return None
+    started = monotonic()
+    columns = {}
 
-    async def read_bridge():
-        from .snmp_columns import async_read_prefer_bulk
+    async def read_column(base, label):
+        before = monotonic()
+        diagnostic = {}
+
+        async def bulk(engine, user, target, base, *, timeout, max_rows):
+            reader = bulk_reader or async_read_bulk_column
+            rows, status = await reader(engine, user, target, base,
+                                        timeout=timeout, max_rows=max_rows)
+            diagnostic["bulk"] = status
+            return rows, status
 
         async def fallback(remaining):
-            try:
-                rows = await _walk(BRIDGE_PORT_IFINDEX, remaining)
+            async def read():
+                rows = []
+                async for error, status, _, bindings in walk_cmd(
+                    engine, user, target, ContextData(),
+                    ObjectType(ObjectIdentity(base)), lexicographicMode=False,
+                ):
+                    if error or status:
+                        return None, "snmp_error"
+                    for oid, value in bindings:
+                        text = str(oid).lstrip(".")
+                        if not text.startswith(base + "."):
+                            return rows, "ok" if rows else "empty"
+                        if type(value).__name__ in EXCEPTION_VALUES:
+                            continue
+                        rows.append((text[len(base) + 1:], str(value)))
+                        if len(rows) >= MAX_ROWS:
+                            return None, "row_limit"
                 return rows, "ok" if rows else "empty"
-            except Exception:
-                return None, "snmp_error"
 
-        rows, _ = await async_read_prefer_bulk(
-            engine, user, target, BRIDGE_PORT_IFINDEX, timeout=READ_TIMEOUT,
-            max_rows=MAX_ROWS - 1, fallback=fallback, bulk_reader=bulk_reader)
+            # A row-limit is not an unsupported table. Never accept a partial
+            # result from either transport or silently downgrade its scope.
+            if diagnostic.get("bulk") == "row_limit":
+                return None, "row_limit"
+            try:
+                result = await asyncio.wait_for(read(), timeout=remaining)
+            except TimeoutError:
+                result = (None, "timeout")
+            except Exception:
+                result = (None, "snmp_error")
+            diagnostic["getnext"] = result[1]
+            return result
+
+        rows, status = await async_read_prefer_bulk(
+            engine, user, target, base, timeout=READ_TIMEOUT,
+            max_rows=MAX_ROWS - 1, fallback=fallback, bulk_reader=bulk)
+        columns[label] = {**diagnostic, "status": status, "rows": len(rows or []),
+                          "duration_ms": round((monotonic() - before) * 1000)}
         return rows
 
     async def read_names():
         if shared_names is None:
-            return await _optional_walk(IF_NAME)
+            return await read_column(IF_NAME, "if_name")
+        before = monotonic()
         rows, status = await shared_names
-        if status == "ok":
-            return rows
         if status == "incomplete":
             # FDB historically supports more rows than port telemetry.
-            return await _optional_walk(IF_NAME)
-        return None
+            return await read_column(IF_NAME, "if_name")
+        columns["if_name"] = {"status": status, "method": "shared",
+                              "rows": len(rows or []),
+                              "duration_ms": round((monotonic() - before) * 1000)}
+        return rows if status == "ok" else None
+
+    def diagnostics():
+        return {"duration_ms": round((monotonic() - started) * 1000),
+                "columns": dict(columns)}
+
+    def unavailable(status="unavailable"):
+        return {"status": status, "source": "none", "entries": [], "count": 0,
+                "raw_port_count": 0, "raw_status_count": 0,
+                "status_summary": {}, "truncated": status == "incomplete",
+                "diagnostics": diagnostics()}
 
     q_ports, q_statuses, bridge_rows, name_rows = await asyncio.gather(
-        _optional_walk(Q_FDB_PORT),
-        _optional_walk(Q_FDB_STATUS),
-        read_bridge(),
+        read_column(Q_FDB_PORT, "q_fdb_port"),
+        read_column(Q_FDB_STATUS, "q_fdb_status"),
+        read_column(BRIDGE_PORT_IFINDEX, "bridge_port_ifindex"),
         read_names(),
     )
     bridge = bridge_rows or []
     names = name_rows or []
 
+    if columns["q_fdb_port"]["status"] == "row_limit":
+        return unavailable("incomplete")
     if q_ports:
-        # On the SG3428, this VLAN-aware table is the proven FDB source.
+        if columns["q_fdb_status"]["status"] == "row_limit":
+            return unavailable("incomplete")
+        # Prefer the VLAN-aware standard FDB when available.
         observations = correlate_q_fdb(
             q_ports, q_statuses or [], bridge, names
         )
@@ -216,23 +249,18 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
             "raw_status_count": status_count,
             "status_summary": summary,
             "truncated": truncated,
+            "diagnostics": diagnostics(),
         }
 
     # Older switches may only implement the non-VLAN BRIDGE-MIB table.
     ports, statuses = await asyncio.gather(
-        _optional_walk(FDB_PORT),
-        _optional_walk(FDB_STATUS),
+        read_column(FDB_PORT, "fdb_port"),
+        read_column(FDB_STATUS, "fdb_status"),
     )
+    if any(columns[key]["status"] == "row_limit" for key in ("fdb_port", "fdb_status")):
+        return unavailable("incomplete")
     if ports is None and q_ports is None:
-        return {
-            "status": "unavailable",
-            "source": "none",
-            "entries": [],
-            "count": 0,
-            "raw_port_count": 0,
-            "raw_status_count": 0,
-            "truncated": False,
-        }
+        return unavailable()
 
     observations = correlate_fdb(ports or [], statuses or [], bridge, names)
     raw_count = len(ports or [])
@@ -245,4 +273,5 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
         "raw_status_count": len(statuses or []),
         "status_summary": status_summary(ports or [], statuses or []),
         "truncated": raw_count >= MAX_ROWS or len(observations) >= MAX_RESULTS,
+        "diagnostics": diagnostics(),
     }

@@ -85,6 +85,7 @@ class ManualDiscoveryResultSensor(
         "lldp_neighbors",
         "fdb_entries",
         "fdb_status_summary",
+        "fdb_diagnostics",
         "port_telemetry",
         "port_telemetry_columns",
         "entity_mib_classes",

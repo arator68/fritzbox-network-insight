@@ -217,6 +217,7 @@ class SnmpDiscoveryAdapter:
                 "lldp_diagnostics": json.dumps(lldp_diagnostics, ensure_ascii=False),
                 "lldp_neighbors": json.dumps(neighbors, ensure_ascii=False),
                 "fdb_status": fdb["status"],
+                "fdb_diagnostics": json.dumps(fdb.get("diagnostics", {})),
                 "fdb_source": fdb["source"],
                 "fdb_raw_port_count": str(fdb["raw_port_count"]),
                 "fdb_raw_status_count": str(fdb["raw_status_count"]),
