@@ -38,12 +38,20 @@ class RuntimeTests(unittest.TestCase):
 
     def test_manual_runner_reads_current_options(self):
         runner = extract("button.py", "runner", "async_setup_entry")
-        ns = {"ManualDiscoveryRunner":lambda adapters: adapters, "SsdpDiscoveryAdapter":lambda: None, "SnmpDiscoveryAdapter":lambda settings: settings,
+        coordinator = object()
+        ns = {"ManualDiscoveryRunner":lambda adapters, **kwargs: SimpleNamespace(adapters=adapters, **kwargs),
+              "SsdpDiscoveryAdapter":lambda: None, "SnmpDiscoveryAdapter":lambda settings: settings,
+              "coordinator": coordinator,
               "entry":SimpleNamespace(options={"snmp_devices":{"mac":{"enabled":True}}})}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[runner], type_ignores=[])), "<runner>", "exec"), ns)
-        self.assertTrue(ns["runner"]()[1]["mac"]["enabled"])
+        first = ns["runner"]()
+        self.assertTrue(first.adapters[1]["mac"]["enabled"])
+        self.assertIs(first.snmp_coordinator, coordinator)
+        self.assertIs(first.snmp_devices, first.adapters[1])
         ns["entry"].options = {"snmp_devices":{"mac":{"enabled":False}}}
-        self.assertFalse(ns["runner"]()[1]["mac"]["enabled"])
+        second = ns["runner"]()
+        self.assertFalse(second.adapters[1]["mac"]["enabled"])
+        self.assertTrue(first.snmp_devices["mac"]["enabled"])
 
 
 class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
