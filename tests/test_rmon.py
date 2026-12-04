@@ -170,7 +170,6 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["time_diagnostics"]["result"], "ok")
         for first, last, expected in (
                 (97000, 103000, "sample_ahead_of_uptime"),
-                (89000, 95000, "last_sample_too_recent"),
                 (70000, 76000, "last_sample_too_old"),
                 (87999, 94000, "sample_spacing_mismatch")):
             result = data(first, last)
@@ -188,3 +187,44 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
         result = data()
         m.apply_time_axis(result, before, (100900, 1700000002, 102, .1))
         self.assertEqual(result["time_diagnostics"]["anchor_result"], "uptime_elapsed_mismatch")
+
+
+    def test_real_irregular_history_keeps_time_axis_and_excludes_uncertain_intervals(self):
+        # SG3210 observed sample ticks: 87 s and 100 s gaps;
+        # latest sample start just 41.47 s before the second uptime anchor.
+        ticks = [6673700 + 6000*n for n in range(6)]
+        ticks += [6712400 + 6000*n for n in range(6)]
+        ticks += [6752400 + 6000*n for n in range(79)]
+        points = m.history_points([
+            {"sample_index": i+1, "interval_start_ticks": tick,
+             "octets_counter32": "60000000", "utilization_raw": 100}
+            for i, tick in enumerate(ticks)
+        ], 60)
+        result = {"history_controls": [{"interval_seconds": 60, "points": points,
+                                        "time_axis": "sample_index"}]}
+        m.apply_time_axis(result, (7224433, 1700000000, 100, .087758),
+                          (7224547, 1700000001.189684, 101.189684, .031179))
+        row = result["history_controls"][0]
+        self.assertEqual(row["time_axis"], "estimated_sys_uptime")
+        self.assertEqual(row["time_diagnostics"]["result"], "partial")
+        self.assertEqual(row["time_diagnostics"]["uncertain_interval_count"], 2)
+        self.assertEqual(row["time_diagnostics"]["unconfirmed_completion_count"], 1)
+        self.assertEqual(row["statistics"]["minimum_rate_mbps"]["count"], 88)
+        self.assertEqual(row["statistics"]["utilization_percent"]["count"], 88)
+        self.assertEqual(points[6]["timestamp_ms"]-points[5]["timestamp_ms"], 87000)
+        self.assertEqual(points[12]["timestamp_ms"]-points[11]["timestamp_ms"], 100000)
+        for i in (5, 11, 90):
+            self.assertIsNone(points[i]["minimum_rate_mbps"])
+            self.assertIsNone(points[i]["utilization_percent"])
+        self.assertEqual(points[-1]["time_quality"], "completion_unconfirmed")
+        self.assertEqual(row["period_end_ms"], points[-1]["timestamp_ms"])
+
+    def test_single_unconfirmed_sample_keeps_index_axis(self):
+        points = m.history_points([{"sample_index": 1, "interval_start_ticks": 95000}], 60)
+        result = {"history_controls": [{"interval_seconds": 60, "points": points,
+                                        "time_axis": "sample_index"}]}
+        m.apply_time_axis(result, (99900, 1700000000, 100, .1),
+                          (100100, 1700000002, 102, .1))
+        row = result["history_controls"][0]
+        self.assertEqual(row["time_axis"], "sample_index")
+        self.assertEqual(row["time_diagnostics"]["result"], "last_sample_too_recent")

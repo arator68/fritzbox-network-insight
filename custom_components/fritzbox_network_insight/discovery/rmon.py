@@ -99,7 +99,7 @@ def apply_time_axis(result, before, after, *, before_status=None, after_status=N
 
     Each anchor is (uptime ticks, UTC midpoint seconds, monotonic midpoint seconds,
     request round-trip seconds). Never infer a TimeTicks rollover or reset.
-    Diagnostics expose the existing checks without relaxing any threshold.
+    Keep strict uptime/epoch checks; isolate uncertain intervals within a valid epoch.
     """
     diagnostics = {
         "before_status": before_status or ("ok" if before is not None else "unavailable"),
@@ -165,10 +165,21 @@ def apply_time_axis(result, before, after, *, before_status=None, after_status=N
                        "maximum_last_sample_age_seconds": 2*interval+15,
                        "maximum_first_sample_age_seconds": (MAX_HISTORY_ROWS+2)*interval})
         mismatch_count = 0
+        exact_count = 0
+        uncertain = set()
+        overlapping = False
         for o, n, previous, current in zip(ticks, ticks[1:], points, points[1:]):
             expected = (current["sample_index"]-previous["sample_index"])*interval*100
-            if n-o != expected:
+            if n-o == expected:
+                exact_count += 1
+            else:
                 mismatch_count += 1
+                # A longer spacing may be a pause or a longer measurement.
+                # Neither interpretation is proven. Suppress the preceding
+                # interval rather than divide by an invented duration.
+                uncertain.add(previous["sample_index"])
+                if n-o < expected or expected <= 0:
+                    overlapping = True
                 if "first_spacing_mismatch" not in detail:
                     detail["first_spacing_mismatch"] = {
                         "previous_sample_index": previous["sample_index"],
@@ -179,21 +190,44 @@ def apply_time_axis(result, before, after, *, before_status=None, after_status=N
         detail["spacing_mismatch_count"] = mismatch_count
         if ticks[-1] > b:
             detail["result"] = "sample_ahead_of_uptime"
-        elif b-ticks[-1] < interval*100-100:
-            detail["result"] = "last_sample_too_recent"
         elif b-ticks[-1] > (2*interval+15)*100:
             detail["result"] = "last_sample_too_old"
         elif b-ticks[0] > (MAX_HISTORY_ROWS+2)*interval*100:
             detail["result"] = "first_sample_too_old"
-        elif mismatch_count:
+        elif overlapping or (mismatch_count and not exact_count):
+            # Do not map overlapping/reversed timestamps, or a wholly
+            # uncorroborated series, onto a plausible-looking time axis.
             detail["result"] = "sample_spacing_mismatch"
         else:
+            incomplete = b-ticks[-1] < interval*100-100
+            if incomplete and len(points) == 1:
+                detail["result"] = "last_sample_too_recent"
+                continue
             for point in points:
                 point["timestamp_ms"] = round((bw-(b-point["interval_start_ticks"])/100)*1000)
+                quality = ("completion_unconfirmed" if incomplete and point is points[-1]
+                           else "interval_spacing_uncertain" if point["sample_index"] in uncertain
+                           else "ok")
+                point["time_quality"] = quality
+                if quality != "ok":
+                    point["minimum_rate_mbps"] = None
+                    point["utilization_percent"] = None
+            completed = [point for point in points if point["time_quality"] == "ok"]
+            if not completed:
+                # A timestamp alone must not create a graph of inferred data.
+                for point in points:
+                    point.pop("timestamp_ms", None)
+                row["statistics"] = summarize_points(points)
+                detail["result"] = "no_confirmed_intervals"
+                continue
             row["time_axis"] = "estimated_sys_uptime"
-            row["period_start_ms"] = points[0]["timestamp_ms"]
-            row["period_end_ms"] = points[-1]["timestamp_ms"] + interval*1000
-            detail["result"] = "ok"
+            row["period_start_ms"] = completed[0]["timestamp_ms"]
+            row["period_end_ms"] = min(completed[-1]["timestamp_ms"] + interval*1000,
+                                       round(bw*1000))
+            row["statistics"] = summarize_points(points)
+            detail["uncertain_interval_count"] = len(uncertain)
+            detail["unconfirmed_completion_count"] = int(incomplete)
+            detail["result"] = "partial" if uncertain or incomplete else "ok"
 
 
 async def collect_rmon(read_column, *, if_index=None):
@@ -245,7 +279,7 @@ async def collect_rmon(read_column, *, if_index=None):
         index = row["history_index"]
         if index not in active:
             continue
-        # Preview only: no wall-clock reconstruction, rate inference, or RX/TX split.
+        # Preserve the raw preview independently of time-axis quality.
         samples = [{"sample_index": sample, **values}
                    for (control, sample), values in sorted(history.items())
                    if control == index and "interval_start_ticks" in values]

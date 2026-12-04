@@ -50,6 +50,8 @@
 
 - RMON-Zeitdiagnose: SG3428 mit rekonstruierter Zeitachse im Praxistest bestätigt, SG3210 fällt auf Sample-Indizes zurück. Bei manuellem Portabruf nun konkrete Ablehnungsgründe, Status der Uptime-Abfragen, beide Uptime-Zeitanker mit RTT, Differenzen zur Monotonie/UTC, erste/letzte Sample-Ticks, Alter und erste Abstandsabweichung inkl. Anzahl. Alle bisherigen Grenzwerte unverändert; keine zusätzlichen SNMP-Abfragen. Kennzahlen in beiden Verlaufsansichten auf maximal drei Nachkommastellen begrenzt, Backend-Werte unverändert. Diagnose des SG3210 noch ausstehend.
 
+- RMON-Zeitachse differenziert: reale SG3210-Diagnose 91 Samples, 87/100 s statt 60 s an zwei Stellen, letzte Probe 41,47 s alt, Uptime-Anker konsistent. Positive Abstandsabweichungen bei sonst bestätigter Zeitbasis verhindern nicht mehr die gesamte UTC-Rekonstruktion. Vorangehende nicht eindeutig normgerechte Intervalle und letzte noch nicht bestätigte Probe bleiben als Zeitpunkte mit fehlenden Kurvenwerten und Qualitätsgrund erhalten; keine Division durch vermutete Intervalllänge, keine Einbeziehung in Statistik. Zeitbereich nur bestätigte Intervalle; Lücken und Hinweise in DE/EN, Tooltip mit Qualitätsgrund. Überlappende/rückläufige oder vollständig unbestätigte Abstände, fehlende/inkonsistente Uptime und zu alte Daten behalten konservativen Fallback. Regression anhand der 91 beobachteten Zeitstempel (88 gültige Intervalle erwartet), keine zusätzlichen Abfragen. Installation/Praxistest offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

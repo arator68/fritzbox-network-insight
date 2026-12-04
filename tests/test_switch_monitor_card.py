@@ -128,6 +128,13 @@ assert.match(reloaded.shadowRoot.innerHTML,/Mean 6.27 Mbit\/s/);
 assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/Sample number/);
 assert.match(reloaded.shadowRoot.innerHTML,/7.281 Mbit/);
 assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/6.270123/);
+recording.time_diagnostics={uncertain_interval_count:1,unconfirmed_completion_count:1};
+recording.points[1].time_quality="completion_unconfirmed";
+recording.points[1].minimum_rate_mbps=null;
+reloaded._render(true);
+assert.match(reloaded.shadowRoot.innerHTML,/Uncertain intervals: 1/);
+assert.match(reloaded.shadowRoot.innerHTML,/Completion unconfirmed: 1/);
+assert.match(reloaded.shadowRoot.innerHTML,/<title>[^<]+Completion unconfirmed/);
 reloaded._resetHistory();
 assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
 """
