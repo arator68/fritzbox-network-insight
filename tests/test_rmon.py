@@ -1,9 +1,11 @@
 """RMON discovery uses only observed history controls and sample indices."""
+import asyncio
 import importlib
 from pathlib import Path
 import sys
 import types
 import unittest
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "rmon_test"
@@ -15,6 +17,26 @@ m = importlib.import_module(PKG + ".discovery.rmon")
 
 
 class RmonTests(unittest.IsolatedAsyncioTestCase):
+    async def test_topology_priority_prevents_manual_rmon_read(self):
+        mac = "00:11:22:33:44:55"
+        ip = "192.168.1.2"
+        coordinator = types.SimpleNamespace(
+            last_update_success=True,
+            data={mac: {"mac": mac, "ip_address": ip, "device_type": "switch"}},
+            entry=types.SimpleNamespace(options={"snmp_devices": {mac: {
+                "enabled": True, "username": "u", "auth_password": "a",
+                "priv_password": "p"}}}),
+            _snmp_scan_lock=asyncio.Lock(),
+            snmp_topology_pending=Mock(return_value=True))
+        with patch.object(m, "_read_monitoring", AsyncMock()) as reader:
+            response = await m.async_rmon_diagnostics({"entry": coordinator}, None, mac, 1)
+            self.assertEqual(response["result"], "snmp_busy")
+            coordinator.snmp_topology_pending.side_effect = [False, True]
+            response = await m.async_rmon_diagnostics({"entry": coordinator}, None, mac, 1)
+            self.assertEqual(response["result"], "snmp_busy")
+            reader.assert_not_awaited()
+            self.assertFalse(coordinator._snmp_scan_lock.locked())
+
     async def test_empty_control_table_does_not_probe_samples_or_claim_unsupported(self):
         calls = []
         async def read(base, limit):

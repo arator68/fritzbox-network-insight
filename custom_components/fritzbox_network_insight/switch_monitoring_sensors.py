@@ -152,6 +152,12 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         lock = self.parent._snmp_scan_lock
         if remaining:
             lock_started = monotonic()
+            if self.parent.snmp_topology_pending():
+                if diagnostics is not None:
+                    diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                        result="deferred", reason="topology_priority",
+                        elapsed_seconds=round(monotonic()-lock_started, 3))
+                return self._deferred_snapshot(targets, revision)
             try:
                 async with asyncio.timeout(SNMP_LOCK_WAIT):
                     await lock.acquire()
@@ -164,6 +170,12 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                 diagnostics.record_snmp_activity("monitoring_lock", "cycle",
                     result="acquired", elapsed_seconds=round(monotonic()-lock_started, 3))
             try:
+                if self.parent.snmp_topology_pending():
+                    if diagnostics is not None:
+                        diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                            result="deferred", reason="topology_priority",
+                            elapsed_seconds=round(monotonic()-lock_started, 3))
+                    return self._deferred_snapshot(targets, revision)
                 samples.extend(await asyncio.gather(
                     *(sample(mac, target) for mac, target in remaining.items())))
             finally:

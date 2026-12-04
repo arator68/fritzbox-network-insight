@@ -303,9 +303,11 @@ async def async_switch_monitoring_diagnostics(coordinators, entry_id, requested_
         return {"result": error}
     # Avoid simultaneous automatic and manual standard monitoring scans.
     # No coordinator state is modified by this request.
-    if coordinator._snmp_scan_lock.locked():
+    if coordinator.snmp_topology_pending() or coordinator._snmp_scan_lock.locked():
         return {"result": "snmp_busy"}
     async with coordinator._snmp_scan_lock:
+        if coordinator.snmp_topology_pending():
+            return {"result": "snmp_busy"}
         try:
             result = await asyncio.to_thread(lambda: asyncio.run(_read_monitoring(ip, settings)))
         except Exception:

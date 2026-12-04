@@ -51,7 +51,8 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             MAC: {"device_type": "switch", "ip_address": "192.168.1.1"},
             OTHER: {"device_type": "switch", "ip_address": "192.168.1.2"},
             THIRD: {"device_type": "printer", "ip_address": "192.168.1.3"}},
-            _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True)
+            _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True,
+            snmp_topology_pending=Mock(return_value=False))
 
         def select(entries, entry_id, mac):
             host = self.parent.data.get(mac)
@@ -104,6 +105,38 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.parent.async_join_due_snmp_monitoring.assert_not_awaited()
         self.assertEqual(second[MAC]["interfaces"][1]["rx_sample_seconds"], 60)
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+
+    async def test_due_topology_defers_monitoring_and_preserves_observations(self):
+        self.read.return_value = {**snapshot(10, 100), "completed_at": "original"}
+        first = await self.poll()
+        self.read.reset_mock()
+        self.clock = 70
+        self.parent.snmp_topology_pending.return_value = True
+        deferred = await self.poll()
+        self.read.assert_not_awaited()
+        self.assertEqual(deferred[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
+        self.assertEqual(deferred[MAC]["completed_at"], "original")
+        self.assertEqual(deferred[MAC]["interfaces"], first[MAC]["interfaces"])
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+        self.parent.snmp_topology_pending.return_value = False
+        self.clock = 130
+        self.read.return_value = snapshot(130, 15100)
+        resumed = await self.poll()
+        self.assertEqual(resumed[MAC]["interfaces"][1]["rx_sample_seconds"], 120)
+        self.assertEqual(resumed[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+
+    async def test_topology_becomes_due_while_monitoring_waits_for_lock(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.read.reset_mock()
+        self.clock = 70
+        self.parent.snmp_topology_pending.side_effect = [False, True]
+        await self.parent._snmp_scan_lock.acquire()
+        asyncio.get_running_loop().call_soon(self.parent._snmp_scan_lock.release)
+        result = await self.poll()
+        self.read.assert_not_awaited()
+        self.assertEqual(result[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
 
     async def test_busy_lock_waits_then_samples_without_reset(self):
         self.read.return_value = snapshot(10, 100)

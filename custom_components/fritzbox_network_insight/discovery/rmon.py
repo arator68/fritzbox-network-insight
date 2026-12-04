@@ -380,9 +380,11 @@ async def async_rmon_diagnostics(coordinators, entry_id, requested_mac, if_index
     mac = normalize_mac(requested_mac)
     if (coordinator.data or {}).get(mac, {}).get("device_type") != "switch":
         return {"result": "not_verified_switch"}
-    if coordinator._snmp_scan_lock.locked():
+    if coordinator.snmp_topology_pending() or coordinator._snmp_scan_lock.locked():
         return {"result": "snmp_busy"}
     async with coordinator._snmp_scan_lock:
+        if coordinator.snmp_topology_pending():
+            return {"result": "snmp_busy"}
         try:
             async def session(engine, user, target):
                 return await async_rmon_session(engine, user, target, if_index=if_index)

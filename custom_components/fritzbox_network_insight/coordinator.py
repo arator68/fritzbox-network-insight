@@ -619,6 +619,37 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 except Exception:
                     _LOGGER.exception("Could not persist switch port telemetry")
 
+    def snmp_topology_pending(self):
+        """Reserve the next SNMP slot for due topology work, without starting I/O.
+
+        Existing reads finish normally. A lower-priority caller must check
+        again after acquiring the shared lock. Only eligible, uniquely
+        addressed targets can reserve a slot.
+        """
+        if not self.last_update_success:
+            return False
+        hosts = self.data or {}
+        configured = self.entry.options.get("snmp_devices", {})
+        if not isinstance(configured, dict):
+            return False
+        eligible = set()
+        for mac, settings in configured.items():
+            if not isinstance(settings, dict) or not settings.get("enabled", True):
+                continue
+            host = hosts.get(mac, {})
+            ip = host.get("ip_address")
+            if ip and sum(row.get("ip_address") == ip for row in hosts.values()) == 1:
+                eligible.add(mac)
+        if not eligible:
+            return False
+        now = monotonic()
+        if not self._snmp_last_attempt or now - self._snmp_last_attempt >= 300:
+            return True
+        task = self._optional_tasks.get("snmp_topology")
+        if task is not None and not task.done():
+            return True
+        return bool(eligible.intersection(self._topology_refresh.due_switches(now)))
+
     async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False, monitoring_targets=None):
         """Periodically refresh configured switches; never invent physical links.
 

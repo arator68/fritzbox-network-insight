@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "_switch_monitoring_test"
@@ -117,7 +117,7 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
         return NS(last_update_success=True, data={MAC: {"mac": MAC, "ip_address": IP}},
                   entry=NS(options={"snmp_devices": {MAC: {"enabled": True, "username": "u",
                       "auth_password": "secret", "priv_password": "secret2"}}}),
-                  _snmp_scan_lock=asyncio.Lock())
+                  _snmp_scan_lock=asyncio.Lock(), snmp_topology_pending=Mock(return_value=False))
 
     async def test_only_configured_current_mac_and_no_secrets_in_response(self):
         c = self.coordinator()
@@ -141,6 +141,19 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
             c.data[OTHER] = {"mac": OTHER, "ip_address": IP}
             self.assertEqual((await m.async_switch_monitoring_diagnostics(entries, None, MAC))["result"], "ambiguous_address")
             reader.assert_not_awaited()
+
+    async def test_due_topology_reserves_slot_even_when_lock_is_free(self):
+        c = self.coordinator()
+        with patch.object(m, "_read_monitoring", AsyncMock()) as reader:
+            c.snmp_topology_pending.return_value = True
+            response = await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC)
+            self.assertEqual(response["result"], "snmp_busy")
+            c.snmp_topology_pending.return_value = False
+            c.snmp_topology_pending.side_effect = [False, True]
+            response = await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC)
+            self.assertEqual(response["result"], "snmp_busy")
+            reader.assert_not_awaited()
+            self.assertFalse(c._snmp_scan_lock.locked())
 
     async def test_busy_and_multiple_entries_no_probe(self):
         c = self.coordinator()
