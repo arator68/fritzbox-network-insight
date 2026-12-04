@@ -13,11 +13,14 @@ from .device import normalize_mac
 CONTROL_INTERVAL = 900
 PORT_INTERVAL = 300
 MIN_JOB_INTERVAL = 60
+MAX_BATCH_JOBS = 5
+BATCH_BUDGET_SECONDS = 10
+MIN_READ_BUDGET_SECONDS = 2
 MAX_CACHE_AGE = 1800
 
 
 class RmonCache:
-    """One bounded job after normal monitoring, round-robin over observed ports."""
+    """One bounded sequential batch after monitoring, oldest eligible attempt first."""
 
     def __init__(self, parent):
         self.parent = parent
@@ -96,7 +99,27 @@ class RmonCache:
         key = self.next_job(now)
         if key is not None:
             self.task = entry.async_create_background_task(
-                hass, self.read(key), "fritzbox_network_insight_rmon_cache", eager_start=False)
+                hass, self.read_batch(), "fritzbox_network_insight_rmon_cache", eager_start=False)
+
+    async def read_batch(self):
+        """Bound the number and duration of new reads; yield the lock per read."""
+        started = monotonic()
+        if self.closed or self.parent.snmp_topology_pending() or self.parent._snmp_scan_lock.locked():
+            return
+        self.last_job = started
+        deadline = started + BATCH_BUDGET_SECONDS
+        for _ in range(MAX_BATCH_JOBS):
+            if (self.closed or self.parent.snmp_topology_pending()
+                    or self.parent._snmp_scan_lock.locked()
+                    or deadline - monotonic() < MIN_READ_BUDGET_SECONDS):
+                break
+            key = self.next_job(monotonic())
+            if key is None:
+                break
+            if not await self.read(key, deadline=deadline):
+                break
+            # Allow queued topology/monitoring work to claim the released lock.
+            await asyncio.sleep(0)
 
     def close(self):
         self.closed = True
@@ -104,16 +127,21 @@ class RmonCache:
         if self.task is not None and not self.task.done():
             self.task.cancel()
 
-    async def read(self, key):
+    async def read(self, key, *, deadline=None):
         mac, index = key
         targets = self.invalidate()
         generation = targets.get(mac)
         if (self.closed or generation is None or self.parent.snmp_topology_pending()
                 or self.parent._snmp_scan_lock.locked()):
-            return
+            return False
         ip, settings = generation
         host = dict(self.parent.data[mac])
-        self.last_job = monotonic()
+        scan_timeout = 12 if index is None else 14
+        if deadline is not None:
+            remaining = deadline - monotonic()
+            if remaining < MIN_READ_BUDGET_SECONDS:
+                return False
+            scan_timeout = min(scan_timeout, remaining)
         async def session(engine, user, target):
             return await async_rmon_session(engine, user, target,
                                             if_index=index, controls_only=index is None)
@@ -121,16 +149,16 @@ class RmonCache:
         async def operation():
             return await asyncio.to_thread(lambda: asyncio.run(
                 _read_monitoring(ip, settings, session_reader=session,
-                                 scan_timeout=12 if index is None else 14)))
+                                 scan_timeout=scan_timeout)))
 
         try:
             result = await async_guarded_snmp(self.parent, mac, host, settings, operation)
         except (SnmpDeferred, SnmpTargetChanged):
-            return
+            return False
         except Exception:
             result = {"result": "snmp_error"}
         if self.closed or self.invalidate().get(mac) != generation:
-            return
+            return False
         now = monotonic()
         self.attempts[key] = now
         status = result.get("result")
@@ -150,6 +178,9 @@ class RmonCache:
             "rmon_cache", mac, result=status, if_index=index,
             cached_ports=sum(k[0] == mac for k in self.history))
         self.notify()
+        # A failed read is already rate limited per target. Stop this batch
+        # on transport failure rather than immediately stressing more ports.
+        return status not in {"timeout", "snmp_error"}
 
     def snapshot(self, requested_mac, if_index=None):
         """Read cache only. Never return expired or changed-target data."""

@@ -93,21 +93,55 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         entry = types.SimpleNamespace(async_create_background_task=create)
         monitor = types.SimpleNamespace(_startup_finished=True,
             data={MAC: {"monitoring_refresh_status": "observed"}})
-        with patch.object(m, "_read_monitoring", AsyncMock(return_value=self.control(PORT))) as read:
+        with patch.object(m, "_read_monitoring", AsyncMock(return_value=self.control(*range(PORT, PORT+10)))) as read:
             self.cache.schedule(None, entry, monitor)
             self.cache.schedule(None, entry, monitor)
             self.assertEqual(len(tasks), 1)
             await tasks[0]
+            self.assertEqual(read.await_count, m.MAX_BATCH_JOBS)
             self.cache.schedule(None, entry, monitor)
             self.assertEqual(len(tasks), 1)
             self.now += m.MIN_JOB_INTERVAL
             self.cache.schedule(None, entry, monitor)
             self.assertEqual(len(tasks), 2)
             await tasks[1]
-            self.assertEqual(read.await_count, 2)
+            self.assertEqual(read.await_count, 2*m.MAX_BATCH_JOBS)
         self.cache.close()
         self.cache.schedule(None, entry, monitor)
         self.assertEqual(len(tasks), 2)
+
+    async def test_batch_yields_to_topology_between_reads(self):
+        async def sample(*args, **kwargs):
+            self.assertTrue(self.parent._snmp_scan_lock.locked())
+            self.parent.snmp_topology_pending.return_value = True
+            return self.control(PORT)
+        with patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
+            await self.cache.read_batch()
+            self.assertEqual(read.await_count, 1)
+            self.assertFalse(self.parent._snmp_scan_lock.locked())
+            self.assertEqual(self.cache.next_job(self.now), (MAC, PORT))
+
+    async def test_batch_budget_limits_next_read_and_session_timeout(self):
+        self.cache.controls[MAC] = (self.now, self.control(*range(PORT, PORT+10)))
+        self.cache.attempts[(MAC, None)] = self.now
+        durations = []
+        async def sample(*args, **kwargs):
+            durations.append(kwargs["scan_timeout"])
+            self.now += 3
+            return {"result": "history_observed"}
+        with patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
+            await self.cache.read_batch()
+            self.assertEqual(read.await_count, 3)
+        self.assertEqual(durations, [10, 7, 4])
+        self.assertEqual(self.now, 109)
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
+    async def test_batch_stops_after_transport_failure(self):
+        with patch.object(m, "_read_monitoring", AsyncMock(return_value={"result": "timeout"})) as read:
+            await self.cache.read_batch()
+            self.assertEqual(read.await_count, 1)
+        self.assertEqual(self.cache.attempts[(MAC, None)], self.now)
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
 
     async def test_changed_target_and_removed_controls_invalidate_history(self):
         self.cache.controls[MAC] = (self.now, self.control(PORT))
