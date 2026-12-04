@@ -11,7 +11,9 @@ from ..device_status import IcmpResponse
 
 _LOGGER = logging.getLogger(__name__)
 MAX_TARGETS = 8
-CONCURRENCY = 4
+# The fair scheduler already bounds the entire batch. Probe that single batch
+# concurrently rather than waiting for two sequential timeout waves.
+CONCURRENCY = MAX_TARGETS
 PROBE_INTERVAL = 60
 
 

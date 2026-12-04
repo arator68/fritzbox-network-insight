@@ -30,6 +30,8 @@
 
 - Router-Messwerte vom TR-064-Hauptzyklus getrennt: unabhängiger RouterMetricsCoordinator (60 s, Config-Entry-eigener früher Start), eigene wiederverwendete TR-064-Verbindung mit eigenem Lock. Bestehende Router-Sensoren abonnieren direkt den Messwert-Coordinator; neue beobachtete Metriken werden unmittelbar registriert. Keine Wiederverwendung alter Messwerte bei Fehlern, keine Änderung der Einheiten/IDs/Quellen, Router-Metadaten weiterhin für Registry verfügbar. Gemeinsames Limit von zwei Zusatzabfragen; Router-Metriken in optional_refreshes.router_metrics diagnostiziert. ICMP und Online-/Offline-Regeln unverändert. Basiswerte 04.12.: TR-064 4,634 s (Hosts 2,688 s, Router-Metriken 1,942 s), Hauptzyklus 7,049 s; erwarteter Hauptzyklus ohne Metriken ca. 5,1 s, noch nicht im Betrieb gemessen. Separate Verbindung verursacht einmalig eigenen Aufbau.
 
+- ICMP-Performance: Maximal acht bereits fair ausgewählte lokale IPv4-Ziele jetzt in einer parallelen Gruppe statt zweimal vier. Einzelprobe unverändert (ein Paket, Timeout 1 s, äußerer Timeout 3 s, Mindestabstand 60 s); ARP/MAC-Verifikation und ausschließlich positive ICMP-Evidenz unverändert. Keine zusätzlichen Ziele, Pakete oder Entitäten. Live-Port vor ICMP bleibt bewusst erhalten, da Portverlust die Probeauswahl beeinflusst. Messung vor Änderung 04.12.: Hauptzyklus 4,950 s, ICMP 2,009 s, TR-064 1,876 s, Router-Monitoring separat 1,524 s. Erwartet bei zwei bisherigen Timeout-Gruppen etwa 1 s Einsparung; im Betrieb noch prüfen. Barrieretest stellt sicher, dass alle acht Probes vor Abschluss einer Einzelprobe starten und Nichtantworten keine Statusevidenz erzeugen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
