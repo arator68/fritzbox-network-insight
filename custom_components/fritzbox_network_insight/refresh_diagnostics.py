@@ -10,6 +10,7 @@ class RefreshDiagnostics:
         self.records = {}
         self._started = {}
         self._cleanup = {}
+        self._tr064_phases = {}
         self._cycle = {}
         self._cycle_started = None
         self._cycle_previous_start = None
@@ -59,6 +60,9 @@ class RefreshDiagnostics:
         self._cycle_started = None
         self._cycle_phase = None
 
+    def set_tr064_phases(self, phases):
+        self._tr064_phases = dict(phases)
+
     def set_cleanup(self, result):
         self._cleanup = dict(result)
 
@@ -107,6 +111,8 @@ class RefreshDiagnostics:
             result["last_success"] = max(successes)
         result["targets"] = {key: dict(row) for key, row in sorted(records.items())}
         if source == "tr064":
+            if self._tr064_phases:
+                result["tr064_phases"] = dict(self._tr064_phases)
             if self._cleanup:
                 result["cleanup"] = dict(self._cleanup)
             if self._optional:

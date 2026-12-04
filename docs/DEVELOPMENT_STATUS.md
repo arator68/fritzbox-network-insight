@@ -26,6 +26,8 @@
 
 - Langzeittest 04.12.: HA meldete sporadische WLAN-Kanalsensor-Aktualisierung 2,028 s (4-mal) und PySNMP-CFB-DeprecationWarning. WLAN-Projektion pro MAC nun einmal beim zentralen Publish über PublishedWlanViews (Rohbeobachtungen, numerische Metriken und Verbindungsmetadaten). Entitätserstellung, Sensorwerte/Attribute und Statusdetails lesen nur veröffentlichte Daten; bestehende Quellenwahl, Einheiten, Entity-IDs und Offline-/Unknown-Regeln bleiben. Cache vollständig pro Veröffentlichung ersetzt, keine zusätzlichen Netzwerkanfragen. Regressionen zu Wiederverwendung und Lebenszyklus. Ursache der sporadischen Laufzeitwarnung noch nicht abschließend belegt, tatsächliche Verbesserung nach Installation messen. PySNMP-Abhängigkeit separat prüfen; keine Warnungsunterdrückung.
 
+- TR-064-Performance: FritzBoxClient verwendet eine eigene langlebige FritzConnection je Router statt erneuter API-Initialisierung pro Hostscan. Frische XML-Hostliste und Routermetriken weiterhin pro Zyklus, keine geänderten Intervalle. Synchroner Lock schützt auch nach Executor-Abbruch; Auth-/Transportfehler verwerfen die Instanz, nächster Zyklus verbindet neu, keine Wiederholung innerhalb eines fehlgeschlagenen Zyklus. Fehlende-Geräte-Verifikation unverändert separat. Diagnose tr064_phases unterscheidet Verbindungsaufbau, Hostliste und Routermetriken; kein erfundener Aufbauwert bei Wiederverwendung. PySNMP-Versionsanforderung unverändert (HA 7.1.27, cryptography 50.0.2; Upstream-CFB-Fix vorhanden, HA-Pin beachten). Regressions- und Praxistest erforderlich.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

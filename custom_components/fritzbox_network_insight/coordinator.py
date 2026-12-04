@@ -1034,6 +1034,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 startup.mark_refresh(name)
         mark("tr064")
         self.refresh_diagnostics.attempt("tr064")
+        self.refresh_diagnostics.set_tr064_phases({})
         try:
             hosts = await self.hass.async_add_executor_job(self.client.get_hosts)
             self.refresh_diagnostics.finish("tr064")
@@ -1051,6 +1052,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             self.refresh_diagnostics.finish("tr064", result="failed")
             _LOGGER.exception("Unexpected error while retrieving FRITZ!Box hosts")
             raise UpdateFailed("Unexpected error while retrieving FRITZ!Box hosts") from err
+        finally:
+            self.refresh_diagnostics.set_tr064_phases(self.client.last_host_scan_phases)
 
         for host in hosts:
             _LOGGER.debug(
