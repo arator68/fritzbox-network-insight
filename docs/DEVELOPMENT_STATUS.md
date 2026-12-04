@@ -58,6 +58,8 @@
 
 - Switch-Karte Verlaufsbedienung: beide Quellen jederzeit auswählbar, Home Assistant initiale Standardquelle, Quellenwahl bleibt bei Portwechsel, RMON-Erfolg, leeren Daten oder belegtem SNMP erhalten. Ein gemeinsames manuelles Refresh-Symbol ruft nur die ausgewählte Quelle ab. RMON-Status und letzter erfolgreicher RMON-Abruf nur in RMON-Ansicht; bei belegtem SNMP keine irreführende Leermeldung. Automatische Abrufe und Backend unverändert. Regressionen zu Quellenwahl, Einzel-Button, Request-Routing und leeren RMON-Daten ergänzt; CI/Praxistest offen.
 
+- RMON-Portabruf (04.12.2026): SG3428 Port 1, gültiger Control 1, 130 gewährte Buckets, alle vier History-Spalten row_limit und keine Samples. Ursache: globaler etherHistoryTable-Walk mit 512-Zeilen-Grenze. Portbezogene Abfrage beschränkt jetzt jede History-Spalte auf den OID-Unterbaum des tatsächlich aktiven, exakt zugeordneten History-Index; mehrere Aufzeichnungen getrennt, 512 Zeilen pro Spalte und Aufzeichnung sowie vorhandene SNMP-Zeitbudgets/Sperre bleiben. Spaltenstatus pro Aufzeichnung, globale Zusammenfassung bei unterschiedlichen Ergebnissen mixed. Ungefilterte Diagnose behält bisherigen begrenzten Tabellenwalk. UI unterscheidet fehlende/inaktive Aufzeichnungen, Lesefehler und row_limit in DE/EN. Regressionen für zwölf volle Aufzeichnungen, zwei Controls desselben Ports, getrennte Spaltenfehler und weiter wirksame Begrenzung. Keine SETs oder Zeitachsen-/Statistikänderung; CI und erneuter SG3428-Praxistest offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

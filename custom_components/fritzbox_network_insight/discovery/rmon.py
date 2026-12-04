@@ -234,15 +234,26 @@ async def collect_rmon(read_column, *, if_index=None):
     statuses = {}
     semaphore = asyncio.Semaphore(3)
 
-    async def collect(prefix, fields, dimensions, limit):
+    async def collect(prefix, fields, dimensions, limit, *, control_index=None,
+                      column_statuses=None):
+        target_statuses = statuses if column_statuses is None else column_statuses
+
         async def read(field, number, kind):
             base = f"{prefix}.{number}"
+            # Walk only this recording's OID subtree when its index is known.
+            # Keep parsing the full two-part history index against the column OID.
+            subtree = base if control_index is None else f"{base}.{control_index}"
             async with semaphore:
-                raw, status = await read_column(base, limit)
+                raw, status = await read_column(subtree, limit)
             values = {}
             if status == "ok":
                 values, status = parse_rows(base, raw, kind, dimensions)
-            statuses[field] = status
+                if control_index is not None:
+                    values = {key: value for key, value in values.items()
+                              if key[0] == control_index}
+                    if not values and status == "ok":
+                        status = "no_valid_values"
+            target_statuses[field] = status
             return field, values
         columns = await asyncio.gather(*(read(field, *spec) for field, spec in fields.items()))
         rows = {}
@@ -274,11 +285,21 @@ async def collect_rmon(read_column, *, if_index=None):
         result["result"] = ("no_history_for_port" if if_index is not None and not result["history_controls"]
                             else "no_valid_history_controls")
         return result
-    history = await collect(HISTORY, HISTORY_FIELDS, 2, MAX_HISTORY_ROWS)
+    # For an unfiltered diagnostic retain the bounded, single table walk.
+    # A selected port must not depend on unrelated recordings fitting in it.
+    history = (await collect(HISTORY, HISTORY_FIELDS, 2, MAX_HISTORY_ROWS)
+               if if_index is None else None)
+    scoped_statuses = []
     for row in result["history_controls"]:
         index = row["history_index"]
         if index not in active:
             continue
+        if if_index is not None:
+            row_statuses = {}
+            history = await collect(HISTORY, HISTORY_FIELDS, 2, MAX_HISTORY_ROWS,
+                                    control_index=index, column_statuses=row_statuses)
+            row["history_columns"] = row_statuses
+            scoped_statuses.append(row_statuses)
         # Preserve the raw preview independently of time-axis quality.
         samples = [{"sample_index": sample, **values}
                    for (control, sample), values in sorted(history.items())
@@ -289,6 +310,12 @@ async def collect_rmon(read_column, *, if_index=None):
             row["points"] = history_points(samples, row.get("interval_seconds"))
             row["statistics"] = summarize_points(row["points"])
             row["time_axis"] = "sample_index"
+    # Preserve the top-level diagnostic contract. Distinct outcomes across
+    # recordings are explicit; exact outcomes remain on each recording.
+    if scoped_statuses:
+        for field in HISTORY_FIELDS:
+            outcomes = {columns[field] for columns in scoped_statuses}
+            statuses[field] = next(iter(outcomes)) if len(outcomes) == 1 else "mixed"
     result["result"] = ("history_observed" if any(row.get("observed_sample_count", 0)
                                                  for row in result["history_controls"])
                         else "no_readable_history_samples")

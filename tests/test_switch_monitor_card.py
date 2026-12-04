@@ -208,10 +208,14 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
   card._historySource="rmon";
   reply(requests[6],"no_history_for_port");await flush();
   assert.equal(card._historySource,"rmon");
-  assert.equal(card._rmonStatus,"rmonEmpty");
-  assert.match(card.shadowRoot.innerHTML,/No readable RMON history/);
+  assert.equal(card._rmonStatus,"rmonNoPort");
+  assert.match(card.shadowRoot.innerHTML,/No RMON recording configured for this port/);
   await tick(60000);assert.equal(requests.length,8);
-  card.isConnected=false;card.disconnectedCallback();reply(requests[7]);await flush();
+  requests[7].resolve({response:{result:"no_readable_history_samples",columns:{interval_start_ticks:"row_limit"}}});await flush();
+  assert.equal(card._rmonStatus,"rmonRowLimit");
+  assert.match(card.shadowRoot.innerHTML,/exceeds the safe read limit/);
+  await tick(60000);assert.equal(requests.length,9);
+  card.isConnected=false;card.disconnectedCallback();reply(requests[8]);await flush();
   assert.equal(timers.size,0);assert.equal(listeners.size,0);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """

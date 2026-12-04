@@ -99,8 +99,8 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
                 m.CONTROL + ".2": [("1", m.IF_INDEX+"49153"), ("2", m.IF_INDEX+"49154")],
                 m.CONTROL + ".5": [("1", "60")],
                 m.CONTROL + ".7": [("1", "1"), ("2", "1")],
-                m.HISTORY + ".3": [(f"1.{n}", str(n*6000)) for n in range(1, 131)],
-                m.HISTORY + ".5": [(f"1.{n}", "60000000") for n in range(1, 131)],
+                m.HISTORY + ".3.1": [(str(n), str(n*6000)) for n in range(1, 131)],
+                m.HISTORY + ".5.1": [(str(n), "60000000") for n in range(1, 131)],
             }.get(base, [])
             return [(base+"."+k, v) for k,v in values], "ok" if values else "empty"
         result = await m.collect_rmon(read, if_index=49153)
@@ -110,6 +110,65 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["points"][0]["minimum_rate_mbps"], 8)
         self.assertEqual(len(row["sample_preview"]), 5)
 
+
+    async def test_large_table_walk_is_scoped_to_each_selected_recording(self):
+        calls = []
+        # Twelve full recordings would exceed the global 512-row safety limit.
+        # Two recordings belong to the requested port; the rest must not be read.
+        async def read(base, limit):
+            calls.append((base, limit))
+            if base.startswith(m.CONTROL + "."):
+                field = base.rsplit(".", 1)[-1]
+                values = {
+                    "2": [(i, m.IF_INDEX + str(49153 if i in (1, 12) else 49154))
+                          for i in range(1, 13)],
+                    "3": [(i, "130") for i in range(1, 13)],
+                    "4": [(i, "130") for i in range(1, 13)],
+                    "5": [(i, "60") for i in range(1, 13)],
+                    "7": [(i, "1") for i in range(1, 13)],
+                }[field]
+                return [(f"{base}.{i}", value) for i, value in values], "ok"
+            suffix = base[len(m.HISTORY)+1:].split(".")
+            if len(suffix) == 1:
+                return [], "row_limit"
+            field, index = map(int, suffix)
+            self.assertIn(index, (1, 12))
+            self.assertEqual(limit, m.MAX_HISTORY_ROWS)
+            # One recording's failed counter column must not poison the other.
+            if index == 12 and field == 5:
+                return [], "row_limit"
+            values = {3: lambda n: str(n*6000), 5: lambda n: "60000000",
+                      6: lambda n: "100", 15: lambda n: "80"}
+            return [(f"{base}.{n}", values[field](n)) for n in range(1, 131)], "ok"
+        result = await m.collect_rmon(read, if_index=49153)
+        self.assertEqual(result["result"], "history_observed")
+        self.assertEqual([r["history_index"] for r in result["history_controls"]], [1, 12])
+        self.assertEqual(len([b for b, _ in calls if b.startswith(m.HISTORY+".")]), 8)
+        first, second = result["history_controls"]
+        self.assertEqual(first["observed_sample_count"], 130)
+        self.assertEqual(second["observed_sample_count"], 130)
+        self.assertEqual(first["points"][0]["minimum_rate_mbps"], 8)
+        self.assertIsNone(second["points"][0]["minimum_rate_mbps"])
+        self.assertEqual(second["points"][0]["utilization_percent"], .8)
+        self.assertEqual(result["columns"]["octets_counter32"], "mixed")
+        self.assertEqual(first["history_columns"]["octets_counter32"], "ok")
+        self.assertEqual(second["history_columns"]["octets_counter32"], "row_limit")
+
+    async def test_selected_recording_row_limit_remains_enforced(self):
+        async def read(base, limit):
+            if base == m.CONTROL + ".2":
+                return [(base+".1", m.IF_INDEX+"49153")], "ok"
+            if base == m.CONTROL + ".7":
+                return [(base+".1", "1")], "ok"
+            if base.startswith(m.HISTORY+"."):
+                self.assertTrue(base.endswith(".1"))
+                self.assertEqual(limit, m.MAX_HISTORY_ROWS)
+                return [], "row_limit"
+            return [], "empty"
+        result = await m.collect_rmon(read, if_index=49153)
+        self.assertEqual(result["result"], "no_readable_history_samples")
+        self.assertEqual(result["columns"]["interval_start_ticks"], "row_limit")
+        self.assertEqual(result["history_controls"][0]["points"], [])
 
     def test_time_axis_only_for_consistent_recent_epoch(self):
         def data():
