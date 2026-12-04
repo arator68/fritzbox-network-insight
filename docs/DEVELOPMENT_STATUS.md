@@ -62,6 +62,8 @@
 
 - RMON-Neuversuch (04.12.2026): Nutzer beobachtete verzögerten, schließlich erfolgreichen automatischen Abruf bei snmp_busy. Karten-Timer verwendet bei genau diesem Status 5 s statt 60 s; erfolgreiche Abrufe und sonstige Fehler weiterhin 60 s nach Abschluss. DE/EN-Hinweis nennt die Wiederholungszeit. Keine Änderung der SNMP-Sperre, kein paralleler Request pro Karte, bestehende Portwechsel-/Sichtbarkeits-/Disconnect-Regeln bleiben. Regression prüft 5-s-Neuversuch und Rückkehr zum 60-s-Takt. CI und Praxistest offen.
 
+- Entitätsbudget (04.12.2026): Nutzer-Praxisstand 0.3.0-dev.1723 zeigt 72 Geräte und 1120 Entitäten (ca. 15,6 je Gerät). Referenz für künftige Änderungen, keine exakte Verteilung oder Wachstumsursache aus der UI ableitbar. RMON und zusätzliche Performance-Diagnosen ohne neue Entitäten, vorhandene Diagnoseattribute nutzen; keine doppelten Messwerte. Quellcode-Bestandsaufnahme: Status/IP, bis sechs generische LAN-Verbindungsfelder, bis sieben WLAN-Metriken plus Band/Peer, drei Diagnose-/Zeitstempelsensoren pro Nicht-Router-Host sowie Discovery-Button; Switch-Monitoring regulär ein Statussensor je beobachteter Schnittstelle und Uptime, geschützte optionale Altentitäten bleiben. Zentral-/Router-Sensoren zusätzlich. Vor Reduktion tatsächliche Registry nach Unique-ID-Gruppen, Gerät, Aktivierung und Altbestand zählen; vorhandene Automationen, Dashboards, IDs und Recorder-Historie schützen. Keine Löschung, keine Laufzeitänderung. Entitätsanzahl und Performance bei weiteren Änderungen gemeinsam prüfen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
