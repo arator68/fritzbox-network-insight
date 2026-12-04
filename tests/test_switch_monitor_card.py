@@ -140,6 +140,72 @@ assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 
+    def test_rmon_automatic_refresh_lifecycle(self):
+        script = r"""
+global.HTMLElement=class {
+  attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll(){return [];},getElementById(){return null;}};}
+};
+global.customElements={get:()=>undefined,define:()=>{}};
+global.window={};
+const assert=require("node:assert/strict");
+const {SwitchCard}=require(process.argv[1]);
+const timers=new Map();let sequence=0,now=100000;
+Date.now=()=>now;
+global.setTimeout=(fn,delay)=>{const id=++sequence;timers.set(id,{fn,delay});return id;};
+global.clearTimeout=id=>timers.delete(id);
+const listeners=new Map();
+global.document={hidden:false,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}};
+const mac="AA:BB:CC:DD:EE:FF";
+const port=(id,i)=>({entity_id:id,state:"up",attributes:{switch_mac:mac,switch_monitoring_kind:"status",if_index:i,if_connector_present:true,interface_scope:"physical_connector",switch_port_label:String(i),monitoring_refresh_status:"observed"}});
+const a=port("sensor.a",1),b=port("sensor.b",2);
+const states={[a.entity_id]:a,[b.entity_id]:b};
+const requests=[];
+const card=new SwitchCard();
+const flush=async()=>{await Promise.resolve();await Promise.resolve();};
+const tick=async(expectedDelay)=>{
+  assert.equal(timers.size,1);
+  const [id,timer]=[...timers][0];
+  assert.equal(timer.delay,expectedDelay);
+  timers.delete(id);now+=timer.delay;timer.fn();await flush();
+};
+const reply=(request,kind="history_observed")=>request.resolve({response:{result:kind,mac,if_index:request.msg.service_data.if_index,history_controls:[{if_index:request.msg.service_data.if_index,status:1,history_index:1,observed_sample_count:2,interval_seconds:60,points:[{sample_index:1,minimum_rate_mbps:1,utilization_percent:.1},{sample_index:2,minimum_rate_mbps:2,utilization_percent:.2}]}]}});
+(async()=>{
+  card.setConfig({switch_mac:mac});
+  card.hass={language:"en",states,callWS:msg=>new Promise(resolve=>requests.push({msg,resolve}))};
+  card.isConnected=true;card.connectedCallback();await flush();
+  await tick(0);assert.equal(requests.length,1);assert.equal(requests[0].msg.service_data.if_index,1);
+  await card._loadRmon();assert.equal(requests.length,1);assert.equal(timers.size,0);
+  reply(requests[0]);await flush();
+  assert.equal(card._historySource,"rmon");
+  assert.match(card.shadowRoot.innerHTML,/Last successful RMON query/);
+  card._rmonMetric="utilization_percent";card._render(true);
+  assert.match(card._rmonMarkup(),/Utilization reported by the switch/);
+  assert.doesNotMatch(card._rmonMarkup(),/32-bit octet counters/);
+  await tick(60000);assert.equal(requests.length,2);
+  assert.match(card._rmonMarkup(),/Reported utilization/);
+  reply(requests[1]);await flush();
+  assert.equal(card._rmonMetric,"utilization_percent");
+  card._historyPreference="ha";card._historySource="ha";
+  await tick(60000);reply(requests[2],"snmp_busy");await flush();
+  assert.equal(card._rmonStatus,"rmonBusy");assert.ok(card._rmon);
+  await tick(60000);reply(requests[3]);await flush();
+  assert.equal(card._historySource,"ha");
+  const pending=card._loadRmon();assert.equal(requests.length,5);
+  card._selected=b.entity_id;card._resetHistory();card._render(true);
+  assert.equal(timers.size,0);
+  reply(requests[4]);await pending;await flush();
+  assert.equal(card._rmon,null);
+  await tick(0);assert.equal(requests[5].msg.service_data.if_index,2);
+  reply(requests[5]);await flush();assert.equal(card._rmonMetric,"utilization_percent");
+  document.hidden=true;await tick(60000);assert.equal(requests.length,6);
+  document.hidden=false;listeners.get("visibilitychange")();await tick(0);
+  assert.equal(requests.length,7);
+  card.isConnected=false;card.disconnectedCallback();reply(requests[6]);await flush();
+  assert.equal(timers.size,0);assert.equal(listeners.size,0);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(CARD)], check=True)
+
     def test_card_registered_and_packaged(self):
         component = CARD.parent.parent
         self.assertIn(CARD.name, (component / "__init__.py").read_text())
