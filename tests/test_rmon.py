@@ -148,3 +148,43 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(stats["minimum_rate_mbps"], {"min": 0, "mean": 4, "max": 8, "count": 2})
         self.assertEqual(stats["utilization_percent"]["mean"], .5)
+
+
+    def test_time_diagnostics_identify_rejection_without_relaxing_checks(self):
+        def data(first=88000, last=94000):
+            return {"history_controls": [{
+                "interval_seconds": 60, "time_axis": "sample_index",
+                "points": m.history_points([
+                    {"sample_index": 1, "interval_start_ticks": first},
+                    {"sample_index": 2, "interval_start_ticks": last},
+                ], 60),
+            }]}
+        before = (99900, 1700000000, 100, .1)
+        after = (100100, 1700000002, 102, .1)
+        result = data()
+        m.apply_time_axis(result, before, after)
+        self.assertEqual(result["time_diagnostics"]["anchor_result"], "ok")
+        self.assertEqual(result["time_diagnostics"]["after"]["uptime_ticks"], 100100)
+        row = result["history_controls"][0]
+        self.assertEqual(row["time_diagnostics"]["last_sample_age_seconds"], 61)
+        self.assertEqual(row["time_diagnostics"]["result"], "ok")
+        for first, last, expected in (
+                (97000, 103000, "sample_ahead_of_uptime"),
+                (89000, 95000, "last_sample_too_recent"),
+                (70000, 76000, "last_sample_too_old"),
+                (87999, 94000, "sample_spacing_mismatch")):
+            result = data(first, last)
+            m.apply_time_axis(result, before, after)
+            row = result["history_controls"][0]
+            self.assertEqual(row["time_diagnostics"]["result"], expected)
+            self.assertEqual(row["time_axis"], "sample_index")
+            self.assertNotIn("timestamp_ms", row["points"][0])
+            if expected == "sample_spacing_mismatch":
+                self.assertEqual(row["time_diagnostics"]["first_spacing_mismatch"]["actual_ticks"], 6001)
+        result = data()
+        m.apply_time_axis(result, None, after, before_status="timeout")
+        self.assertEqual(result["time_diagnostics"]["before_status"], "timeout")
+        self.assertEqual(result["history_controls"][0]["time_diagnostics"]["result"], "uptime_anchor_missing")
+        result = data()
+        m.apply_time_axis(result, before, (100900, 1700000002, 102, .1))
+        self.assertEqual(result["time_diagnostics"]["anchor_result"], "uptime_elapsed_mismatch")

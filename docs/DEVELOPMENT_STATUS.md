@@ -48,6 +48,8 @@
 
 - RMON Stufe 3: optionale zeitliche Rekonstruktion aus zwei zeitnahen sysUpTime-Abfragen derselben SNMP-Sitzung, UTC-/Monotonie-Abgleich und Prüfung auf konsistente Sample-Abstände, Aktualität und plausible Laufzeit. Bei unklarer Zeitbasis (Reset, Wrap, fehlende Antwort, unstimmige Abstände) unverändert Sample-Indizes. Zeitpunkte als rekonstruierter Intervallbeginn gekennzeichnet; HA-Zeitzone zur Darstellung. Backend berechnet Minimum, arithmetischen Mittelwert und Maximum je RMON-Messgröße aus gültigen Werten. Zeitraum, native SVG-Tooltips für echte Messpunkte, Flächendarstellung analog HA-Verlauf; HA-Verlauf zusätzlich Beobachtungsstatistik und Tooltips. Keine periodischen Zusatzabfragen; zwei optionale kurze Uptime-Abfragen nur beim manuellen RMON-Portabruf. Diagnose ohne Port unverändert. Tests für Zeitfallback, Statistik und vollständiges Kartenrendering. Praxistest offen.
 
+- RMON-Zeitdiagnose: SG3428 mit rekonstruierter Zeitachse im Praxistest bestätigt, SG3210 fällt auf Sample-Indizes zurück. Bei manuellem Portabruf nun konkrete Ablehnungsgründe, Status der Uptime-Abfragen, beide Uptime-Zeitanker mit RTT, Differenzen zur Monotonie/UTC, erste/letzte Sample-Ticks, Alter und erste Abstandsabweichung inkl. Anzahl. Alle bisherigen Grenzwerte unverändert; keine zusätzlichen SNMP-Abfragen. Kennzahlen in beiden Verlaufsansichten auf maximal drei Nachkommastellen begrenzt, Backend-Werte unverändert. Diagnose des SG3210 noch ausstehend.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

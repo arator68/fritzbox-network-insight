@@ -94,40 +94,106 @@ def summarize_points(points):
     return stats
 
 
-def apply_time_axis(result, before, after):
+def apply_time_axis(result, before, after, *, before_status=None, after_status=None):
     """Reconstruct estimated UTC sample starts only within a consistent uptime epoch.
 
     Each anchor is (uptime ticks, UTC midpoint seconds, monotonic midpoint seconds,
     request round-trip seconds). Never infer a TimeTicks rollover or reset.
+    Diagnostics expose the existing checks without relaxing any threshold.
     """
+    diagnostics = {
+        "before_status": before_status or ("ok" if before is not None else "unavailable"),
+        "after_status": after_status or ("ok" if after is not None else "unavailable"),
+    }
+    result["time_diagnostics"] = diagnostics
+    for name, anchor in (("before", before), ("after", after)):
+        if anchor is not None:
+            ticks, wall, _, rtt = anchor
+            diagnostics[name] = {
+                "uptime_ticks": ticks,
+                "uptime_seconds": ticks / 100,
+                "sampled_at": datetime.fromtimestamp(wall, timezone.utc).isoformat(),
+                "round_trip_seconds": round(rtt, 6),
+            }
+    reason = None
     if before is None or after is None:
-        return
-    a, aw, am, ar = before
-    b, bw, bm, br = after
-    elapsed = bm - am
-    if (b < a or elapsed < 0 or ar > 1 or br > 1
-            or abs((b-a)/100 - elapsed) > 1 + (ar+br)/2
-            or abs(bw-aw-elapsed) > 1):
-        return
+        reason = "uptime_anchor_missing"
+    else:
+        a, aw, am, ar = before
+        b, bw, bm, br = after
+        elapsed = bm - am
+        diagnostics.update({
+            "elapsed_monotonic_seconds": round(elapsed, 6),
+            "elapsed_uptime_seconds": (b-a)/100,
+            "uptime_elapsed_difference_seconds": round((b-a)/100-elapsed, 6),
+            "wall_clock_difference_seconds": round(bw-aw-elapsed, 6),
+            "allowed_uptime_difference_seconds": 1 + (ar+br)/2,
+        })
+        if b < a:
+            reason = "uptime_decreased"
+        elif elapsed < 0:
+            reason = "monotonic_time_decreased"
+        elif ar > 1 or br > 1:
+            reason = "uptime_round_trip_too_long"
+        elif abs((b-a)/100 - elapsed) > 1 + (ar+br)/2:
+            reason = "uptime_elapsed_mismatch"
+        elif abs(bw-aw-elapsed) > 1:
+            reason = "wall_clock_changed"
+    diagnostics["anchor_result"] = reason or "ok"
+
     for row in result.get("history_controls", []):
         points = row.get("points", [])
         interval = row.get("interval_seconds")
-        if not points or type(interval) is not int or not 1 <= interval <= 3600:
-            continue
-        # History must be recent and internally consistent. Old or wrapped
-        # epochs cannot be assigned a reliable wall-clock time.
         ticks = [point["interval_start_ticks"] for point in points]
-        if (ticks[-1] > b or b-ticks[-1] < interval*100-100
-                or b-ticks[-1] > (2*interval+15)*100
-                or b-ticks[0] > (MAX_HISTORY_ROWS+2)*interval*100
-                or any(n-o != (q["sample_index"]-p["sample_index"])*interval*100
-                       for o,n,p,q in zip(ticks,ticks[1:],points,points[1:]))):
+        detail = {"sample_count": len(points), "interval_seconds": interval}
+        row["time_diagnostics"] = detail
+        if ticks:
+            detail.update({"first_sample_index": points[0]["sample_index"],
+                           "last_sample_index": points[-1]["sample_index"],
+                           "first_interval_start_ticks": ticks[0],
+                           "last_interval_start_ticks": ticks[-1]})
+            if after is not None:
+                detail["last_sample_age_seconds"] = (after[0]-ticks[-1])/100
+                detail["first_sample_age_seconds"] = (after[0]-ticks[0])/100
+        if reason:
+            detail["result"] = reason
             continue
-        for point in points:
-            point["timestamp_ms"] = round((bw-(b-point["interval_start_ticks"])/100)*1000)
-        row["time_axis"] = "estimated_sys_uptime"
-        row["period_start_ms"] = points[0]["timestamp_ms"]
-        row["period_end_ms"] = points[-1]["timestamp_ms"] + interval*1000
+        if not points or type(interval) is not int or not 1 <= interval <= 3600:
+            detail["result"] = "missing_samples_or_invalid_interval"
+            continue
+        detail.update({"minimum_last_sample_age_seconds": interval-1,
+                       "maximum_last_sample_age_seconds": 2*interval+15,
+                       "maximum_first_sample_age_seconds": (MAX_HISTORY_ROWS+2)*interval})
+        mismatch_count = 0
+        for o, n, previous, current in zip(ticks, ticks[1:], points, points[1:]):
+            expected = (current["sample_index"]-previous["sample_index"])*interval*100
+            if n-o != expected:
+                mismatch_count += 1
+                if "first_spacing_mismatch" not in detail:
+                    detail["first_spacing_mismatch"] = {
+                        "previous_sample_index": previous["sample_index"],
+                        "current_sample_index": current["sample_index"],
+                        "actual_ticks": n-o,
+                        "expected_ticks": expected,
+                    }
+        detail["spacing_mismatch_count"] = mismatch_count
+        if ticks[-1] > b:
+            detail["result"] = "sample_ahead_of_uptime"
+        elif b-ticks[-1] < interval*100-100:
+            detail["result"] = "last_sample_too_recent"
+        elif b-ticks[-1] > (2*interval+15)*100:
+            detail["result"] = "last_sample_too_old"
+        elif b-ticks[0] > (MAX_HISTORY_ROWS+2)*interval*100:
+            detail["result"] = "first_sample_too_old"
+        elif mismatch_count:
+            detail["result"] = "sample_spacing_mismatch"
+        else:
+            for point in points:
+                point["timestamp_ms"] = round((bw-(b-point["interval_start_ticks"])/100)*1000)
+            row["time_axis"] = "estimated_sys_uptime"
+            row["period_start_ms"] = points[0]["timestamp_ms"]
+            row["period_end_ms"] = points[-1]["timestamp_ms"] + interval*1000
+            detail["result"] = "ok"
 
 
 async def collect_rmon(read_column, *, if_index=None):
@@ -211,22 +277,28 @@ async def async_rmon_session(engine, user, target, *, if_index=None):
                 get_cmd(engine, user, target, ContextData(),
                         ObjectType(ObjectIdentity(SYS_UPTIME)), lookupMib=False), 1)
             w1, m1 = time(), monotonic()
-            if error or status or abs((w1-w0)-(m1-m0)) > 0.25:
-                return None
+            if error or status:
+                return None, "snmp_error"
+            if abs((w1-w0)-(m1-m0)) > 0.25:
+                return None, "wall_clock_changed"
             for oid, raw in bindings:
                 if str(oid).lstrip(".") == SYS_UPTIME:
                     value = parse_value(raw, "uint32")
                     if value is not None:
-                        return value, (w0+w1)/2, (m0+m1)/2, m1-m0
+                        return (value, (w0+w1)/2, (m0+m1)/2, m1-m0), "ok"
+                    return None, "invalid_uptime"
+            return None, "missing_uptime_oid"
+        except TimeoutError:
+            return None, "timeout"
         except Exception:
-            pass
-        return None
+            return None, "snmp_error"
 
-    before = await anchor()
+    before, before_status = await anchor()
     result = await collect_rmon(read, if_index=if_index)
     if result.get("result") == "history_observed":
-        after = await anchor()
-        apply_time_axis(result, before, after)
+        after, after_status = await anchor()
+        apply_time_axis(result, before, after,
+                        before_status=before_status, after_status=after_status)
     return result
 
 

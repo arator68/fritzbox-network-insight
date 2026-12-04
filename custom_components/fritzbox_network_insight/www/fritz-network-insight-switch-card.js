@@ -256,7 +256,7 @@
       catch(e){return new Date(ms).toLocaleString(lang(this._hass),opts);}
     }
     _historyStats(stats,unit){
-      const t=k=>esc(this._t(k)),f=v=>numeric(v)===null?"—":esc(new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:6}).format(v))+" "+esc(unit);
+      const t=k=>esc(this._t(k)),f=v=>numeric(v)===null?"—":esc(new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:3}).format(v))+" "+esc(unit);
       return ["min","mean","max"].map((k,i)=>'<span>'+t(["histMin","histMean","histMax"][i])+' '+f(stats?.[k])+'</span>').join("");
     }
     _historyHitZones(points,x,left,right,top,bottom,describe){

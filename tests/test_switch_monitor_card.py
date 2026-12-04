@@ -116,7 +116,7 @@ assert.doesNotMatch(reloaded._rmonMarkup(),/■ RX/);
 assert.match(reloaded._rmonMarkup(),/Sample number/);
 assert.match(reloaded._rmonMarkup(),/<title>Sample number 803/);
 const recording=reloaded._rmon[0];
-recording.statistics={minimum_rate_mbps:{min:5.26,mean:6.27,max:7.28,count:2}};
+recording.statistics={minimum_rate_mbps:{min:5.260001,mean:6.270123,max:7.281234,count:2}};
 recording.time_axis="estimated_sys_uptime";
 recording.points[0].timestamp_ms=Date.parse("2026-12-04T10:00:00Z");
 recording.points[1].timestamp_ms=Date.parse("2026-12-04T10:01:00Z");
@@ -126,6 +126,8 @@ reloaded._render(true);
 assert.match(reloaded.shadowRoot.innerHTML,/Estimated interval start/);
 assert.match(reloaded.shadowRoot.innerHTML,/Mean 6.27 Mbit\/s/);
 assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/Sample number/);
+assert.match(reloaded.shadowRoot.innerHTML,/7.281 Mbit/);
+assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/6.270123/);
 reloaded._resetHistory();
 assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
 """
