@@ -193,8 +193,9 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
   await tick(60000);reply(requests[2],"snmp_busy");await flush();
   assert.equal(card._rmonStatus,"rmonBusy");assert.ok(card._rmon);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/SNMP busy/);
-  await tick(60000);reply(requests[3]);await flush();
+  await tick(5000);reply(requests[3]);await flush();
   assert.equal(card._historySource,"ha");
+  assert.equal([...timers.values()][0].delay,60000);
   const pending=card._loadRmon();assert.equal(requests.length,5);
   card._selected=b.entity_id;card._resetHistory();card._render(true);
   assert.equal(timers.size,0);

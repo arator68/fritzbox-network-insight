@@ -60,6 +60,8 @@
 
 - RMON-Portabruf (04.12.2026): SG3428 Port 1, gültiger Control 1, 130 gewährte Buckets, alle vier History-Spalten row_limit und keine Samples. Ursache: globaler etherHistoryTable-Walk mit 512-Zeilen-Grenze. Portbezogene Abfrage beschränkt jetzt jede History-Spalte auf den OID-Unterbaum des tatsächlich aktiven, exakt zugeordneten History-Index; mehrere Aufzeichnungen getrennt, 512 Zeilen pro Spalte und Aufzeichnung sowie vorhandene SNMP-Zeitbudgets/Sperre bleiben. Spaltenstatus pro Aufzeichnung, globale Zusammenfassung bei unterschiedlichen Ergebnissen mixed. Ungefilterte Diagnose behält bisherigen begrenzten Tabellenwalk. UI unterscheidet fehlende/inaktive Aufzeichnungen, Lesefehler und row_limit in DE/EN. Regressionen für zwölf volle Aufzeichnungen, zwei Controls desselben Ports, getrennte Spaltenfehler und weiter wirksame Begrenzung. Keine SETs oder Zeitachsen-/Statistikänderung; CI und erneuter SG3428-Praxistest offen.
 
+- RMON-Neuversuch (04.12.2026): Nutzer beobachtete verzögerten, schließlich erfolgreichen automatischen Abruf bei snmp_busy. Karten-Timer verwendet bei genau diesem Status 5 s statt 60 s; erfolgreiche Abrufe und sonstige Fehler weiterhin 60 s nach Abschluss. DE/EN-Hinweis nennt die Wiederholungszeit. Keine Änderung der SNMP-Sperre, kein paralleler Request pro Karte, bestehende Portwechsel-/Sichtbarkeits-/Disconnect-Regeln bleiben. Regression prüft 5-s-Neuversuch und Rückkehr zum 60-s-Takt. CI und Praxistest offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
