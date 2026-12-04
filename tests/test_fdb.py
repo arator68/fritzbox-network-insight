@@ -1,12 +1,20 @@
 """Pure unit tests for standard BRIDGE-MIB FDB correlation."""
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+import sys
+import types
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight/discovery"
-spec = importlib.util.spec_from_file_location("fdb_test_module", ROOT / "fdb.py")
+PACKAGE = "_fdb_transport_test"
+package = types.ModuleType(PACKAGE)
+package.__path__ = [str(ROOT)]
+sys.modules[PACKAGE] = package
+spec = importlib.util.spec_from_file_location(PACKAGE + ".fdb", ROOT / "fdb.py")
 assert spec and spec.loader
 fdb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fdb)
@@ -64,6 +72,64 @@ class TestFdb(unittest.TestCase):
         self.assertEqual(rows[0]["bridge_port"], "2")
         self.assertEqual(rows[0]["interface_name"], "gigabitEthernet 1/0/2")
         self.assertEqual(rows[0]["connection"], "reachable_via_port")
+
+
+class TestFdbReadDiagnostics(unittest.IsolatedAsyncioTestCase):
+    async def read(self, responses, stall=()):
+        api = types.ModuleType("pysnmp.hlapi.v3arch.asyncio")
+        api.ContextData = lambda: None
+        api.ObjectIdentity = lambda base: base
+        api.ObjectType = lambda base: base
+
+        async def walk(engine, user, target, context, base, **kwargs):
+            for row in responses.get(base, []):
+                yield None, None, None, [row]
+            if base in stall:
+                await asyncio.sleep(10)
+
+        api.walk_cmd = walk
+
+        async def bulk(engine, user, target, base, *, timeout, max_rows):
+            return [(base + ".3", "49155")], "ok"
+
+        async def names():
+            return [("49155", "port 3")], "ok"
+
+        with patch.dict(sys.modules, {"pysnmp.hlapi.v3arch.asyncio": api}), patch.object(fdb, "READ_TIMEOUT", .05):
+            return await fdb.async_read_fdb(None, None, None,
+                shared_names=asyncio.create_task(names()), bulk_reader=bulk)
+
+    async def test_complete_read_reports_counts_without_changing_result(self):
+        suffix = "1.144.9.208.121.5.67"
+        result = await self.read({
+            fdb.Q_FDB_PORT: [(fdb.Q_FDB_PORT + "." + suffix, "3")],
+            fdb.Q_FDB_STATUS: [(fdb.Q_FDB_STATUS + "." + suffix, "3")],
+        })
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["entries"][0]["if_index"], "49155")
+        cols = result["diagnostics"]["columns"]
+        self.assertEqual(cols["q_fdb_port"]["status"], "ok")
+        self.assertEqual(cols["q_fdb_port"]["rows_received"], 1)
+        self.assertEqual(cols["q_fdb_port"]["timeout_ms"], 50)
+        self.assertGreaterEqual(cols["q_fdb_port"]["duration_ms"], 0)
+        self.assertNotIn("fdb_port", cols)
+        self.assertEqual(cols["bridge_port_ifindex"]["status"], "ok")
+
+    async def test_timeout_preserves_received_count_for_diagnostics_only(self):
+        suffix = "1.144.9.208.121.5.67"
+        result = await self.read({
+            fdb.Q_FDB_PORT: [(fdb.Q_FDB_PORT + "." + suffix, "3")],
+        }, stall=(fdb.Q_FDB_PORT, fdb.FDB_PORT))
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["entries"], [])
+        self.assertEqual(result["raw_port_count"], 0)
+        cols = result["diagnostics"]["columns"]
+        self.assertEqual(cols["q_fdb_port"]["status"], "timeout")
+        self.assertEqual(cols["q_fdb_port"]["rows_received"], 1)
+        self.assertEqual(cols["fdb_port"]["status"], "timeout")
+        self.assertEqual(cols["fdb_port"]["rows_received"], 0)
+        self.assertEqual(cols["q_fdb_status"]["status"], "empty")
 
 
 if __name__ == "__main__":

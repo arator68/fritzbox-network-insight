@@ -120,6 +120,21 @@ class FdbActivityTests(IsolatedAsyncioTestCase):
         await module.async_log_fdb_cycle(self.c, rows)
         self.services.async_call.assert_awaited_once()
 
+    async def test_session_mode_is_observed_not_inferred(self):
+        rows = []
+        self.adapter.scan_diagnostics[MAC]["mode"] = "joint"
+        self.collect(rows)
+        self.adapter.scan_diagnostics[MAC]["mode"] = "topology"
+        self.collect(rows)
+        await module.async_log_fdb_cycle(self.c, rows)
+        message = self.services.async_call.await_args.args[2]["message"]
+        self.assertIn("SNMP-Sitzung: mit Monitoring", message)
+        self.assertIn("SNMP-Sitzung: ohne Monitoring", message)
+        rows = []
+        self.collect(rows, "failed", worker_completed=False)
+        await module.async_log_fdb_cycle(self.c, rows)
+        self.assertNotIn("SNMP-Sitzung:", self.services.async_call.await_args.args[2]["message"])
+
     async def test_missing_measurements_are_not_invented(self):
         _, message = module.activity_message("en", MAC, {}, "periodic", "success", {})
         self.assertEqual(message, f"{MAC} (periodic): successful")

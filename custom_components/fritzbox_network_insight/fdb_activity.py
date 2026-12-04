@@ -24,6 +24,10 @@ _TEXT = {
         "entries": "FDB-Einträge",
         "source": "Quelle",
         "duration": "SNMP-Gesamtdauer",
+        "session": "SNMP-Sitzung",
+        "joint": "mit Monitoring",
+        "topology": "ohne Monitoring",
+        "event_session": "ereignisgesteuert ohne Monitoring",
         "reason": "Grund",
         "unavailable": "FDB nicht verfügbar",
         "empty": "FDB leer",
@@ -52,6 +56,10 @@ _TEXT = {
         "entries": "FDB entries",
         "source": "source",
         "duration": "total SNMP duration",
+        "session": "SNMP session",
+        "joint": "with monitoring",
+        "topology": "without monitoring",
+        "event_session": "event-driven without monitoring",
         "reason": "reason",
         "unavailable": "FDB unavailable",
         "empty": "empty FDB",
@@ -70,7 +78,8 @@ _TEXT = {
 }
 
 
-def activity_message(language, mac, host, mode, result, details, *, reason=None, duration=None):
+def activity_message(language, mac, host, mode, result, details, *, reason=None, duration=None,
+                     session=None):
     """Format only observed values and safe diagnostic codes."""
     labels = _TEXT["de" if str(language).lower().split("-")[0] == "de" else "en"]
     name = " ".join(str(host.get("display_name") or host.get("name") or mac).split())[:128]
@@ -87,6 +96,8 @@ def activity_message(language, mac, host, mode, result, details, *, reason=None,
         code = str(reason)
         if code.isascii() and len(code) <= 64 and code.replace("_", "").isalnum():
             parts.append(f"{labels['reason']}: {labels.get(code, code)}")
+    if session in ("joint", "topology", "event"):
+        parts.append(f"{labels['session']}: {labels['event_session' if session == 'event' else session]}")
     if (isinstance(duration, (int, float)) and not isinstance(duration, bool)
             and isfinite(duration) and duration >= 0):
         seconds = f"{duration:.3f}"
@@ -112,6 +123,7 @@ def collect_fdb_activity(rows, mac, host, adapter, mode, result,
                         if key in details},
             "reason": reason,
             "duration": stats.get("worker_seconds"),
+            "session": stats.get("mode"),
         })
     except Exception:
         _LOGGER.debug("Optional FDB activity collection failed")

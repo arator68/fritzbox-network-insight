@@ -6,6 +6,7 @@ attached. This module intentionally creates no topology edges.
 from __future__ import annotations
 
 import asyncio
+from time import monotonic
 from typing import Any
 
 Q_FDB_PORT = "1.3.6.1.2.1.17.7.1.2.2.1.2"
@@ -135,9 +136,22 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
         ContextData, ObjectIdentity, ObjectType, walk_cmd,
     )
 
+    started = monotonic()
+    columns = {}
+    labels = {Q_FDB_PORT: "q_fdb_port", Q_FDB_STATUS: "q_fdb_status",
+              FDB_PORT: "fdb_port", FDB_STATUS: "fdb_status",
+              BRIDGE_PORT_IFINDEX: "bridge_port_ifindex", IF_NAME: "if_name"}
+
+    def diagnostics():
+        return {"duration_ms": round((monotonic() - started) * 1000),
+                "columns": dict(columns)}
+
     async def _walk(base: str, timeout=READ_TIMEOUT) -> list[tuple[str, str]]:
+        before = monotonic()
+        rows: list[tuple[str, str]] = []
+        outcome = "cancelled"
+
         async def _read() -> list[tuple[str, str]]:
-            rows: list[tuple[str, str]] = []
             async for error, status, _, var_binds in walk_cmd(
                 engine, user, target, ContextData(),
                 ObjectType(ObjectIdentity(base)),
@@ -153,7 +167,22 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
                     if len(rows) >= MAX_ROWS:
                         return rows
             return rows
-        return await asyncio.wait_for(_read(), timeout=timeout)
+        try:
+            result = await asyncio.wait_for(_read(), timeout=timeout)
+            outcome = "row_limit" if len(result) >= MAX_ROWS else "ok" if result else "empty"
+            return result
+        except TimeoutError:
+            outcome = "timeout"
+            raise
+        except Exception:
+            outcome = "snmp_error"
+            raise
+        finally:
+            columns[labels[base]] = {
+                "method": "getnext", "status": outcome, "rows_received": len(rows),
+                "duration_ms": round((monotonic() - before) * 1000),
+                "timeout_ms": round(timeout * 1000),
+            }
 
     async def _optional_walk(base: str) -> list[tuple[str, str]] | None:
         # Unsupported or inaccessible MIB columns must not cancel other reads.
@@ -172,15 +201,28 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
             except Exception:
                 return None, "snmp_error"
 
-        rows, _ = await async_read_prefer_bulk(
+        before = monotonic()
+        rows, status = await async_read_prefer_bulk(
             engine, user, target, BRIDGE_PORT_IFINDEX, timeout=READ_TIMEOUT,
             max_rows=MAX_ROWS - 1, fallback=fallback, bulk_reader=bulk_reader)
+        fallback_details = columns.get("bridge_port_ifindex")
+        columns["bridge_port_ifindex"] = {
+            "method": "bulk_with_fallback" if fallback_details else "bulk",
+            "status": status, "rows_received": len(rows or []),
+            "duration_ms": round((monotonic() - before) * 1000),
+        }
+        if fallback_details is not None:
+            columns["bridge_port_ifindex"]["fallback"] = fallback_details
         return rows
 
     async def read_names():
         if shared_names is None:
             return await _optional_walk(IF_NAME)
+        before = monotonic()
         rows, status = await shared_names
+        columns["if_name"] = {"method": "shared", "status": status,
+                              "rows_received": len(rows or []),
+                              "wait_ms": round((monotonic() - before) * 1000)}
         if status == "ok":
             return rows
         if status == "incomplete":
@@ -216,6 +258,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
             "raw_status_count": status_count,
             "status_summary": summary,
             "truncated": truncated,
+            "diagnostics": diagnostics(),
         }
 
     # Older switches may only implement the non-VLAN BRIDGE-MIB table.
@@ -232,6 +275,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
             "raw_port_count": 0,
             "raw_status_count": 0,
             "truncated": False,
+            "diagnostics": diagnostics(),
         }
 
     observations = correlate_fdb(ports or [], statuses or [], bridge, names)
@@ -245,4 +289,5 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
         "raw_status_count": len(statuses or []),
         "status_summary": status_summary(ports or [], statuses or []),
         "truncated": raw_count >= MAX_ROWS or len(observations) >= MAX_RESULTS,
+        "diagnostics": diagnostics(),
     }

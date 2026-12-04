@@ -185,6 +185,7 @@ class SnmpDiscoveryAdapter:
                         async_read_standard_identity(engine, user, target),
                     )
                 stats["topology_walk_seconds"] = round(monotonic() - topology_started, 3)
+                stats["fdb_read"] = fdb.get("diagnostics", {})
                 if monitor_task is not None:
                     snapshot = await monitor_task
                     if (snapshot is not None and snapshot.get("result") == "ok"
