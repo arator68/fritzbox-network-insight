@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from typing import Any
-import re
-from collections.abc import Mapping
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
@@ -73,45 +71,6 @@ def discovery_diagnostics_snapshot(coordinators, entry_id, requested_mac):
             "status": "not_started", "last_run": None, "requested": 0, "checked": 0,
         },
     }
-
-
-def discovery_registry_plan(entries, entry_id, domain, *, computed_alias=None):
-    """Retire only default per-host discovery sensors; keep customized entries."""
-    retained = set()
-    obsolete = []
-    for entity in entries:
-        if (entity.config_entry_id != entry_id or entity.platform != domain
-                or entity.domain != "sensor"):
-            continue
-        match = re.fullmatch(r"host_([0-9a-f]{12})_(manual_discovery_result|discovery_timestamp)",
-                             entity.unique_id or "")
-        if match is None:
-            continue
-        compact, kind = match.groups()
-        suffix = "discovery_result" if kind == "manual_discovery_result" else kind
-        expected = f"sensor.{domain}_{compact}_{suffix}"
-        aliases = getattr(entity, "aliases", None) or ()
-        options = getattr(entity, "options", None) or {}
-        # Ignore only known HA defaults for non-exposed entities.
-        default_options = isinstance(options, Mapping) and all(
-            key in {"conversation", "cloud.alexa", "cloud.google_assistant"}
-            and isinstance(value, Mapping) and set(value) == {"should_expose"}
-            and value["should_expose"] is False
-            for key, value in options.items()
-        )
-        customized = (
-            entity.entity_id != expected
-            or any(getattr(entity, key, None) for key in
-                   ("name", "icon", "area_id", "labels", "categories", "hidden_by", "device_class"))
-            or (aliases and not (len(aliases) == 1 and next(iter(aliases)) is computed_alias))
-            or not default_options
-            or getattr(entity, "disabled_by", None) not in (None, "integration")
-        )
-        if customized:
-            retained.add(entity.unique_id)
-        else:
-            obsolete.append(entity.entity_id)
-    return retained, obsolete
 
 
 class ManualDiscoveryResultSensor(

@@ -23,7 +23,8 @@ from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .entity_id_migration import migrate_legacy_status_entity_id
 from .discovery_result import (ManualDiscoveryResultSensor, DiscoveryTimestampSensor,
-                               discovery_status_attributes, discovery_registry_plan)
+                               discovery_status_attributes)
+from .entity_compaction import discovery_registry_plan, connection_registry_plan
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import (CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor,
                                         connection_role, connection_evidence)
@@ -80,9 +81,14 @@ async def async_setup_entry(
         result: list[SensorEntity] = []
         host = (coordinator.data or {}).get(mac)
         fields = (
-            ("role",) if mac == router_mac(coordinator, entry)
-            else ("role", "type") if _is_wlan(host) else CONNECTION_FIELDS
+            () if mac == router_mac(coordinator, entry)
+            else ("type",) if _is_wlan(host)
+            else tuple(field for field in CONNECTION_FIELDS if field not in ("role", "evidence"))
         )
+        compact = mac.replace(":", "").lower()
+        # Protected legacy entities stay registered regardless of medium.
+        fields += tuple(field for field in ("role", "evidence")
+                        if f"host_{compact}_connection_{field}" in retained_connections)
         for field in fields:
             identity = (mac, field)
             if identity not in registered_connection_sensors:
@@ -97,7 +103,11 @@ async def async_setup_entry(
         er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
         computed_alias=getattr(er, "COMPUTED_NAME", object()),
     )
-    for entity_id in obsolete_discovery:
+    retained_connections, obsolete_connections = connection_registry_plan(
+        er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
+        computed_alias=getattr(er, "COMPUTED_NAME", object()),
+    )
+    for entity_id in obsolete_discovery + obsolete_connections:
         registry.async_remove(entity_id)
 
     def _legacy_discovery_entities(mac):
@@ -118,7 +128,7 @@ async def async_setup_entry(
             if registered.domain != "sensor" or registered.platform != DOMAIN:
                 continue
             unique_id = registered.unique_id
-            for field in ("switch_port", "port_speed", "peer", "evidence"):
+            for field in ("switch_port", "port_speed", "peer"):
                 suffix = f"_connection_{field}"
                 if not unique_id.startswith("host_") or not unique_id.endswith(suffix):
                     continue
@@ -135,13 +145,13 @@ async def async_setup_entry(
     if router is not None:
         compact = router.replace(":", "").lower()
         obsolete_router_ids = {f"host_{compact}_connection_{field}"
-                               for field in CONNECTION_FIELDS if field != "role"}
+                               for field in CONNECTION_FIELDS if field not in ("role", "evidence")}
         for registered in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
             if (registered.domain == "sensor" and registered.platform == DOMAIN
                     and registered.unique_id in obsolete_router_ids):
                 registry.async_remove(registered.entity_id)
-    # Retire the old WLAN-specific role entity. The stable connection_role
-    # entity is now the only role sensor for both LAN and WLAN.
+    # Retire the old WLAN-specific role entity; the status attribute now
+    # carries the role for both LAN and WLAN.
     for registered in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
         if (registered.domain == "sensor" and registered.platform == DOMAIN
                 and registered.unique_id.startswith("host_")
@@ -233,6 +243,10 @@ async def async_setup_entry(
         retired = coordinator.retired_macs
         known_macs.difference_update(retired)
         registered_ip_macs.difference_update(retired)
+        retired_compacts = {mac.replace(":", "").lower() for mac in retired}
+        retained_connections.difference_update({
+            uid for uid in retained_connections if uid[5:17] in retired_compacts
+        })
         for registered_set in (registered_connection_sensors, registered_wlan_metrics,
                                registered_wlan_metadata, retained_wlan_metrics,
                                retained_wlan_metadata):

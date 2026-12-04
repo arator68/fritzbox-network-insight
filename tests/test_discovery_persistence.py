@@ -24,13 +24,16 @@ def discovery_helpers():
     tree = ast.parse((ROOT / "discovery_result.py").read_text())
     device_tree = ast.parse((ROOT / "device.py").read_text())
     import re
-    from collections.abc import Mapping
-    ns = {"Any": Any, "re": re, "Mapping": Mapping}
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("host_compaction_discovery_test", ROOT / "entity_compaction.py")
+    compaction = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(compaction)
+    ns = {"Any": Any, "re": re, "discovery_registry_plan": compaction.discovery_registry_plan,
+          "connection_registry_plan": compaction.connection_registry_plan}
     nodes = [node for node in device_tree.body if getattr(node, "name", "") == "normalize_mac"]
     nodes.extend(node for node in tree.body if (
         isinstance(node, ast.FunctionDef) and node.name in (
-            "discovery_record", "discovery_status_attributes", "discovery_diagnostics_snapshot",
-            "discovery_registry_plan")
+            "discovery_record", "discovery_status_attributes", "discovery_diagnostics_snapshot")
         or isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "DISCOVERY_STATUSES" for t in node.targets)
     ))
@@ -102,6 +105,31 @@ class DiscoveryProjectionTests(unittest.TestCase):
         calls = [n for n in ast.walk(setup) if isinstance(n, ast.Call)
                  and getattr(n.func, "id", None) == "_legacy_discovery_entities"]
         self.assertEqual(len(calls), 2)
+
+    def test_connection_migration_is_scoped_and_protects_customizations(self):
+        domain = "fritzbox_network_insight"
+        def entity(field, **overrides):
+            values = dict(config_entry_id="entry", platform=domain, domain="sensor",
+                          unique_id=f"host_aabbccddeeff_connection_{field}",
+                          entity_id=f"sensor.{domain}_aabbccddeeff_connection_{field}",
+                          disabled_by=None)
+            values.update(overrides)
+            return SimpleNamespace(**values)
+        role, evidence = entity("role"), entity("evidence")
+        plan = self.helpers["connection_registry_plan"]
+        self.assertEqual(plan([role, evidence, entity("peer"), entity("type"),
+                               entity("port_speed"), entity("switch_port"),
+                               entity("role", config_entry_id="other"),
+                               entity("role", platform="other"),
+                               entity("role", domain="button"),
+                               entity("role", unique_id="host_invalid_connection_role")],
+                              "entry", domain),
+                         (set(), [role.entity_id, evidence.entity_id]))
+        for changes in ({"entity_id": "sensor.custom_role"}, {"name": "Custom"},
+                        {"disabled_by": "user"}, {"aliases": ["role alias"]},
+                        {"labels": {"keep"}}, {"options": {"conversation": {"should_expose": True}}}):
+            candidate = entity("role", **changes)
+            self.assertEqual(plan([candidate], "entry", domain), ({candidate.unique_id}, []))
 
     def test_migration_removes_only_default_host_discovery_entities(self):
         domain = "fritzbox_network_insight"

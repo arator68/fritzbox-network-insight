@@ -99,7 +99,7 @@ class RouterLldpSensorTests(unittest.TestCase):
                                              links=1 if selected else 2)[0], expected)
         self.assertIsNone(self.loaded.connection_evidence({}))
 
-    def test_status_attributes_use_same_helpers_and_keep_existing_sensors(self):
+    def test_status_attributes_use_same_helpers_and_legacy_fields(self):
         import ast
         tree = ast.parse((ROOT / "sensor.py").read_text())
         cls = next(node for node in tree.body if getattr(node, "name", "") == "FritzBoxHostStatusSensor")

@@ -1,7 +1,5 @@
 """WLAN entity lifetime must not depend on transient scan observations."""
 import ast
-import re
-from collections.abc import Mapping
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,12 +11,9 @@ TREE = ast.parse((ROOT / "sensor.py").read_text())
 spec = importlib.util.spec_from_file_location("wlan_lifecycle_metrics", ROOT / "wlan_metric_sensors.py")
 metrics = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metrics)
-discovery_tree = ast.parse((ROOT / "discovery_result.py").read_text())
-discovery_plan_node = next(node for node in discovery_tree.body
-                           if getattr(node, "name", "") == "discovery_registry_plan")
-discovery_ns = {"re": re, "Mapping": Mapping}
-exec(compile(ast.Module(body=[discovery_plan_node], type_ignores=[]),
-             "discovery_result.py", "exec"), discovery_ns)
+compaction_spec = importlib.util.spec_from_file_location("host_compaction", ROOT / "entity_compaction.py")
+compaction = importlib.util.module_from_spec(compaction_spec)
+compaction_spec.loader.exec_module(compaction)
 DOMAIN = "fritzbox_network_insight"
 MAC = "AA:BB:CC:DD:EE:FF"
 VISIBLE = ("channel", "channel_width", "signal_strength", "mesh_channel_width",
@@ -87,7 +82,8 @@ def setup_fixture(records, host, rows, metadata=None):
         SOURCES=(), FIELDS={}, CONNECTION_FIELDS=("role", "type", "peer", "switch_port", "port_speed", "evidence"),
         VISIBLE_WLAN_METRICS=VISIBLE, WLAN_METRICS=metrics.WLAN_METRICS,
         existing_wlan_entities=metrics.existing_wlan_entities, metric_observation=metrics.metric_observation,
-        discovery_registry_plan=discovery_ns["discovery_registry_plan"],
+        discovery_registry_plan=compaction.discovery_registry_plan,
+        connection_registry_plan=compaction.connection_registry_plan,
         wlan_details_attribute=lambda rows, interface: rows,
         connection_metadata=lambda *args: metadata or {},
         _is_wlan=is_wlan, _host_ip=lambda host: None, callback=lambda fn: fn,
@@ -111,6 +107,12 @@ def setup_fixture(records, host, rows, metadata=None):
         return create
     ns["ManualDiscoveryResultSensor"] = discovery_sensor("manual_discovery_result")
     ns["DiscoveryTimestampSensor"] = discovery_sensor("discovery_timestamp")
+    connection_added = []
+    def connection_sensor(coordinator, mac, field):
+        connection_added.append((mac, field))
+        return dummy()
+    ns["FritzBoxDeviceConnectionSensor"] = connection_sensor
+    coordinator.connection_added = connection_added
     names = {"async_setup_entry", "FritzBoxWlanMetricSensor", "FritzBoxWlanConnectionSensor"}
     nodes = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
     nodes.extend(node for node in TREE.body if getattr(node, "name", "") in names)
@@ -145,6 +147,47 @@ class WlanLifecycleTests(unittest.TestCase):
         self.assertEqual(set(sensors()), {"host_aabbccddeeff_discovery_timestamp",
                                           "host_aabbccddeeff_wlan_channel_width"})
         registry.async_remove.assert_called_once_with(default_id)
+
+    def test_connection_migration_keeps_custom_evidence_and_never_recreates_defaults(self):
+        def entity(field, custom=False):
+            return SimpleNamespace(
+                domain="sensor", platform=DOMAIN, config_entry_id="entry",
+                unique_id=f"host_aabbccddeeff_connection_{field}",
+                entity_id=f"sensor.{DOMAIN}_aabbccddeeff_connection_{field}" if not custom
+                else f"sensor.custom_{field}", disabled_by=None)
+        role, evidence = entity("role"), entity("evidence", True)
+        c, registry, added, refresh, sensors = setup_fixture(
+            [role, evidence, record("channel_width")],
+            {"active": True, "interface_type": "802.11"}, [])
+        registry.async_remove.assert_called_once_with(role.entity_id)
+        self.assertEqual(set(c.connection_added), {(MAC, "type"), (MAC, "evidence")})
+        self.assertIn("host_aabbccddeeff_wlan_channel_width", sensors())
+        other = "00:11:22:33:44:55"
+        c.data[other] = {"active": True, "interface_type": "Ethernet"}
+        refresh()
+        self.assertEqual({field for mac, field in c.connection_added if mac == other},
+                         {"type", "peer", "switch_port", "port_speed"})
+        registry.async_remove.assert_called_once_with(role.entity_id)
+        c.retired_macs.add(MAC)
+        c.data.pop(MAC)
+        refresh()
+        c.retired_macs.clear()
+        c.connection_added.clear()
+        c.data[MAC] = {"active": True, "interface_type": "802.11"}
+        refresh()
+        self.assertEqual(c.connection_added, [(MAC, "type")])
+
+    def test_default_connection_role_and_evidence_are_removed_for_lan(self):
+        records = [SimpleNamespace(domain="sensor", platform=DOMAIN, config_entry_id="entry",
+                    unique_id=f"host_aabbccddeeff_connection_{field}",
+                    entity_id=f"sensor.{DOMAIN}_aabbccddeeff_connection_{field}")
+                   for field in ("role", "evidence")]
+        c, registry, _, _, _ = setup_fixture(
+            records, {"active": True, "interface_type": "Ethernet"}, [])
+        self.assertEqual({call.args[0] for call in registry.async_remove.call_args_list},
+                         {row.entity_id for row in records})
+        self.assertEqual({field for _, field in c.connection_added},
+                         {"type", "peer", "switch_port", "port_speed"})
 
     def test_existing_registry_ids_only_supported_own_sensors(self):
         records = [record("channel_width"), record("connection_band"), record("mesh_channel"),
