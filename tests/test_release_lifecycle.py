@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 DOMAIN = "fritzbox_network_insight"
+RMON_HUB = "_fritzbox_network_insight_rmon_hub"
 
 
 def load_function(name, namespace, *, drop_imports=False):
@@ -17,7 +18,8 @@ def load_function(name, namespace, *, drop_imports=False):
         node.body = [n for n in node.body if not isinstance(n, ast.ImportFrom)]
     module = ast.Module(body=[node], type_ignores=[])
     namespace.update({"HomeAssistant": object, "ConfigEntry": object,
-                      "DOMAIN": DOMAIN, "_LOGGER": Mock(), "PLATFORMS": ["sensor", "button"]})
+                      "DOMAIN": DOMAIN, "RMON_HUB": RMON_HUB,
+                      "_LOGGER": Mock(), "PLATFORMS": ["sensor", "button"]})
     exec(compile(ast.fix_missing_locations(module), "<lifecycle>", "exec"), namespace)
     return namespace[name]
 
@@ -49,13 +51,16 @@ class ReleaseLifecycleTests(unittest.TestCase):
         self.assertEqual(removed, registered)
 
     def test_unload_preserves_other_entry_services(self):
-        hass = SimpleNamespace(data={DOMAIN: {"current": object(), "other": object()}},
+        rmon_hub = Mock()
+        hass = SimpleNamespace(data={DOMAIN: {"current": object(), "other": object()},
+                                     RMON_HUB: rmon_hub},
                                config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
                                services=SimpleNamespace(async_remove=Mock()))
         unload = load_function("async_unload_entry", {})
         asyncio.run(unload(hass, SimpleNamespace(entry_id="current")))
         self.assertEqual(set(hass.data[DOMAIN]), {"other"})
         hass.services.async_remove.assert_not_called()
+        rmon_hub.remove.assert_called_once_with("current")
 
     def test_initial_password_uses_password_selector(self):
         tree = ast.parse((ROOT / "config_flow.py").read_text())
