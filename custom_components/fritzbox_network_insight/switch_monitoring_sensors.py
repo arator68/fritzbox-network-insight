@@ -21,6 +21,10 @@ from .switch_monitoring_model import (
 
 _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
+STARTUP_SAMPLE_INTERVAL = timedelta(seconds=10)
+STARTUP_DEFER_INTERVAL = timedelta(seconds=5)
+STARTUP_MAX_SECONDS = 120
+STARTUP_MAX_ATTEMPTS = 4
 MAX_PARALLEL_SWITCHES = 2
 SNMP_LOCK_WAIT = 15
 
@@ -61,6 +65,10 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self._last_observed = {}
         self._revision = 0
         self._initial_refresh_requested = False
+        self._startup_started = None
+        self._startup_attempts = 0
+        self._startup_finished = False
+        self._startup_deferred = False
 
     def target(self, mac):
         host = (self.parent.data or {}).get(mac, {})
@@ -94,7 +102,42 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self.data = {mac: value for mac, value in previous.items() if mac not in invalid}
             self.async_update_listeners()
 
+    def _finish_startup_cycle(self, result):
+        """Use the existing HA scheduler, with a bounded initial fast phase."""
+        if self._startup_finished or self._startup_started is None:
+            return
+        if not self._startup_deferred:
+            self._startup_attempts += 1
+        targets = self.targets()
+
+        def ready(mac):
+            sample = result.get(mac, {})
+            if (sample.get("result") != "ok"
+                    or sample.get("monitoring_refresh_status") != "observed"):
+                return False
+            rows = sample.get("interfaces", {})
+            # A switch with no active interfaces needs no traffic baseline.
+            if not rows:
+                return False
+            active = [row for row in rows.values() if row.get("if_oper_status") == "up"]
+            return not active or any(
+                "rx_rate_mbps" in row or "tx_rate_mbps" in row for row in active)
+
+        if (monotonic() - self._startup_started >= STARTUP_MAX_SECONDS
+                or self._startup_attempts >= STARTUP_MAX_ATTEMPTS
+                or (targets and all(ready(mac) for mac in targets))):
+            self._startup_finished = True
+            self.update_interval = SWITCH_SCAN_INTERVAL
+        elif not targets:
+            self.update_interval = SWITCH_SCAN_INTERVAL
+        else:
+            self.update_interval = (STARTUP_DEFER_INTERVAL if self._startup_deferred
+                                    else STARTUP_SAMPLE_INTERVAL)
+
     async def _async_update_data(self):
+        if not self._startup_finished and self._startup_started is None and self.targets():
+            self._startup_started = monotonic()
+        self._startup_deferred = False
         diagnostics = getattr(self.parent, "refresh_diagnostics", None)
         if diagnostics is not None:
             diagnostics.optional_begin("switch_monitoring")
@@ -105,9 +148,11 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                 diagnostics.optional_finish("switch_monitoring", "cancelled")
             raise
         except Exception:
+            self._finish_startup_cycle({})
             if diagnostics is not None:
                 diagnostics.optional_finish("switch_monitoring", "failed")
             raise
+        self._finish_startup_cycle(result)
         if diagnostics is not None:
             diagnostics.optional_finish("switch_monitoring", "completed")
         return result
@@ -205,6 +250,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
 
     def _deferred_snapshot(self, targets, revision):
         """Keep bounded last observations on local contention, not on SNMP failure."""
+        self._startup_deferred = True
         now = monotonic()
         result = {}
         if revision == self._revision:
@@ -315,8 +361,8 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
 def schedule_initial_monitoring(hass, entry, coordinator):
     """Start one early refresh when the first verified targets become available.
 
-    The regular coordinator schedule remains responsible for retries. No
-    startup wait, no persisted counter baseline and no synthetic observations.
+    The existing coordinator schedule performs bounded fast startup sampling.
+    No startup wait, persisted counter baseline or synthetic observations.
     """
     if coordinator._initial_refresh_requested or not coordinator.targets():
         return

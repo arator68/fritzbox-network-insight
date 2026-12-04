@@ -24,6 +24,7 @@ class FakeCoordinator:
         self.last_update_success = True
         self.async_update_listeners = Mock()
         self.init_kwargs = kwargs
+        self.update_interval = kwargs["update_interval"]
 
 
 def snapshot(t, rx):
@@ -66,6 +67,9 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
               "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
               "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
+              "STARTUP_SAMPLE_INTERVAL": timedelta(seconds=10),
+              "STARTUP_DEFER_INTERVAL": timedelta(seconds=5),
+              "STARTUP_MAX_SECONDS": 120, "STARTUP_MAX_ATTEMPTS": 4,
               "monotonic": lambda: self.clock,
               "_read_monitoring": self.read}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
@@ -74,6 +78,71 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
     async def poll(self):
         self.coordinator.data = await self.coordinator._async_update_data()
         return self.coordinator.data
+
+    async def test_startup_second_sample_after_ten_seconds_then_normal_interval(self):
+        self.read.return_value = snapshot(10, 100)
+        first = await self.poll()
+        self.assertNotIn("rx_rate_mbps", first[MAC]["interfaces"][1])
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.clock = 20
+        self.read.return_value = snapshot(20, 1350)
+        second = await self.poll()
+        for mac in (MAC, OTHER):
+            self.assertEqual(second[mac]["interfaces"][1]["rx_sample_seconds"], 10)
+            self.assertEqual(second[mac]["interfaces"][1]["rx_rate_mbps"], .001)
+        self.assertTrue(self.coordinator._startup_finished)
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.parent.snmp_topology_pending.return_value = True
+        self.clock = 80
+        await self.poll()
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+
+    async def test_startup_deferrals_do_not_consume_measurement_budget(self):
+        self.parent.snmp_topology_pending.return_value = True
+        for now in (10, 15, 20, 25, 30):
+            self.clock = now
+            self.assertEqual(await self.poll(), {})
+            self.assertEqual(self.coordinator.update_interval, timedelta(seconds=5))
+        self.read.assert_not_awaited()
+        self.assertEqual(self.coordinator._startup_attempts, 0)
+        self.parent.snmp_topology_pending.return_value = False
+        self.clock = 35
+        self.read.return_value = snapshot(35, 100)
+        await self.poll()
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.clock = 45
+        self.read.return_value = snapshot(45, 1350)
+        await self.poll()
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+
+    async def test_startup_bounds_failed_reads_and_busy_wait(self):
+        self.read.return_value = {"result": "timeout"}
+        for now in (10, 20, 30, 40):
+            self.clock = now
+            await self.poll()
+        self.assertTrue(self.coordinator._startup_finished)
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+
+    async def test_startup_busy_deadline_restores_normal_interval(self):
+        self.parent.snmp_topology_pending.return_value = True
+        await self.poll()
+        self.clock = 130
+        await self.poll()
+        self.read.assert_not_awaited()
+        self.assertTrue(self.coordinator._startup_finished)
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+
+    async def test_startup_no_targets_does_not_consume_budget(self):
+        self.parent.last_update_success = False
+        await self.poll()
+        self.assertIsNone(self.coordinator._startup_started)
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.parent.last_update_success = True
+        self.clock = 200
+        self.read.return_value = snapshot(200, 100)
+        await self.poll()
+        self.assertEqual(self.coordinator._startup_started, 200)
+        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
 
     async def test_only_switches_and_separate_mac_baselines(self):
         async def read(ip, settings):
