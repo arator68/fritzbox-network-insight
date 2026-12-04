@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from math import isfinite
 
+from homeassistant.core import Context
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
@@ -96,6 +97,21 @@ def activity_message(language, mac, host, mode, result, details, *, reason=None,
     return labels["name"], " | ".join(parts)
 
 
+def fdb_activity_context(coordinator):
+    """Reuse a context only until the next publication of the FDB sensor."""
+    context = getattr(coordinator, "_fdb_activity_context", None)
+    if context is None:
+        context = coordinator._fdb_activity_context = Context()
+    return context
+
+
+def take_fdb_activity_context(coordinator):
+    """Consume the pending context once; never attach it to a later scan."""
+    context = getattr(coordinator, "_fdb_activity_context", None)
+    coordinator._fdb_activity_context = None
+    return context
+
+
 async def async_log_fdb_activity(coordinator, mac, host, adapter, mode, result,
                                  details, *, reason=None, worker_completed=True):
     """Associate one completed attempt with the existing timestamp entity.
@@ -118,7 +134,7 @@ async def async_log_fdb_activity(coordinator, mac, host, adapter, mode, result,
         await hass.services.async_call(
             "logbook", "log",
             {"name": name, "message": message, "entity_id": entity_id},
-            blocking=False,
+            blocking=False, context=fdb_activity_context(coordinator),
         )
     except Exception:
         # Logbook failure must never mark a valid network measurement failed.

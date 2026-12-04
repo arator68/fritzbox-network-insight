@@ -9,7 +9,7 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.const import UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry as er
@@ -20,6 +20,7 @@ from .router_device import router_device_info, router_mac, router_display_name, 
 from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
 from .router_metrics_coordinator import async_start_router_monitoring
 from .refresh_diagnostics import SOURCES
+from .fdb_activity import take_fdb_activity_context
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .entity_id_migration import (
     migrate_legacy_status_entity_id,
@@ -810,6 +811,29 @@ class FritzBoxRefreshTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordin
         self._attr_unique_id = f"{entry.entry_id}_refresh_{source}"
         self._attr_translation_key = f"refresh_{source}"
         self._attr_device_info = router_device_info(coordinator, entry)
+        self._used_fdb_activity_context = False
+
+    @callback
+    def _apply_fdb_activity_context(self):
+        if self._source != "fdb":
+            return
+        context = take_fdb_activity_context(self.coordinator)
+        if context is not None:
+            self.async_set_context(context)
+        elif self._used_fdb_activity_context:
+            # HA retains an entity context for a short period. Do not let
+            # an unrelated subsequent publication reuse this scan's context.
+            self.async_set_context(Context())
+        self._used_fdb_activity_context = context is not None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self._apply_fdb_activity_context()
+
+    @callback
+    def _handle_coordinator_update(self):
+        self._apply_fdb_activity_context()
+        super()._handle_coordinator_update()
 
     @property
     def native_value(self):
