@@ -55,6 +55,7 @@ from .topology.fdb_store import FdbTopologyStore
 from .switch_port_telemetry_store import SwitchPortTelemetryStore
 from .topology.combined import CombinedTopologyCache
 from .connection_details import PublishedConnectionViews
+from .wlan_views import PublishedWlanViews
 from .topology.internal_graph import build_internal_graph
 from .topology.port_history import PortHistoryStore, merge_port_history
 from .dns import DnsIdentityResolver
@@ -80,6 +81,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.client = client
         self._combined_topology_cache = CombinedTopologyCache()
         self._connection_views = PublishedConnectionViews()
+        self._wlan_views = PublishedWlanViews()
         self._device_status = DeviceStatusResolver()
         self.refresh_diagnostics = RefreshDiagnostics()
         self.startup_diagnostics = None
@@ -235,6 +237,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             self.topology_observations, self.fdb_observations, hosts, self.mesh_topology,
         )
         self._connection_views.publish(hosts, snapshot)
+        self._wlan_views.publish(hosts, self.device_details, self.mesh_topology)
+
+    def get_device_wlan_view(self, mac: str) -> dict[str, Any]:
+        """Return the already published WLAN projection, without recalculation."""
+        return self._wlan_views.view(mac)
 
     def get_device_connection_view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read the published topology and per-MAC connection without rescanning."""

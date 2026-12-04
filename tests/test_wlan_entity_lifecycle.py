@@ -51,6 +51,19 @@ def setup_fixture(records, host, rows, metadata=None):
         refresh_diagnostics=SimpleNamespace(snapshot=lambda source: None),
         last_update_success=True,
     )
+    # Simulate the coordinator publication, not recalculation by sensor getters.
+    published = {}
+    def publish():
+        published.clear()
+        for mac, row in coordinator.data.items():
+            observations = coordinator.device_details.get(mac) or []
+            selected = {key: value for key in metrics.WLAN_METRICS
+                        if is_wlan(row) and row.get("active") is True
+                        and (value := metrics.metric_observation(observations, key)) is not None}
+            published[mac] = {"rows": observations, "metrics": selected,
+                              "metadata": metadata or {}}
+    coordinator.get_device_wlan_view = lambda mac: published.get(mac, {})
+    publish()
     coordinator.async_add_listener = Mock(return_value=lambda: None)
     entry = SimpleNamespace(entry_id="entry", async_on_unload=Mock())
     registry = SimpleNamespace(async_remove=Mock())
@@ -85,6 +98,7 @@ def setup_fixture(records, host, rows, metadata=None):
     import asyncio
     asyncio.run(ns["async_setup_entry"](SimpleNamespace(data={DOMAIN: {"entry": coordinator}}), entry, add))
     def refresh():
+        publish()
         coordinator.async_add_listener.call_args.args[0]()
     def sensors():
         return {entity._attr_unique_id: entity for entity in added if hasattr(entity, "_attr_unique_id")}

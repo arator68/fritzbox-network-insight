@@ -24,6 +24,8 @@
 
 - Switch-Monitor-Start: Erste Abfrage einmalig unmittelbar nach Verfügbarkeit verifizierter SNMP-Switch-Ziele über Config-Entry-eigene Hintergrundaufgabe und regulären Coordinator-Refresh. Keine Wartezeit im HA-Setup, keine zusätzlichen Entitäten, keine gespeicherten Zählerbaselines als Live-Daten. Karte verwendet bei konfiguriertem Switch vorhandenen Backend-Gerätenamen auch vor ersten Portdaten und zeigt neutral ausstehende Messwerte. Fehlende Messwerte bleiben fehlend; reguläre Wiederholungen unverändert. Tests ergänzt, tatsächliche Startlatenz noch messen.
 
+- Langzeittest 04.12.: HA meldete sporadische WLAN-Kanalsensor-Aktualisierung 2,028 s (4-mal) und PySNMP-CFB-DeprecationWarning. WLAN-Projektion pro MAC nun einmal beim zentralen Publish über PublishedWlanViews (Rohbeobachtungen, numerische Metriken und Verbindungsmetadaten). Entitätserstellung, Sensorwerte/Attribute und Statusdetails lesen nur veröffentlichte Daten; bestehende Quellenwahl, Einheiten, Entity-IDs und Offline-/Unknown-Regeln bleiben. Cache vollständig pro Veröffentlichung ersetzt, keine zusätzlichen Netzwerkanfragen. Regressionen zu Wiederverwendung und Lebenszyklus. Ursache der sporadischen Laufzeitwarnung noch nicht abschließend belegt, tatsächliche Verbesserung nach Installation messen. PySNMP-Abhängigkeit separat prüfen; keine Warnungsunterdrückung.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
