@@ -25,7 +25,7 @@ from .discovery.port_status import PortStatusMonitor
 from .discovery.port_telemetry import merge_port_telemetry
 from .topology_refresh import TopologyRefresh
 from .refresh_diagnostics import RefreshDiagnostics
-from .fdb_activity import async_log_fdb_activity
+from .fdb_activity import collect_fdb_activity, async_log_fdb_cycle
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
 from .discovery.snmp import SnmpDiscoveryAdapter
@@ -634,6 +634,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if self._snmp_scan_lock.locked():
             return
         monitoring_samples = {}
+        activity_rows = []
         async with self._snmp_scan_lock:
             self._snmp_last_attempt = monotonic()
             # Read at most two different targets concurrently, with separate
@@ -686,7 +687,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 readings = await asyncio.gather(*(read_target(mac, host) for mac, host in batch))
                 for (mac, host), (adapter, evidence, read_error) in zip(batch, readings):
                     if not detached:
-                        await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts)
+                        await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts,
+                                                              activity_rows=activity_rows)
                         continue
                     async with self._device_lifecycle_lock:
                         current = self.data or {}
@@ -703,20 +705,22 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                             self.refresh_diagnostics.finish("snmp", mac, result="discarded")
                             if (host.get("device_type") == "switch"
                                     or mac in self.fdb_observations):
-                                await async_log_fdb_activity(
-                                    self, mac, host, adapter, "periodic", "discarded", {},
+                                collect_fdb_activity(
+                                    activity_rows, mac, host, adapter, "periodic", "discarded", {},
                                     reason="target_or_snapshot_changed",
                                     worker_completed=read_error is None,
                                 )
                             continue
                         await self._async_apply_automatic_snmp(
                             mac, current_host, adapter, evidence, read_error, current,
-                            observed_at=observed_at, observed_monotonic=observed_monotonic)
+                            observed_at=observed_at, observed_monotonic=observed_monotonic,
+                            activity_rows=activity_rows)
                         snapshot = getattr(adapter, "monitoring_snapshot", None)
                         if (monitoring_targets and mac in monitoring_targets and evidence is not None
                                 and read_error is None and snapshot is not None
                                 and mac not in self.retired_macs):
                             monitoring_samples[mac] = snapshot
+        await async_log_fdb_cycle(self, activity_rows)
         return monitoring_samples
 
     async def async_join_due_snmp_monitoring(self, targets):
@@ -746,7 +750,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         return samples or {}
 
     async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts,
-                                          *, observed_at=None, observed_monotonic=None):
+                                          *, observed_at=None, observed_monotonic=None,
+                                          activity_rows=None):
         switch = (mac in self.fdb_observations or host.get("device_type") == "switch"
                   or (self.data or {}).get(mac, {}).get("device_type") == "switch")
         if switch:
@@ -817,8 +822,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                             mac, phase, type(err).__name__, progress.get("phase"))
         finally:
             if switch and activity_result is not None:
-                await async_log_fdb_activity(
-                    self, mac, host, adapter, "periodic", activity_result, details,
+                collect_fdb_activity(
+                    activity_rows, mac, host, adapter, "periodic", activity_result, details,
                     reason=activity_reason, worker_completed=read_error is None,
                 )
 
@@ -826,6 +831,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         """Refresh only affected switch FDB/IF-MIB; preserve independent identity data."""
         if self._snmp_scan_lock.locked():
             return
+        activity_rows = []
         async with self._snmp_scan_lock:
             adapter = SnmpDiscoveryAdapter(configured)
             for mac in self._topology_refresh.due_switches(monotonic()):
@@ -928,10 +934,11 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                                     mac, phase, type(err).__name__, progress.get("phase"))
                 finally:
                     if activity_result is not None:
-                        await async_log_fdb_activity(
-                            self, mac, host, adapter, "event", activity_result, details,
+                        collect_fdb_activity(
+                            activity_rows, mac, host, adapter, "event", activity_result, details,
                             reason=activity_reason, worker_completed=worker_completed,
                         )
+        await async_log_fdb_cycle(self, activity_rows)
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         """Retire missing devices only after a fully successful coordinator cycle."""

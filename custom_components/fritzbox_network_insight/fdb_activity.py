@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 from math import isfinite
 
-from homeassistant.core import Context
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
@@ -97,28 +96,35 @@ def activity_message(language, mac, host, mode, result, details, *, reason=None,
     return labels["name"], " | ".join(parts)
 
 
-def fdb_activity_context(coordinator):
-    """Reuse a context only until the next publication of the FDB sensor."""
-    context = getattr(coordinator, "_fdb_activity_context", None)
-    if context is None:
-        context = coordinator._fdb_activity_context = Context()
-    return context
+def collect_fdb_activity(rows, mac, host, adapter, mode, result,
+                         details, *, reason=None, worker_completed=True):
+    """Copy only the fields needed for one completed switch observation."""
+    if rows is None:
+        return
+    try:
+        stats = getattr(adapter, "scan_diagnostics", {}).get(mac, {}) if worker_completed else {}
+        rows.append({
+            "mac": mac,
+            "host": {"name": host.get("display_name") or host.get("name") or mac},
+            "mode": mode,
+            "result": result,
+            "details": {key: details[key] for key in ("fdb_entry_count", "fdb_source")
+                        if key in details},
+            "reason": reason,
+            "duration": stats.get("worker_seconds"),
+        })
+    except Exception:
+        _LOGGER.debug("Optional FDB activity collection failed")
 
 
-def take_fdb_activity_context(coordinator):
-    """Consume the pending context once; never attach it to a later scan."""
-    context = getattr(coordinator, "_fdb_activity_context", None)
-    coordinator._fdb_activity_context = None
-    return context
+async def async_log_fdb_cycle(coordinator, rows):
+    """Log one message per completed periodic or event-driven FDB cycle.
 
-
-async def async_log_fdb_activity(coordinator, mac, host, adapter, mode, result,
-                                 details, *, reason=None, worker_completed=True):
-    """Associate one completed attempt with the existing timestamp entity.
-
-    The logbook is optional; no network request, new entity or state write.
-    If no entity has been registered yet, do not invent its ID.
+    No persistent queue or context: each caller owns its observations.
+    Empty cycles and unavailable logbook services produce no entry.
     """
+    if not rows:
+        return
     try:
         hass = coordinator.hass
         if not hass.services.has_service("logbook", "log"):
@@ -127,14 +133,15 @@ async def async_log_fdb_activity(coordinator, mac, host, adapter, mode, result,
             "sensor", DOMAIN, f"{coordinator.entry.entry_id}_refresh_fdb")
         if not entity_id:
             return
-        stats = getattr(adapter, "scan_diagnostics", {}).get(mac, {}) if worker_completed else {}
-        name, message = activity_message(
-            hass.config.language, mac, host, mode, result, details, reason=reason,
-            duration=stats.get("worker_seconds"))
+        language = hass.config.language
+        labels = _TEXT["de" if str(language).lower().split("-")[0] == "de" else "en"]
+        successful = sum(row["result"] == "success" for row in rows)
+        messages = [activity_message(language, **row)[1] for row in rows]
+        message = f"{successful}/{len(rows)} {labels['success']} — " + " || ".join(messages)
         await hass.services.async_call(
             "logbook", "log",
-            {"name": name, "message": message, "entity_id": entity_id},
-            blocking=False, context=fdb_activity_context(coordinator),
+            {"name": labels["name"], "message": message, "entity_id": entity_id},
+            blocking=False,
         )
     except Exception:
         # Logbook failure must never mark a valid network measurement failed.

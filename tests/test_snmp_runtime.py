@@ -66,7 +66,8 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "timezone": timezone, "Any": Any, "monotonic": lambda: 1000,
               "SnmpDiscoveryAdapter": lambda configured: adapter,
               "_LOGGER": logging.getLogger(__name__),
-              "async_log_fdb_activity": AsyncMock()}
+              "collect_fdb_activity": Mock(),
+              "async_log_fdb_cycle": AsyncMock()}
         apply = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
                      and n.name == "_async_apply_automatic_snmp")
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn, apply], type_ignores=[])),
@@ -92,9 +93,10 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             scan_hosts={mac: {"mac": mac}})
         c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
-        ns["async_log_fdb_activity"].assert_awaited_once_with(
-            c, mac, {"mac": mac}, adapter, "periodic", "not_accepted", details,
+        ns["collect_fdb_activity"].assert_called_once_with(
+            [], mac, {"mac": mac}, adapter, "periodic", "not_accepted", details,
             reason="unavailable", worker_completed=True)
+        ns["async_log_fdb_cycle"].assert_awaited_once_with(c, [])
 
 
 
@@ -128,7 +130,8 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             adapters.append(adapter)
             return adapter
 
-        async def apply(mac, host, adapter, evidence, error, hosts):
+        async def apply(mac, host, adapter, evidence, error, hosts, *, activity_rows):
+            activity_rows.append(mac)
             self.assertEqual(active, 0)
             self.assertEqual(mac, host["mac"])
             self.assertIs(adapter, adapters[len(applied)])
@@ -141,7 +144,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             applied.append(mac)
 
         ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
-              "SnmpDiscoveryAdapter": factory}
+              "SnmpDiscoveryAdapter": factory, "async_log_fdb_cycle": AsyncMock()}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<parallel automatic discovery>", "exec"), ns)
         c = SimpleNamespace(
@@ -154,6 +157,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(peak, 2)
         self.assertEqual(applied, macs)
         self.assertEqual(len(adapters), 4)
+        ns["async_log_fdb_cycle"].assert_awaited_once_with(c, macs)
         self.assertFalse(c._snmp_scan_lock.locked())
 
 
@@ -184,7 +188,8 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             return object()
         ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
               "datetime": datetime, "timezone": timezone,
-              "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read)}
+              "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read),
+              "collect_fdb_activity": Mock(), "async_log_fdb_cycle": AsyncMock()}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<detached discovery>", "exec"), ns)
         c = SimpleNamespace(
@@ -253,7 +258,8 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
               "monotonic":lambda:1000,"SnmpDiscoveryAdapter":lambda configured:adapter,
               "build_fdb_observations":build,"merge_port_history":Mock(return_value=[]),
               "_LOGGER":logging.getLogger(__name__),
-              "async_log_fdb_activity": AsyncMock()}
+              "collect_fdb_activity": Mock(),
+              "async_log_fdb_cycle": AsyncMock()}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),
                      "<event refresh>","exec"),ns)
         c = SimpleNamespace(
@@ -278,10 +284,12 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(c._snmp_last_attempt,900)
         c._topology_refresh.resolve_switch.assert_called_once_with(mac,[{"target_mac":row["mac"]}])
         c.fdb_topology_store.async_save.assert_awaited_once()
-        ns["async_log_fdb_activity"].assert_awaited_once_with(
-            c, mac, hosts[mac], adapter, "event", "success", details,
+        ns["collect_fdb_activity"].assert_called_once_with(
+            [], mac, hosts[mac], adapter, "event", "success", details,
             reason=None, worker_completed=True)
-        ns["async_log_fdb_activity"].reset_mock()
+        ns["async_log_fdb_cycle"].assert_awaited_once_with(c, [])
+        ns["collect_fdb_activity"].reset_mock()
+        ns["async_log_fdb_cycle"].reset_mock()
         # Failed / truncated read may not overwrite verified topology.
         c._topology_refresh.resolve_switch.reset_mock()
         details["fdb_truncated"]="true"
@@ -290,9 +298,10 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
         c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c._async_save_port_telemetry.await_count, 2)
         self.assertEqual(c.discovery_results[mac]["last_run"], "identity_time")
-        ns["async_log_fdb_activity"].assert_awaited_once_with(
-            c, mac, hosts[mac], adapter, "event", "incomplete", details,
+        ns["collect_fdb_activity"].assert_called_once_with(
+            [], mac, hosts[mac], adapter, "event", "incomplete", details,
             reason="ok", worker_completed=True)
+        ns["async_log_fdb_cycle"].assert_awaited_once_with(c, [])
         # A failed IF-MIB read also retains the previous observation timestamp.
         stamp = c.discovery_results[mac]["port_telemetry_observed_at"]
         details["port_telemetry_status"] = "unavailable"

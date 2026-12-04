@@ -33,7 +33,7 @@ ns = dict(CoordinatorEntity=CoordinatorEntity, SensorEntity=SensorEntity,
           FritzBoxDataUpdateCoordinator=object, DeviceInfo=dict, datetime=datetime,
           EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"),
           SensorDeviceClass=SimpleNamespace(TIMESTAMP="timestamp"),
-          DOMAIN="fritzbox_network_insight", callback=lambda fn: fn)
+          DOMAIN="fritzbox_network_insight")
 nodes = [node for node in TREE.body if getattr(node, "name", "") in {
     "FritzBoxHostUpdateTimestampSensor", "FritzBoxRefreshTimestampSensor"}]
 exec(compile(ast.Module(body=nodes, type_ignores=[]), "<timestamps>", "exec"), ns)
