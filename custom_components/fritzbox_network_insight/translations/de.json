@@ -471,6 +471,20 @@
     }
   },
   "services": {
+    "rmon_diagnostics": {
+      "name": "RMON-Verlaufsdiagnose",
+      "description": "Verfügbare RMON-Verlaufskonfigurationen und Messwertvorschau einmalig auslesen. Keine Aktivierung oder Konfiguration von RMON.",
+      "fields": {
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse eines bekannten Switches mit aktiviertem SNMPv3."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrags-ID",
+          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        }
+      }
+    },
     "switch_monitoring_diagnostics": {
       "name": "Switch-Überwachungsdiagnose",
       "description": "Standardisierte SNMP-Zähler und Schnittstelleneigenschaften eines konfigurierten SNMPv3-Geräts einmalig auslesen. Keine Sensoranlage, Topologieänderung oder regelmäßige Abfrage.",

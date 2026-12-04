@@ -19,6 +19,7 @@ from .router_device import migrate_router_device, router_mac, router_display_nam
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .device_diagnostics import device_details_snapshot
 from .discovery.switch_monitoring import async_switch_monitoring_diagnostics
+from .discovery.rmon import async_rmon_diagnostics
 from .fritzbox_client import FritzBoxClient
 from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
@@ -123,6 +124,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         hass.services.async_register(
             DOMAIN, "switch_monitoring_diagnostics", async_switch_monitoring,
+            schema=vol.Schema({
+                vol.Optional("entry_id"): str,
+                vol.Required("mac"): str,
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, "rmon_diagnostics"):
+        async def async_rmon(call):
+            return await async_rmon_diagnostics(
+                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"]
+            )
+
+        hass.services.async_register(
+            DOMAIN, "rmon_diagnostics", async_rmon,
             schema=vol.Schema({
                 vol.Optional("entry_id"): str,
                 vol.Required("mac"): str,
@@ -348,6 +364,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.data.pop(DOMAIN, None)
                 hass.services.async_remove(DOMAIN, "device_details_diagnostics")
                 hass.services.async_remove(DOMAIN, "switch_monitoring_diagnostics")
+                hass.services.async_remove(DOMAIN, "rmon_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")
                 hass.services.async_remove(DOMAIN, "repeater_client_raw_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_view")

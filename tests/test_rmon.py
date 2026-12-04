@@ -1,0 +1,65 @@
+"""RMON discovery uses only observed history controls and sample indices."""
+import importlib
+from pathlib import Path
+import sys
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+PKG = "rmon_test"
+for name, path in ((PKG, ROOT), (PKG + ".discovery", ROOT / "discovery")):
+    module = types.ModuleType(name)
+    module.__path__ = [str(path)]
+    sys.modules[name] = module
+m = importlib.import_module(PKG + ".discovery.rmon")
+
+
+class RmonTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_control_table_does_not_probe_samples_or_claim_unsupported(self):
+        calls = []
+        async def read(base, limit):
+            calls.append(base)
+            return [], "empty"
+        result = await m.collect_rmon(read)
+        self.assertEqual(result["result"], "no_readable_history_controls")
+        self.assertTrue(all(base.startswith(m.CONTROL + ".") for base in calls))
+
+    async def test_active_history_exact_mapping_and_raw_samples(self):
+        columns = {
+            m.CONTROL + ".2": [("1", m.IF_INDEX + "49153"), ("2", m.IF_INDEX + "49154")],
+            m.CONTROL + ".3": [("1", "130")],
+            m.CONTROL + ".4": [("1", "100")],
+            m.CONTROL + ".5": [("1", "60")],
+            m.CONTROL + ".7": [("1", "1"), ("2", "4")],
+            m.HISTORY + ".3": [("1.10", "12000"), ("1.11", "18000"), ("2.10", "12000")],
+            m.HISTORY + ".5": [("1.10", "4294967295"), ("1.11", "0")],
+        }
+        async def read(base, limit):
+            rows = [(base + "." + k, v) for k, v in columns.get(base, [])]
+            return rows, "ok" if rows else "empty"
+        result = await m.collect_rmon(read)
+        self.assertEqual(result["result"], "history_observed")
+        first, second = result["history_controls"]
+        self.assertEqual(first["if_index"], 49153)
+        self.assertEqual(first["buckets_granted"], 100)
+        self.assertEqual(first["observed_sample_count"], 2)
+        self.assertEqual(first["sample_preview"][0]["octets_counter32"], "4294967295")
+        self.assertEqual(first["sample_preview"][1]["octets_counter32"], "0")
+        self.assertNotIn("rx_rate_mbps", first["sample_preview"][0])
+        self.assertNotIn("sample_preview", second)
+
+    async def test_failed_columns_do_not_create_values(self):
+        async def read(base, limit):
+            if base == m.CONTROL + ".7":
+                return [(base + ".1", "1")], "ok"
+            return [], "timeout"
+        result = await m.collect_rmon(read)
+        self.assertEqual(result["result"], "no_readable_history_samples")
+        self.assertNotIn("if_index", result["history_controls"][0])
+
+    def test_duplicates_and_nonexact_index_rejected(self):
+        base = m.HISTORY + ".3"
+        self.assertEqual(m.parse_rows(base, [(base + ".1.2", "1"), (base + ".1.2", "2")],
+                                      "uint32", 2), ({}, "ambiguous"))
+        self.assertEqual(m.parse_rows(base, [(base + ".1.2.3", "1")], "uint32", 2),
+                         ({}, "no_valid_values"))

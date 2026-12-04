@@ -231,7 +231,7 @@ async def async_monitor_session(engine, user, target, *, joint=None, columns_rea
         shared_sample_times=joint.sample_times if joint is not None else None)
 
 
-async def _read_monitoring(ip, settings):
+async def _read_monitoring(ip, settings, *, session_reader=None, scan_timeout=SCAN_TIMEOUT):
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
         UdpTransportTarget, UsmUserData, get_cmd,
@@ -251,7 +251,7 @@ async def _read_monitoring(ip, settings):
         engine = SnmpEngine()
 
         return await asyncio.wait_for(
-            async_monitor_session(engine, user, target), SCAN_TIMEOUT)
+            (session_reader or async_monitor_session)(engine, user, target), scan_timeout)
     except TimeoutError:
         return {"result": "timeout"}
     except Exception:

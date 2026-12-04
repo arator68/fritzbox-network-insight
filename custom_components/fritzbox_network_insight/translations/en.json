@@ -471,6 +471,20 @@
     }
   },
   "services": {
+    "rmon_diagnostics": {
+      "name": "RMON history diagnostics",
+      "description": "Read available RMON history controls and sample previews once. Does not enable or configure RMON.",
+      "fields": {
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known SNMPv3-enabled switch."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    },
     "switch_monitoring_diagnostics": {
       "name": "Switch monitoring diagnostics",
       "description": "Read standard SNMP counters and interface properties once from a configured SNMPv3 device. No sensor creation, topology changes or periodic polling.",

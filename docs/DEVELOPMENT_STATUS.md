@@ -40,6 +40,8 @@
 
 - SNMP-Performance-Diagnose: zentraler TR-064-Sensor erhält snmp_activity mit getrennten letzten Topologie- und gemeinsamen Worker-Ergebnissen je MAC, Monitoring-Dauer je MAC, Join-Annahme/Ersatzmessungen und Lock-Wartezeit. Gemeinsame Worker messen Topologie-Walk, Monitoring, Gesamtdauer, erfolgreiche gemeinsam genutzte Spalten, Spaltenergebnisse und Summe der Spaltenlaufzeiten (parallel, nicht additiv zur Gesamtdauer); tatsächliche GETNEXT-/Monitoring-Bulk-Fallbacks gezählt. optional_refreshes.switch_monitoring zeigt gesamte Monitoring-Zyklusdauer inklusive Wartezeit und ggf. Join. Gemeinsame Diagnose bleibt bei späteren unabhängigen Messungen erhalten; keine Credentials oder Rohdaten, keine Änderung an Abfragen, Intervallen oder Statuserkennung. Vorherige Praxismessung SNMP 15,862 s (Modus nicht nachgewiesen), Hauptzyklus 3,674 s. Tests für getrennte Diagnose, Kopien und Löschung ergänzt.
 
+- RMON Stufe 1: manuell aufrufbare, ausschließlich lesende Aktion rmon_diagnostics für verifizierte SNMPv3-Switches. RFC 2819 historyControlTable und begrenzte etherHistoryTable-Vorschau; Zuordnung ausschließlich über gemeldete ifIndex-OID, gültige Control-Einträge und exakte Sample-Indizes. Leere/fehlende Tabellen nicht als Nachweis fehlender RMON-Unterstützung behandeln. GETBULK, begrenzte Zeilen und Laufzeit, gemeinsame SNMP-Sperre mit sofortigem snmp_busy bei Belegung. Keine SETs, keine zyklischen Zusatzabfragen, keine Entitäten, keine RX/TX-Schätzung, keine Änderung der bisherigen Karte. Deutsche/englische Aktionsbeschreibung und Regressionstests. Hardware-Unterstützung und tatsächliche History-Werte noch im Betrieb prüfen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
