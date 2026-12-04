@@ -88,14 +88,14 @@ class RefreshDiagnostics:
 
     def attempt(self, source, target="router"):
         record = self.records.setdefault(source, {}).setdefault(target, {})
-        for key in ("last_completed", "duration_seconds", "phase", "error_type", "reason", "worker_phase", "read_diagnostics"):
+        for key in ("last_completed", "duration_seconds", "phase", "error_type", "reason", "worker_phase"):
             record.pop(key, None)
         self._started[(source, target)] = monotonic()
         record.update(last_attempt=datetime.now(timezone.utc).isoformat(), result="pending")
         return record["last_attempt"]
 
     def finish(self, source, target="router", *, result="success", observed_at=None,
-               phase=None, error_type=None, reason=None, worker_phase=None, read_diagnostics=None):
+               phase=None, error_type=None, reason=None, worker_phase=None):
         record = self.records.setdefault(source, {}).setdefault(target, {})
         record["result"] = result
         record["last_completed"] = datetime.now(timezone.utc).isoformat()
@@ -103,8 +103,7 @@ class RefreshDiagnostics:
         if started is not None:
             record["duration_seconds"] = round(monotonic() - started, 3)
         for key, value in (("phase", phase), ("error_type", error_type),
-                           ("reason", reason), ("worker_phase", worker_phase),
-                           ("read_diagnostics", read_diagnostics)):
+                           ("reason", reason), ("worker_phase", worker_phase)):
             if value is None:
                 record.pop(key, None)
             else:
@@ -117,7 +116,7 @@ class RefreshDiagnostics:
         if not records:
             return {}
         latest = max(records.values(), key=lambda row: row.get("last_attempt", ""))
-        result = {key: latest[key] for key in ("last_attempt", "last_completed", "result", "duration_seconds", "phase", "error_type", "reason", "worker_phase", "read_diagnostics") if key in latest}
+        result = {key: latest[key] for key in ("last_attempt", "last_completed", "result", "duration_seconds", "phase", "error_type", "reason", "worker_phase") if key in latest}
         successes = [row["last_success"] for row in records.values() if "last_success" in row]
         if successes:
             result["last_success"] = max(successes)

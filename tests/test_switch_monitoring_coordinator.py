@@ -41,12 +41,8 @@ def snapshot(t, rx):
 
 class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        tree = ast.parse((ROOT / "switch_monitoring_sensors.py").read_text())
-        node = next(n for n in tree.body
+        node = next(n for n in ast.parse((ROOT / "switch_monitoring_sensors.py").read_text()).body
                     if isinstance(n, ast.ClassDef) and n.name == "SwitchMonitoringCoordinator")
-        join_setting = next(n for n in tree.body if isinstance(n, ast.Assign)
-                            and any(isinstance(target, ast.Name) and target.id == "JOIN_SNMP_MONITORING"
-                                    for target in n.targets))
         self.read = AsyncMock()
         self.clock = 10.0
         self.entry = SimpleNamespace(entry_id="entry", options={"snmp_devices": {
@@ -71,8 +67,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
               "monotonic": lambda: self.clock,
               "_read_monitoring": self.read}
-        exec(compile(ast.Module(body=[join_setting, node], type_ignores=[]), "<coordinator>", "exec"), ns)
-        self.namespace = ns
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
         self.coordinator = ns[node.name](None, self.entry, self.parent)
 
     async def poll(self):
@@ -94,19 +89,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
         self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
 
-    async def test_default_independent_monitoring_does_not_join_topology(self):
-        self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 999)})
-        self.clock = 11
-        self.read.return_value = snapshot(10, 100)
-        result = await self.poll()
-        self.parent.async_join_due_snmp_monitoring.assert_not_awaited()
-        self.assertEqual(self.read.await_count, 2)
-        self.assertEqual(set(result), {MAC, OTHER})
-        self.assertEqual(result[MAC]["interfaces"][1]["if_hc_in_octets"], "100")
-        self.assertFalse(self.parent._snmp_scan_lock.locked())
-
     async def test_joint_snapshot_avoids_second_scan_and_preserves_counter_time(self):
-        self.namespace["JOIN_SNMP_MONITORING"] = True
         self.clock = 11
         self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 100)})
         self.read.return_value = snapshot(10, 100)
@@ -123,7 +106,6 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
 
     async def test_old_joint_snapshot_is_not_relabelled_as_fresh(self):
-        self.namespace["JOIN_SNMP_MONITORING"] = True
         self.clock = 40
         self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 100)})
         self.read.return_value = snapshot(39, 200)

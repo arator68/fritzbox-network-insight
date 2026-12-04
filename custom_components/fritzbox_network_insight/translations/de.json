@@ -471,20 +471,6 @@
     }
   },
   "services": {
-    "discovery_diagnostics": {
-      "name": "Geräteerkennungsdiagnose",
-      "description": "Letztes gespeichertes Erkennungsergebnis einschließlich verfügbarer Rohdiagnosen eines bekannten Geräts abrufen. Startet keine Geräteerkennung.",
-      "fields": {
-        "mac": {
-          "name": "MAC-Adresse",
-          "description": "MAC-Adresse eines bekannten Geräts."
-        },
-        "entry_id": {
-          "name": "Konfigurationseintrags-ID",
-          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
-        }
-      }
-    },
     "rmon_diagnostics": {
       "name": "RMON-Verlaufsdiagnose",
       "description": "Verfügbare RMON-Verlaufskonfigurationen und Messwertvorschau einmalig auslesen. Keine Aktivierung oder Konfiguration von RMON.",

@@ -21,13 +21,13 @@ from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
 from .router_metrics_coordinator import async_start_router_monitoring
 from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
-from .entity_id_migration import migrate_legacy_status_entity_id
-from .discovery_result import (ManualDiscoveryResultSensor, DiscoveryTimestampSensor,
-                               discovery_status_attributes)
-from .entity_compaction import discovery_registry_plan, connection_registry_plan
+from .entity_id_migration import (
+    migrate_legacy_status_entity_id,
+    migrate_legacy_device_entity_id,
+)
+from .discovery_result import ManualDiscoveryResultSensor, DiscoveryTimestampSensor
 from .lan_port_metadata import avm_lan_metrics
-from .device_connection_sensors import (CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor,
-                                        connection_role, connection_evidence)
+from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
 from .wlan_metric_sensors import WLAN_METRICS, existing_wlan_entities
 from .switch_monitoring_sensors import async_setup_switch_monitoring
 
@@ -57,23 +57,11 @@ async def async_setup_entry(
     registered_connection_sensors: set[tuple[str, str]] = set()
     registered_router_metrics: set[str] = set()
     registered_refresh_sources: set[str] = set()
-    registry = er.async_get(hass)
-    # A provisional startup scan intentionally has no optional diagnostics.
-    # Restore already registered timestamp entities even before the first
-    # observation in this runtime; never create unused new source entities.
-    existing_refresh_ids = {
-        row.unique_id for row in er.async_entries_for_config_entry(registry, entry.entry_id)
-        if row.config_entry_id == entry.entry_id and row.platform == DOMAIN
-        and row.domain == "sensor"
-    }
 
     def _refresh_entities() -> list[SensorEntity]:
         result = []
         for source in SOURCES:
-            if source not in registered_refresh_sources and (
-                f"{entry.entry_id}_refresh_{source}" in existing_refresh_ids
-                or coordinator.refresh_diagnostics.snapshot(source)
-            ):
+            if source not in registered_refresh_sources and coordinator.refresh_diagnostics.snapshot(source):
                 registered_refresh_sources.add(source)
                 result.append(FritzBoxRefreshTimestampSensor(coordinator, entry, source))
         return result
@@ -93,14 +81,9 @@ async def async_setup_entry(
         result: list[SensorEntity] = []
         host = (coordinator.data or {}).get(mac)
         fields = (
-            () if mac == router_mac(coordinator, entry)
-            else ("type",) if _is_wlan(host)
-            else tuple(field for field in CONNECTION_FIELDS if field not in ("role", "evidence"))
+            ("role",) if mac == router_mac(coordinator, entry)
+            else ("role", "type") if _is_wlan(host) else CONNECTION_FIELDS
         )
-        compact = mac.replace(":", "").lower()
-        # Protected legacy entities stay registered regardless of medium.
-        fields += tuple(field for field in ("role", "evidence")
-                        if f"host_{compact}_connection_{field}" in retained_connections)
         for field in fields:
             identity = (mac, field)
             if identity not in registered_connection_sensors:
@@ -110,27 +93,7 @@ async def async_setup_entry(
 
     registered_wlan_metrics: set[tuple[str, str]] = set()
     registered_wlan_metadata: set[tuple[str, str]] = set()
-    retained_discovery, obsolete_discovery = discovery_registry_plan(
-        er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
-        computed_alias=getattr(er, "COMPUTED_NAME", object()),
-    )
-    retained_connections, obsolete_connections = connection_registry_plan(
-        er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
-        computed_alias=getattr(er, "COMPUTED_NAME", object()),
-    )
-    for entity_id in obsolete_discovery + obsolete_connections:
-        registry.async_remove(entity_id)
-
-    def _legacy_discovery_entities(mac):
-        """Keep only explicitly customized existing discovery sensors."""
-        compact = mac.replace(":", "").lower()
-        result = []
-        if f"host_{compact}_manual_discovery_result" in retained_discovery:
-            result.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
-        if f"host_{compact}_discovery_timestamp" in retained_discovery:
-            result.append(DiscoveryTimestampSensor(coordinator, entry, mac))
-        return result
-
+    registry = er.async_get(hass)
     # Remove redundant general connection sensors from WLAN devices.
     # The WLAN-specific peer sensor remains the single source for its parent.
     # Stable IDs are recreated if a device later becomes Ethernet.
@@ -139,7 +102,7 @@ async def async_setup_entry(
             if registered.domain != "sensor" or registered.platform != DOMAIN:
                 continue
             unique_id = registered.unique_id
-            for field in ("switch_port", "port_speed", "peer"):
+            for field in ("switch_port", "port_speed", "peer", "evidence"):
                 suffix = f"_connection_{field}"
                 if not unique_id.startswith("host_") or not unique_id.endswith(suffix):
                     continue
@@ -156,13 +119,13 @@ async def async_setup_entry(
     if router is not None:
         compact = router.replace(":", "").lower()
         obsolete_router_ids = {f"host_{compact}_connection_{field}"
-                               for field in CONNECTION_FIELDS if field not in ("role", "evidence")}
+                               for field in CONNECTION_FIELDS if field != "role"}
         for registered in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
             if (registered.domain == "sensor" and registered.platform == DOMAIN
                     and registered.unique_id in obsolete_router_ids):
                 registry.async_remove(registered.entity_id)
-    # Retire the old WLAN-specific role entity; the status attribute now
-    # carries the role for both LAN and WLAN.
+    # Retire the old WLAN-specific role entity. The stable connection_role
+    # entity is now the only role sensor for both LAN and WLAN.
     for registered in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
         if (registered.domain == "sensor" and registered.platform == DOMAIN
                 and registered.unique_id.startswith("host_")
@@ -223,6 +186,17 @@ async def async_setup_entry(
             device_name=host.get("name") or mac,
             target_entity_id=f"sensor.fritzbox_network_insight_{compact_mac}_status",
         )
+        migrate_legacy_device_entity_id(
+            hass,
+            config_entry_id=entry.entry_id,
+            platform="sensor",
+            unique_id=f"host_{compact_mac}_manual_discovery_result",
+            device_name=host.get("name") or mac,
+            legacy_entity_names=("Ergebnis Geräteerkennung",),
+            target_entity_id=(
+                f"sensor.fritzbox_network_insight_{compact_mac}_discovery_result"
+            ),
+        )
 
     entities: list[SensorEntity] = [
         FritzBoxDeviceCountSensor(coordinator, entry),
@@ -241,7 +215,8 @@ async def async_setup_entry(
         entities.extend(_ip_entities(mac))
         entities.extend(_connection_entities(mac))
         if mac != router:
-            entities.extend(_legacy_discovery_entities(mac))
+            entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
+            entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
             entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
         entities.extend(_wlan_entities(mac))
         entities.extend(_wlan_metadata_entities(mac))
@@ -254,10 +229,6 @@ async def async_setup_entry(
         retired = coordinator.retired_macs
         known_macs.difference_update(retired)
         registered_ip_macs.difference_update(retired)
-        retired_compacts = {mac.replace(":", "").lower() for mac in retired}
-        retained_connections.difference_update({
-            uid for uid in retained_connections if uid[5:17] in retired_compacts
-        })
         for registered_set in (registered_connection_sensors, registered_wlan_metrics,
                                registered_wlan_metadata, retained_wlan_metrics,
                                retained_wlan_metadata):
@@ -278,11 +249,23 @@ async def async_setup_entry(
                         f"sensor.fritzbox_network_insight_{compact_mac}_status"
                     ),
                 )
+                migrate_legacy_device_entity_id(
+                    hass,
+                    config_entry_id=entry.entry_id,
+                    platform="sensor",
+                    unique_id=f"host_{compact_mac}_manual_discovery_result",
+                    device_name=host.get("name") or mac,
+                    legacy_entity_names=("Ergebnis Geräteerkennung",),
+                    target_entity_id=(
+                        f"sensor.fritzbox_network_insight_{compact_mac}_discovery_result"
+                    ),
+                )
                 known_macs.add(mac)
                 new_entities.append(FritzBoxHostStatusSensor(coordinator, entry, mac))
                 new_entities.extend(_connection_entities(mac))
                 if mac != router_mac(coordinator, entry):
-                    new_entities.extend(_legacy_discovery_entities(mac))
+                    new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
+                    new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
                     new_entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
             # Restore existing sensors even if the host is offline or its
             # interface type is not yet known. First observations still gate
@@ -570,13 +553,9 @@ class FritzBoxHostStatusSensor(
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose the available metadata without inventing missing values."""
         host = self._host
-        discovery = discovery_status_attributes(self.coordinator, self._mac)
         if host is None:
-            return {"mac": self._mac, "seen_in_latest_scan": False, **discovery,
-                    "connection_role": None, "connection_evidence": None}
+            return {"mac": self._mac, "seen_in_latest_scan": False}
         attributes: dict[str, Any] = {
-            **discovery,
-            "connection_role": connection_role(host),
             "mac": host["mac"],
             "name": host["name"],
             "ip_address": host["ip_address"],
@@ -622,7 +601,6 @@ class FritzBoxHostStatusSensor(
                     break
         snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
         attributes["connection_details"] = connection
-        attributes["connection_evidence"] = connection_evidence(connection)
         if attributes["active"] is True:
             avm_metrics = avm_lan_metrics(self._mac, attributes["connection_details"],
                                           snapshot, self.coordinator.device_details)

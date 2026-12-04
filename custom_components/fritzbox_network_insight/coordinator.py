@@ -768,7 +768,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self.refresh_diagnostics.attempt("fdb", mac)
             if switch:
                 # Only a valid accepted FDB snapshot counts as success below.
-                self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"), read_diagnostics=details.get("fdb_diagnostics"))
+                self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
             # LLDP, FDB, identity and port telemetry have independent
             # success criteria. The regular scan publishes only once.
             phase = "apply_and_persist_discovery"
@@ -782,7 +782,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 phase = "resolve_refresh_event"
                 self._topology_refresh.resolve_switch(mac, self.fdb_observations.get(mac, []))
                 if switch:
-                    self.refresh_diagnostics.finish("fdb", mac, read_diagnostics=details.get("fdb_diagnostics"))
+                    self.refresh_diagnostics.finish("fdb", mac)
         except Exception as err:
             progress = getattr(adapter, "progress", {}).get(mac, {})
             diagnostic = {"phase": phase, "error_type": type(err).__name__,
@@ -837,7 +837,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         self.refresh_diagnostics.attempt("fdb", mac)
                     if switch:
                         # Only a valid accepted FDB snapshot counts as success below.
-                        self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"), read_diagnostics=details.get("fdb_diagnostics"))
+                        self.refresh_diagnostics.finish("fdb", mac, result=("incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"), phase="fdb_validation", reason=str(details.get("fdb_status") or "missing_status"))
                     # IF-MIB is independent of the FDB read. Preserve identity
                     # timestamps and never present a retained snapshot as fresh.
                     stamp = datetime.now(timezone.utc).isoformat()
@@ -866,7 +866,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                     record.update({key: value for key, value in details.items() if key.startswith("fdb_")})
                     record["fdb_observed_at"] = stamp
                     self._topology_refresh.resolve_switch(mac, observations)
-                    self.refresh_diagnostics.finish("fdb", mac, read_diagnostics=details.get("fdb_diagnostics"))
+                    self.refresh_diagnostics.finish("fdb", mac)
                     phase = "persist_fdb"
                     async with self._topology_save_lock:
                         self.port_history = merge_port_history(self.port_history, observations, observed_at=stamp)

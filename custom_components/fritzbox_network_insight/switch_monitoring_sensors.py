@@ -23,8 +23,6 @@ _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
 MAX_PARALLEL_SWITCHES = 2
 SNMP_LOCK_WAIT = 15
-# Regression isolation: keep independent SNMP sessions until FDB reads are verified.
-JOIN_SNMP_MONITORING = False
 
 # field -> (snapshot key, unit, device class, legacy default enabled)
 # Non-status metrics exist only to preserve user-customized legacy entities.
@@ -144,10 +142,9 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                         result=snapshot.get("result"))
             return mac, target, snapshot
 
-        # Joint reads are temporarily disabled for the FDB regression check.
-        # Independent monitoring and topology still use the same local lock.
-        join = (getattr(self.parent, "async_join_due_snmp_monitoring", None)
-                if JOIN_SNMP_MONITORING else None)
+        # A due topology scan can use the same authenticated session, but
+        # only for this monitoring request. No inter-scan cache exists.
+        join = getattr(self.parent, "async_join_due_snmp_monitoring", None)
         join_started = monotonic()
         joined = await join(targets) if join is not None else {}
         join_seconds = round(monotonic() - join_started, 3)
