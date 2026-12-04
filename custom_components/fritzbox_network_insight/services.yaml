@@ -75,3 +75,20 @@ rmon_diagnostics:
           min: 1
           max: 2147483647
           mode: box
+
+discovery_diagnostics:
+  name: Device discovery diagnostics
+  description: Return the last stored discovery result, including available raw diagnostics, for one known device. Does not start discovery.
+  fields:
+    mac:
+      name: MAC address
+      description: MAC address of a known device.
+      required: true
+      selector:
+        text:
+    entry_id:
+      name: Configuration entry ID
+      description: Required if multiple FRITZ!Box entries are loaded.
+      required: false
+      selector:
+        text:

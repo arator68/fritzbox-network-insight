@@ -25,7 +25,8 @@ from .entity_id_migration import (
     migrate_legacy_status_entity_id,
     migrate_legacy_device_entity_id,
 )
-from .discovery_result import ManualDiscoveryResultSensor, DiscoveryTimestampSensor
+from .discovery_result import (ManualDiscoveryResultSensor, DiscoveryTimestampSensor,
+                               discovery_status_attributes)
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
 from .wlan_metric_sensors import WLAN_METRICS, existing_wlan_entities
@@ -553,9 +554,11 @@ class FritzBoxHostStatusSensor(
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose the available metadata without inventing missing values."""
         host = self._host
+        discovery = discovery_status_attributes(self.coordinator, self._mac)
         if host is None:
-            return {"mac": self._mac, "seen_in_latest_scan": False}
+            return {"mac": self._mac, "seen_in_latest_scan": False, **discovery}
         attributes: dict[str, Any] = {
+            **discovery,
             "mac": host["mac"],
             "name": host["name"],
             "ip_address": host["ip_address"],

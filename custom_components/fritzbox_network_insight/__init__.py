@@ -18,6 +18,7 @@ from .startup_diagnostics import StartupDiagnostics
 from .router_device import migrate_router_device, router_mac, router_display_name
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .device_diagnostics import device_details_snapshot
+from .discovery_result import discovery_diagnostics_snapshot
 from .discovery.switch_monitoring import async_switch_monitoring_diagnostics
 from .discovery.rmon import async_rmon_diagnostics
 from .fritzbox_client import FritzBoxClient
@@ -143,6 +144,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             schema=vol.Schema({
                 vol.Optional("entry_id"): str,
                 vol.Optional("if_index"): vol.All(int, vol.Range(min=1, max=2147483647)),
+                vol.Required("mac"): str,
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, "discovery_diagnostics"):
+        async def async_discovery_diagnostics(call):
+            return discovery_diagnostics_snapshot(
+                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"]
+            )
+
+        hass.services.async_register(
+            DOMAIN, "discovery_diagnostics", async_discovery_diagnostics,
+            schema=vol.Schema({
+                vol.Optional("entry_id"): str,
                 vol.Required("mac"): str,
             }),
             supports_response=SupportsResponse.ONLY,
@@ -365,6 +381,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if not domain_data:
                 hass.data.pop(DOMAIN, None)
                 hass.services.async_remove(DOMAIN, "device_details_diagnostics")
+                hass.services.async_remove(DOMAIN, "discovery_diagnostics")
                 hass.services.async_remove(DOMAIN, "switch_monitoring_diagnostics")
                 hass.services.async_remove(DOMAIN, "rmon_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")

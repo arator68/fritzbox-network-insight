@@ -15,8 +15,83 @@ def method(file, cls, name):
     fn = next(n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
     fn.decorator_list = []
     ns = {"Any": Any}
+    if file == "discovery_result.py":
+        ns.update(discovery_helpers())
     exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])), "<method>", "exec"), ns)
     return ns[name]
+
+def discovery_helpers():
+    tree = ast.parse((ROOT / "discovery_result.py").read_text())
+    device_tree = ast.parse((ROOT / "device.py").read_text())
+    import re
+    ns = {"Any": Any, "re": re}
+    nodes = [node for node in device_tree.body if getattr(node, "name", "") == "normalize_mac"]
+    nodes.extend(node for node in tree.body if (
+        isinstance(node, ast.FunctionDef) and node.name in (
+            "discovery_record", "discovery_status_attributes", "discovery_diagnostics_snapshot")
+        or isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "DISCOVERY_STATUSES" for t in node.targets)
+    ))
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<discovery helpers>", "exec"), ns)
+    return ns
+
+
+class DiscoveryProjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.mac = "AA:BB:CC:DD:EE:FF"
+        self.stamp = "2026-12-04T13:00:00+00:00"
+        self.record = {"status": "responded", "last_run": self.stamp,
+                       "protocols": ["snmp"], "discovery_mode": "automatic",
+                       "fdb_entries": "x" * 20000, "port_telemetry": "raw"}
+        self.c = SimpleNamespace(data={self.mac: {}}, discovery_results={self.mac: self.record},
+                                 discovery_summaries={})
+        self.helpers = discovery_helpers()
+        self.attrs = self.helpers["discovery_status_attributes"]
+        self.snapshot = self.helpers["discovery_diagnostics_snapshot"]
+
+    def test_compact_projection_uses_same_result_and_excludes_raw_tables(self):
+        self.assertEqual(self.attrs(self.c, self.mac), {
+            "discovery_result": "responded", "discovery_timestamp": self.stamp,
+            "discovery_protocols": ["snmp"], "discovery_mode": "automatic"})
+        result = self.snapshot({"entry": self.c}, None, self.mac.lower())
+        self.assertEqual(result["discovery"], self.record)
+        self.assertEqual(result["mac"], self.mac)
+        self.assertEqual(self.c.discovery_results[self.mac], self.record)
+
+    def test_persisted_summary_and_empty_result_preserve_semantics(self):
+        self.c.discovery_summaries[self.mac] = {"status": "no_response",
+                                               "last_run": self.stamp}
+        self.assertEqual(self.attrs(self.c, self.mac)["discovery_result"], "no_response")
+        self.c.discovery_results.clear()
+        self.assertEqual(self.attrs(self.c, self.mac)["discovery_timestamp"], self.stamp)
+        self.c.discovery_summaries.clear()
+        self.assertEqual(self.attrs(self.c, self.mac), {
+            "discovery_result": "not_started", "discovery_timestamp": None,
+            "discovery_protocols": [], "discovery_mode": None})
+        self.assertEqual(self.snapshot({"entry": self.c}, None, self.mac)["discovery"]["status"],
+                         "not_started")
+        self.c.data[self.mac]["device_type_source"] = "tplink_easy_smart_discovery"
+        self.assertEqual(self.attrs(self.c, self.mac)["discovery_protocols"],
+                         ["tplink_easy_smart_discovery"])
+
+    def test_diagnostics_requires_unambiguous_entry_and_known_mac(self):
+        entries = {"a": self.c, "b": SimpleNamespace(data={})}
+        self.assertEqual(self.snapshot(entries, None, self.mac), {"error": "invalid_entry"})
+        self.assertEqual(self.snapshot(entries, "b", self.mac), {"error": "device_not_found"})
+        self.assertEqual(self.snapshot(entries, "a", "invalid"), {"error": "invalid_mac"})
+        self.assertEqual(self.snapshot(entries, "a", self.mac)["discovery"], self.record)
+
+    def test_status_sensor_uses_projection_and_existing_sensors_remain(self):
+        tree = ast.parse((ROOT / "sensor.py").read_text())
+        cls = next(node for node in tree.body if getattr(node, "name", "") == "FritzBoxHostStatusSensor")
+        self.assertTrue(any(isinstance(n, ast.Call) and getattr(n.func, "id", None) ==
+                            "discovery_status_attributes" for n in ast.walk(cls)))
+        setup = next(node for node in tree.body if getattr(node, "name", "") == "async_setup_entry")
+        for name in ("ManualDiscoveryResultSensor", "DiscoveryTimestampSensor"):
+            calls = [n for n in ast.walk(setup) if isinstance(n, ast.Call)
+                     and getattr(n.func, "id", None) == name and len(n.args) == 3]
+            self.assertEqual(len(calls), 2)
+
 
 class DiscoveryPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_round_trip(self):
