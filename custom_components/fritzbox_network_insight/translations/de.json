@@ -423,7 +423,9 @@
       "snmp_encryption": "Verschlüsselung fehlgeschlagen.",
       "snmp_unknown_user": "SNMP-Benutzer unbekannt.",
       "snmp_timeout": "Keine SNMP-Antwort.",
-      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler."
+      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler.",
+      "snmp_busy": "SNMP ist belegt oder eine Topologieabfrage hat Vorrang. Bitte erneut versuchen.",
+      "snmp_target_changed": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
@@ -502,6 +504,14 @@
           "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
         }
       }
+    }
+  },
+  "exceptions": {
+    "snmp_busy": {
+      "message": "SNMP ist belegt oder eine Topologieabfrage hat Vorrang. Bitte erneut versuchen."
+    },
+    "snmp_target_changed": {
+      "message": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
     }
   }
 }

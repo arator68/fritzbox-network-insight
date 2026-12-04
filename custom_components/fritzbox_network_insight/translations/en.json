@@ -423,7 +423,9 @@
       "snmp_encryption": "Encryption failed.",
       "snmp_unknown_user": "Unknown SNMP user.",
       "snmp_timeout": "No SNMP response.",
-      "snmp_protocol_error": "SNMP protocol or local library error."
+      "snmp_protocol_error": "SNMP protocol or local library error.",
+      "snmp_busy": "SNMP is busy or a topology refresh has priority. Please try again.",
+      "snmp_target_changed": "The device or SNMP configuration has changed or is no longer available. Please select it again."
     },
     "abort": {
       "no_devices": "No devices available."
@@ -502,6 +504,14 @@
           "description": "Required if multiple FRITZ!Box entries are loaded."
         }
       }
+    }
+  },
+  "exceptions": {
+    "snmp_busy": {
+      "message": "SNMP is busy or a topology refresh has priority. Please try again."
+    },
+    "snmp_target_changed": {
+      "message": "The device or SNMP configuration has changed or is no longer available. Please select it again."
     }
   }
 }

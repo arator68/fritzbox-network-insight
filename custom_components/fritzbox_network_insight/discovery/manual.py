@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import DiscoveryAdapter
+from .snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
 from ..device_status import SnmpResponse
 
 
@@ -24,9 +25,12 @@ class ManualDiscoveryResult:
 class ManualDiscoveryRunner:
     """Execute protocol adapters only when the user presses a button."""
 
-    def __init__(self, adapters: tuple[DiscoveryAdapter, ...] = ()) -> None:
+    def __init__(self, adapters: tuple[DiscoveryAdapter, ...] = (), *,
+                 snmp_coordinator=None, snmp_devices=None) -> None:
         self._adapters = adapters
         self._lock = asyncio.Lock()
+        self._snmp_coordinator = snmp_coordinator
+        self._snmp_devices = snmp_devices or {}
 
     async def async_run(
         self, hosts: dict[str, dict[str, Any]], mac: str | None = None
@@ -45,17 +49,35 @@ class ManualDiscoveryRunner:
         async with self._lock:
             semaphore = asyncio.Semaphore(3)
             snmp_responses: dict[str, SnmpResponse] = {}
+            deferred = set()
 
             async def _check(host: dict[str, Any]) -> set[str]:
                 found: set[str] = set()
                 async with semaphore:
                     for adapter in self._adapters:
                         try:
-                            evidence = await asyncio.wait_for(
-                                adapter.async_discover(host),
-                                timeout=10 if adapter.name == "snmp" else 4
-                            )
-                        except (Exception, TimeoutError):
+                            if adapter.name == "snmp" and self._snmp_coordinator is not None:
+                                key = str(host.get("mac") or "").upper()
+                                settings = self._snmp_devices.get(key)
+                                if not isinstance(settings, dict) or not settings.get("enabled", True):
+                                    continue
+                                evidence = await async_guarded_snmp(
+                                    self._snmp_coordinator, key, host, settings,
+                                    lambda: adapter.async_discover(host), timeout=10)
+                            else:
+                                evidence = await asyncio.wait_for(
+                                    adapter.async_discover(host),
+                                    timeout=10 if adapter.name == "snmp" else 4)
+                        except (SnmpDeferred, SnmpTargetChanged) as err:
+                            deferred.add(type(err))
+                            continue
+                        except TimeoutError:
+                            if adapter.name == "snmp":
+                                key = host.get("mac")
+                                getattr(adapter, "results", {}).pop(key, None)
+                                getattr(adapter, "responses", {}).pop(key, None)
+                            continue
+                        except Exception:
                             continue
                         if evidence is not None and evidence.protocol:
                             found.add(evidence.protocol)
@@ -67,6 +89,12 @@ class ManualDiscoveryRunner:
                 return found
 
             discovered = await asyncio.gather(*(_check(host) for host in targets))
+            # Do not publish a partial manual scan as a complete no-response
+            # result merely because an eligible SNMP probe was deferred.
+            if SnmpTargetChanged in deferred:
+                raise SnmpTargetChanged
+            if SnmpDeferred in deferred:
+                raise SnmpDeferred
         protocols = tuple(sorted(set().union(*discovered)))
         details: dict[str, str] = {}
         if mac is not None:
