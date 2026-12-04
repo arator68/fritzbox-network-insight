@@ -32,6 +32,8 @@
 
 - ICMP-Performance: Maximal acht bereits fair ausgewählte lokale IPv4-Ziele jetzt in einer parallelen Gruppe statt zweimal vier. Einzelprobe unverändert (ein Paket, Timeout 1 s, äußerer Timeout 3 s, Mindestabstand 60 s); ARP/MAC-Verifikation und ausschließlich positive ICMP-Evidenz unverändert. Keine zusätzlichen Ziele, Pakete oder Entitäten. Live-Port vor ICMP bleibt bewusst erhalten, da Portverlust die Probeauswahl beeinflusst. Messung vor Änderung 04.12.: Hauptzyklus 4,950 s, ICMP 2,009 s, TR-064 1,876 s, Router-Monitoring separat 1,524 s. Erwartet bei zwei bisherigen Timeout-Gruppen etwa 1 s Einsparung; im Betrieb noch prüfen. Barrieretest stellt sicher, dass alle acht Probes vor Abschluss einer Einzelprobe starten und Nichtantworten keine Statusevidenz erzeugen.
 
+- SNMP-IF-MIB-Deduplizierung (erste Stufe): FDB und Port-Telemetrie teilen innerhalb derselben authentifizierten Discovery-Session einen frischen ifName-Walk. Gilt für vollständige und ereignisgesteuerte Discovery. Gemeinsamer Walk mit 3-s-FDB-Budget und Port-Telemetrie-Zeilengrenze, bei unvollständiger Tabelle kann FDB seinen bisherigen größeren Walk ausführen; Telemetrie behält bei Fehlschlag ihren separaten 6-s-Walk. Keine Wiederverwendung über Scans/Hosts, keine geänderte Evidenz oder Messwertalter. Live-Port-GET (ifName/ifOperStatus) und unabhängiges Switch-Monitoring bleiben bewusst separat; zeitversetzte Abfragen nicht durch alte Messwerte ersetzen. Regressionen zu einem gemeinsamen Walk, Fehlerfall und Scangrenzen ergänzt. Effekt auf SNMP-Dauer im Betrieb noch messen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

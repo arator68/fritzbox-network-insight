@@ -13,7 +13,7 @@ from .entity_mib import async_read_entity_identity
 from .standard_identity import async_read_standard_identity
 from .lldp import async_read_lldp
 from .fdb import async_read_fdb
-from .port_telemetry import async_read_port_telemetry
+from .port_telemetry import async_read_if_names, async_read_port_telemetry
 
 SYS_DESCR = "1.3.6.1.2.1.1.1.0"
 SYS_OBJECT_ID = "1.3.6.1.2.1.1.2.0"
@@ -114,17 +114,20 @@ class SnmpDiscoveryAdapter:
                 response = SnmpResponse.observed(str(ip))
                 lldp_diagnostics: dict[str, Any] = {}
                 progress["phase"] = "topology_walks" if topology_only else "discovery_walks"
+                # One fresh ifName walk per authenticated discovery session.
+                # Never reuse a previous scan or another switch's identities.
+                shared_names = asyncio.create_task(async_read_if_names(engine, user, target))
                 if topology_only:
                     fdb, ports = await asyncio.gather(
-                        async_read_fdb(engine, user, target),
-                        async_read_port_telemetry(engine, user, target),
+                        async_read_fdb(engine, user, target, shared_names=shared_names),
+                        async_read_port_telemetry(engine, user, target, shared_names=shared_names),
                     )
                     neighbors, identity, standard_identity = [], {}, {}
                 else:
                     neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
                         async_read_lldp(engine, user, target, lldp_diagnostics),
-                        async_read_fdb(engine, user, target),
-                        async_read_port_telemetry(engine, user, target),
+                        async_read_fdb(engine, user, target, shared_names=shared_names),
+                        async_read_port_telemetry(engine, user, target, shared_names=shared_names),
                         async_read_entity_identity(engine, user, target),
                         async_read_standard_identity(engine, user, target),
                     )

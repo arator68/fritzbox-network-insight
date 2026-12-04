@@ -129,7 +129,7 @@ def correlate_q_fdb(
     return results
 
 
-async def async_read_fdb(engine: Any, user: Any, target: Any) -> dict[str, Any]:
+async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=None) -> dict[str, Any]:
     """Walk standard MIBs with strict bounds; failures are not empty success."""
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, walk_cmd,
@@ -162,11 +162,22 @@ async def async_read_fdb(engine: Any, user: Any, target: Any) -> dict[str, Any]:
         except Exception:
             return None
 
+    async def read_names():
+        if shared_names is None:
+            return await _optional_walk(IF_NAME)
+        rows, status = await shared_names
+        if status == "ok":
+            return rows
+        if status == "incomplete":
+            # FDB historically supports more rows than port telemetry.
+            return await _optional_walk(IF_NAME)
+        return None
+
     q_ports, q_statuses, bridge_rows, name_rows = await asyncio.gather(
         _optional_walk(Q_FDB_PORT),
         _optional_walk(Q_FDB_STATUS),
         _optional_walk(BRIDGE_PORT_IFINDEX),
-        _optional_walk(IF_NAME),
+        read_names(),
     )
     bridge = bridge_rows or []
     names = name_rows or []
