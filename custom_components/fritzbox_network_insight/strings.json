@@ -473,6 +473,24 @@
     }
   },
   "services": {
+    "rmon_cached_history": {
+      "name": "Cached RMON history",
+      "description": "Read the integration's cached RMON history without sending SNMP requests.",
+      "fields": {
+        "if_index": {
+          "name": "Interface index",
+          "description": "Optional observed ifIndex. Prepared history for this port."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known SNMPv3-enabled switch."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    },
     "rmon_diagnostics": {
       "name": "RMON history diagnostics",
       "description": "Read available RMON history controls and sample previews once. Does not enable or configure RMON.",

@@ -37,6 +37,20 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
             reader.assert_not_awaited()
             self.assertFalse(coordinator._snmp_scan_lock.locked())
 
+    async def test_controls_only_never_reads_history(self):
+        calls = []
+        async def read(base, limit):
+            calls.append(base)
+            values = {
+                m.CONTROL + ".2": [(1, m.IF_INDEX + "49153")],
+                m.CONTROL + ".7": [(1, "1")],
+            }.get(base, [])
+            return [(f"{base}.{i}", value) for i, value in values], "ok" if values else "empty"
+        result = await m.collect_rmon(read, controls_only=True)
+        self.assertEqual(result["result"], "controls_observed")
+        self.assertEqual(result["history_controls"][0]["if_index"], 49153)
+        self.assertTrue(all(base.startswith(m.CONTROL + ".") for base in calls))
+
     async def test_empty_control_table_does_not_probe_samples_or_claim_unsupported(self):
         calls = []
         async def read(base, limit):

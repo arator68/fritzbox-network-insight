@@ -149,6 +149,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             supports_response=SupportsResponse.ONLY,
         )
 
+    if not hass.services.has_service(DOMAIN, "rmon_cached_history"):
+        async def async_cached_rmon(call):
+            domain_data = hass.data.get(DOMAIN, {})
+            requested = call.data.get("entry_id")
+            selected = domain_data.get(requested) if requested else (
+                next(iter(domain_data.values())) if len(domain_data) == 1 else None)
+            cache = getattr(selected, "rmon_cache", None)
+            if cache is None:
+                return {"result": "invalid_entry"}
+            return cache.snapshot(call.data["mac"], call.data.get("if_index"))
+
+        hass.services.async_register(
+            DOMAIN, "rmon_cached_history", async_cached_rmon,
+            schema=vol.Schema({
+                vol.Optional("entry_id"): str,
+                vol.Optional("if_index"): vol.All(int, vol.Range(min=1, max=2147483647)),
+                vol.Required("mac"): str,
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
     if not hass.services.has_service(DOMAIN, "device_details_diagnostics"):
         async def async_device_details_diagnostics(call):
             """Return source-tagged details without adding entities."""
@@ -372,6 +393,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.services.async_remove(DOMAIN, "device_details_diagnostics")
                 hass.services.async_remove(DOMAIN, "switch_monitoring_diagnostics")
                 hass.services.async_remove(DOMAIN, "rmon_diagnostics")
+                hass.services.async_remove(DOMAIN, "rmon_cached_history")
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")
                 hass.services.async_remove(DOMAIN, "repeater_client_raw_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_view")

@@ -230,7 +230,7 @@ def apply_time_axis(result, before, after, *, before_status=None, after_status=N
             detail["result"] = "partial" if uncertain or incomplete else "ok"
 
 
-async def collect_rmon(read_column, *, if_index=None):
+async def collect_rmon(read_column, *, if_index=None, controls_only=False):
     statuses = {}
     semaphore = asyncio.Semaphore(3)
 
@@ -278,6 +278,11 @@ async def collect_rmon(read_column, *, if_index=None):
         if row.get("status") == 1:
             active.add(index)
         result["history_controls"].append(row)
+    if controls_only:
+        result["result"] = ("controls_observed" if statuses.get("data_source") == "ok"
+                            and statuses.get("status") == "ok"
+                            else "no_readable_history_controls")
+        return result
     if not controls:
         result["result"] = "no_readable_history_controls"
         return result
@@ -323,12 +328,12 @@ async def collect_rmon(read_column, *, if_index=None):
     return result
 
 
-async def async_rmon_session(engine, user, target, *, if_index=None):
+async def async_rmon_session(engine, user, target, *, if_index=None, controls_only=False):
     async def read(base, limit):
         return await async_read_bulk_column(
             engine, user, target, base, timeout=2, max_rows=limit)
-    if if_index is None:
-        return await collect_rmon(read, if_index=if_index)
+    if if_index is None or controls_only:
+        return await collect_rmon(read, if_index=if_index, controls_only=controls_only)
     from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, get_cmd
 
     async def anchor():

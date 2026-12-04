@@ -13,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
+from .rmon_cache import RmonCache
 from .discovery.switch_monitoring import _read_monitoring, select_target
 from .switch_monitoring_model import (
     CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP,
@@ -376,6 +377,8 @@ def schedule_initial_monitoring(hass, entry, coordinator):
 def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     """Subscribe before the first interval; discover supported entities dynamically."""
     coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
+    cache = parent.rmon_cache = RmonCache(parent)
+    entry.async_on_unload(cache.close)
     registered = set()
     registry = er.async_get(hass)
     optional_metrics = {metric for metric, spec in METRICS.items() if not spec[3]}
@@ -422,6 +425,7 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
                     ))
         if new:
             async_add_entities(new)
+        cache.schedule(hass, entry, coordinator)
 
     @callback
     def parent_updated():
@@ -429,6 +433,7 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
         retained_optional.difference_update({key for key in retained_optional
                                              if key[0] in parent.retired_macs})
         coordinator.invalidate()
+        cache.invalidate()
         schedule_initial_monitoring(hass, entry, coordinator)
 
     entry.async_on_unload(parent.async_add_listener(parent_updated))
