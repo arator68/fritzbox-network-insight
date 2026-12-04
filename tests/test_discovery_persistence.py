@@ -24,11 +24,13 @@ def discovery_helpers():
     tree = ast.parse((ROOT / "discovery_result.py").read_text())
     device_tree = ast.parse((ROOT / "device.py").read_text())
     import re
-    ns = {"Any": Any, "re": re}
+    from collections.abc import Mapping
+    ns = {"Any": Any, "re": re, "Mapping": Mapping}
     nodes = [node for node in device_tree.body if getattr(node, "name", "") == "normalize_mac"]
     nodes.extend(node for node in tree.body if (
         isinstance(node, ast.FunctionDef) and node.name in (
-            "discovery_record", "discovery_status_attributes", "discovery_diagnostics_snapshot")
+            "discovery_record", "discovery_status_attributes", "discovery_diagnostics_snapshot",
+            "discovery_registry_plan")
         or isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "DISCOVERY_STATUSES" for t in node.targets)
     ))
@@ -81,16 +83,60 @@ class DiscoveryProjectionTests(unittest.TestCase):
         self.assertEqual(self.snapshot(entries, "a", "invalid"), {"error": "invalid_mac"})
         self.assertEqual(self.snapshot(entries, "a", self.mac)["discovery"], self.record)
 
-    def test_status_sensor_uses_projection_and_existing_sensors_remain(self):
+    def test_status_sensor_uses_projection_and_only_retained_sensors_are_added(self):
         tree = ast.parse((ROOT / "sensor.py").read_text())
         cls = next(node for node in tree.body if getattr(node, "name", "") == "FritzBoxHostStatusSensor")
         self.assertTrue(any(isinstance(n, ast.Call) and getattr(n.func, "id", None) ==
                             "discovery_status_attributes" for n in ast.walk(cls)))
         setup = next(node for node in tree.body if getattr(node, "name", "") == "async_setup_entry")
+        legacy = next(n for n in ast.walk(setup) if isinstance(n, ast.FunctionDef)
+                      and n.name == "_legacy_discovery_entities")
         for name in ("ManualDiscoveryResultSensor", "DiscoveryTimestampSensor"):
             calls = [n for n in ast.walk(setup) if isinstance(n, ast.Call)
-                     and getattr(n.func, "id", None) == name and len(n.args) == 3]
-            self.assertEqual(len(calls), 2)
+                     and getattr(n.func, "id", None) == name]
+            self.assertEqual(sorted(len(n.args) for n in calls), [2, 3])
+            self.assertTrue(any(isinstance(n, ast.If)
+                                and any(isinstance(c, ast.Call) and getattr(c.func, "id", None) == name
+                                        for c in ast.walk(n))
+                                for n in legacy.body))
+        calls = [n for n in ast.walk(setup) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", None) == "_legacy_discovery_entities"]
+        self.assertEqual(len(calls), 2)
+
+    def test_migration_removes_only_default_host_discovery_entities(self):
+        domain = "fritzbox_network_insight"
+        compact = "aabbccddeeff"
+        computed = object()
+        def entity(kind, **overrides):
+            suffix = "discovery_result" if kind == "manual_discovery_result" else kind
+            values = dict(config_entry_id="entry", platform=domain, domain="sensor",
+                          unique_id=f"host_{compact}_{kind}",
+                          entity_id=f"sensor.{domain}_{compact}_{suffix}",
+                          disabled_by=None, aliases=[computed],
+                          options={"conversation": {"should_expose": False}})
+            values.update(overrides)
+            return SimpleNamespace(**values)
+        result = entity("manual_discovery_result")
+        stamp = entity("discovery_timestamp")
+        entries = [result, stamp,
+                   entity("manual_discovery_result", unique_id="entry_manual_discovery_result"),
+                   entity("discovery_timestamp", unique_id="entry_discovery_timestamp"),
+                   entity("update_timestamp"),
+                   entity("discovery_timestamp", config_entry_id="other"),
+                   entity("discovery_timestamp", platform="other"),
+                   entity("discovery_timestamp", domain="button"),
+                   entity("discovery_timestamp", unique_id="host_invalid_discovery_timestamp")]
+        plan = self.helpers["discovery_registry_plan"]
+        self.assertEqual(plan(entries, "entry", domain, computed_alias=computed),
+                         (set(), [result.entity_id, stamp.entity_id]))
+        for changes in ({"entity_id": "sensor.custom"}, {"name": "Custom"},
+                        {"disabled_by": "user"}, {"aliases": ["my alias"]},
+                        {"labels": {"keep"}}, {"options": {"conversation": {"should_expose": True}}},
+                        {"options": {"sensor": {"display_precision": 2}}}):
+            candidate = entity("discovery_timestamp", **changes)
+            self.assertEqual(plan([candidate], "entry", domain, computed_alias=computed),
+                             ({candidate.unique_id}, []))
+        self.assertEqual(plan([], "entry", domain), (set(), []))
 
 
 class DiscoveryPersistenceTests(unittest.IsolatedAsyncioTestCase):

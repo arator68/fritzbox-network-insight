@@ -21,12 +21,9 @@ from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
 from .router_metrics_coordinator import async_start_router_monitoring
 from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
-from .entity_id_migration import (
-    migrate_legacy_status_entity_id,
-    migrate_legacy_device_entity_id,
-)
+from .entity_id_migration import migrate_legacy_status_entity_id
 from .discovery_result import (ManualDiscoveryResultSensor, DiscoveryTimestampSensor,
-                               discovery_status_attributes)
+                               discovery_status_attributes, discovery_registry_plan)
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
 from .wlan_metric_sensors import WLAN_METRICS, existing_wlan_entities
@@ -95,6 +92,23 @@ async def async_setup_entry(
     registered_wlan_metrics: set[tuple[str, str]] = set()
     registered_wlan_metadata: set[tuple[str, str]] = set()
     registry = er.async_get(hass)
+    retained_discovery, obsolete_discovery = discovery_registry_plan(
+        er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
+        computed_alias=getattr(er, "COMPUTED_NAME", object()),
+    )
+    for entity_id in obsolete_discovery:
+        registry.async_remove(entity_id)
+
+    def _legacy_discovery_entities(mac):
+        """Keep only explicitly customized existing discovery sensors."""
+        compact = mac.replace(":", "").lower()
+        result = []
+        if f"host_{compact}_manual_discovery_result" in retained_discovery:
+            result.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
+        if f"host_{compact}_discovery_timestamp" in retained_discovery:
+            result.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+        return result
+
     # Remove redundant general connection sensors from WLAN devices.
     # The WLAN-specific peer sensor remains the single source for its parent.
     # Stable IDs are recreated if a device later becomes Ethernet.
@@ -187,17 +201,6 @@ async def async_setup_entry(
             device_name=host.get("name") or mac,
             target_entity_id=f"sensor.fritzbox_network_insight_{compact_mac}_status",
         )
-        migrate_legacy_device_entity_id(
-            hass,
-            config_entry_id=entry.entry_id,
-            platform="sensor",
-            unique_id=f"host_{compact_mac}_manual_discovery_result",
-            device_name=host.get("name") or mac,
-            legacy_entity_names=("Ergebnis Geräteerkennung",),
-            target_entity_id=(
-                f"sensor.fritzbox_network_insight_{compact_mac}_discovery_result"
-            ),
-        )
 
     entities: list[SensorEntity] = [
         FritzBoxDeviceCountSensor(coordinator, entry),
@@ -216,8 +219,7 @@ async def async_setup_entry(
         entities.extend(_ip_entities(mac))
         entities.extend(_connection_entities(mac))
         if mac != router:
-            entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
-            entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+            entities.extend(_legacy_discovery_entities(mac))
             entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
         entities.extend(_wlan_entities(mac))
         entities.extend(_wlan_metadata_entities(mac))
@@ -250,23 +252,11 @@ async def async_setup_entry(
                         f"sensor.fritzbox_network_insight_{compact_mac}_status"
                     ),
                 )
-                migrate_legacy_device_entity_id(
-                    hass,
-                    config_entry_id=entry.entry_id,
-                    platform="sensor",
-                    unique_id=f"host_{compact_mac}_manual_discovery_result",
-                    device_name=host.get("name") or mac,
-                    legacy_entity_names=("Ergebnis Geräteerkennung",),
-                    target_entity_id=(
-                        f"sensor.fritzbox_network_insight_{compact_mac}_discovery_result"
-                    ),
-                )
                 known_macs.add(mac)
                 new_entities.append(FritzBoxHostStatusSensor(coordinator, entry, mac))
                 new_entities.extend(_connection_entities(mac))
                 if mac != router_mac(coordinator, entry):
-                    new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
-                    new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+                    new_entities.extend(_legacy_discovery_entities(mac))
                     new_entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
             # Restore existing sensors even if the host is offline or its
             # interface type is not yet known. First observations still gate
