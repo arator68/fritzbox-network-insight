@@ -13,7 +13,7 @@ import ipaddress
 from time import monotonic
 
 from ..device import normalize_mac
-from .snmp_columns import JOINT_COLUMNS, async_read_bulk_column
+from .snmp_columns import JOINT_COLUMNS, async_read_bulk_column, count_column_event
 
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_TABLE = "1.3.6.1.2.1.2.2.1"
@@ -222,6 +222,7 @@ async def async_monitor_session(engine, user, target, *, joint=None, columns_rea
             if status == "ok":
                 return rows, status
             # Keep independent monitoring compatibility when the shared read fails.
+            count_column_event("monitoring_bulk_fallbacks")
         return await async_read_bulk_column(
             engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
 

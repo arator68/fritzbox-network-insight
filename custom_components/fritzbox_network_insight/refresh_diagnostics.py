@@ -1,4 +1,5 @@
 """Read-only diagnostic timestamps, scoped to a coordinator's current runtime."""
+from copy import deepcopy
 from datetime import datetime, timezone
 from time import monotonic
 
@@ -17,6 +18,7 @@ class RefreshDiagnostics:
         self._cycle_phase = None
         self._optional = {}
         self._optional_started = {}
+        self._snmp_activity = {}
 
     def optional_begin(self, name):
         self._optional_started[name] = monotonic()
@@ -29,6 +31,11 @@ class RefreshDiagnostics:
             self._optional[name].update(result=result,
                 completed_at=datetime.now(timezone.utc).isoformat(),
                 duration_seconds=round(monotonic()-started, 3))
+
+    def record_snmp_activity(self, group, target, **fields):
+        """Keep latest observation per kind and MAC, not an unbounded history."""
+        self._snmp_activity.setdefault(group, {})[target] = {
+            "recorded_at": datetime.now(timezone.utc).isoformat(), **deepcopy(fields)}
 
     def begin_cycle(self):
         now = monotonic()
@@ -74,6 +81,10 @@ class RefreshDiagnostics:
                 if retired(target):
                     records.pop(target, None)
         self._started = {key: stamp for key, stamp in self._started.items() if not retired(key[1])}
+        for records in self._snmp_activity.values():
+            for target in list(records):
+                if retired(target):
+                    records.pop(target, None)
 
     def attempt(self, source, target="router"):
         record = self.records.setdefault(source, {}).setdefault(target, {})
@@ -117,6 +128,8 @@ class RefreshDiagnostics:
                 result["cleanup"] = dict(self._cleanup)
             if self._optional:
                 result["optional_refreshes"] = {name: dict(row) for name, row in self._optional.items()}
+            if self._snmp_activity:
+                result["snmp_activity"] = deepcopy(self._snmp_activity)
             if self._cycle:
                 result["refresh_cycle"] = {**self._cycle,
                     "phases_seconds": dict(self._cycle["phases_seconds"])}

@@ -25,6 +25,8 @@ class JointColumnsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(first, second)
                     self.assertEqual(session.reused, {base})
                     self.assertIn(base, session.sample_times)
+                    self.assertEqual(session.read_results[base], "ok")
+                    self.assertGreaterEqual(session.read_durations[base], 0)
                 finally:
                     await session.close()
             self.assertEqual(read.await_count, 2)

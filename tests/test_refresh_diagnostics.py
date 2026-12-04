@@ -106,3 +106,19 @@ class RefreshDiagnosticsTests(unittest.TestCase):
         self.assertEqual(snapshot["optional_refreshes"]["wlan"]["duration_seconds"], 30)
         snapshot["optional_refreshes"]["wlan"]["result"] = "changed"
         self.assertEqual(tracker.snapshot("tr064")["optional_refreshes"]["wlan"]["result"], "completed")
+
+
+    def test_snmp_activity_keeps_joint_and_independent_records_separate(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("tr064")
+        tracker.finish("tr064")
+        tracker.record_snmp_activity("joint", "switch", shared_if_mib_columns=5,
+                                     shared_column_results={"oid": "ok"})
+        tracker.record_snmp_activity("monitoring", "switch", mode="independent")
+        rows = tracker.snapshot("tr064")["snmp_activity"]
+        self.assertEqual(rows["joint"]["switch"]["shared_if_mib_columns"], 5)
+        rows["joint"]["switch"]["shared_column_results"]["oid"] = "changed"
+        self.assertEqual(tracker.snapshot("tr064")["snmp_activity"]["joint"]["switch"]
+                         ["shared_column_results"]["oid"], "ok")
+        tracker.forget({"switch"})
+        self.assertEqual(tracker.snapshot("tr064")["snmp_activity"]["joint"], {})

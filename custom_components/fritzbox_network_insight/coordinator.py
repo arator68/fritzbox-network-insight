@@ -654,11 +654,23 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 if (detached and request is not None and str(request[0]) == host.get("ip_address")
                         and request[1] == configured.get(mac)):
                     adapter.monitoring_requested = True
+                started = monotonic()
+                evidence, error = None, None
                 try:
                     evidence = await asyncio.wait_for(adapter.async_discover(host), timeout=15)
-                    return adapter, evidence, None
                 except Exception as err:
-                    return adapter, None, err
+                    error = err
+                # Publish only a completed worker's diagnostic copy. A timeout
+                # can leave the private worker running; never read partial data.
+                mode = "joint" if getattr(adapter, "monitoring_requested", False) else "topology"
+                details = (getattr(adapter, "scan_diagnostics", {}).get(mac, {})
+                           if error is None else {})
+                self.refresh_diagnostics.record_snmp_activity(
+                    mode, mac, **{**details, "mode": mode,
+                    "elapsed_seconds": round(monotonic()-started, 3),
+                    "result": "success" if evidence is not None else
+                              "timeout" if isinstance(error, TimeoutError) else "failed"})
+                return adapter, evidence, error
 
             for offset in range(0, len(targets), 2):
                 batch = targets[offset:offset+2]

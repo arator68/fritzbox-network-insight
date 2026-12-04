@@ -2,7 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 from time import monotonic
+
+COLUMN_STATS = ContextVar("snmp_column_stats", default=None)
+
+
+def count_column_event(name):
+    stats = COLUMN_STATS.get()
+    if stats is not None:
+        stats[name] = stats.get(name, 0) + 1
 
 EXCEPTION_VALUES = {"NoSuchObject", "NoSuchInstance", "EndOfMibView"}
 
@@ -55,6 +64,7 @@ async def async_read_prefer_bulk(engine, user, target, base, *, timeout, max_row
     remaining = timeout - (monotonic() - started)
     if remaining <= 0:
         return None, "timeout"
+    count_column_event("topology_getnext_fallbacks")
     return await fallback(remaining)
 
 
@@ -73,6 +83,8 @@ class JointColumns:
         self._tasks = {}
         self.sample_times = {}
         self.reused = set()
+        self.read_durations = {}
+        self.read_results = {}
 
     async def read(self, engine, user, target, base, *, timeout, max_rows):
         if base not in JOINT_COLUMNS:
@@ -83,8 +95,11 @@ class JointColumns:
             before = monotonic()
             rows, status = await async_read_bulk_column(
                 engine, user, target, base, timeout=1.5, max_rows=255)
+            after = monotonic()
+            self.read_durations[base] = round(after - before, 3)
+            self.read_results[base] = status
             if status == "ok":
-                self.sample_times[base] = (before + monotonic()) / 2
+                self.sample_times[base] = (before + after) / 2
             return rows, status
 
         task = self._tasks.get(base)
