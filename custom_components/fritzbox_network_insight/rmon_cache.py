@@ -28,6 +28,7 @@ class RmonCache:
         self.last_job = None
         self.task = None
         self.closed = False
+        self.notify = lambda: None
 
     def targets(self):
         parent = self.parent
@@ -77,6 +78,8 @@ class RmonCache:
         return min(candidates)[-1] if candidates else None
 
     def schedule(self, hass, entry, monitoring):
+        # Refresh subscribers' cache validity even on cycles without RMON I/O.
+        self.notify()
         # Called by the monitoring publication, never by a browser.
         if self.closed or not monitoring._startup_finished:
             return
@@ -97,6 +100,7 @@ class RmonCache:
 
     def close(self):
         self.closed = True
+        self.notify()
         if self.task is not None and not self.task.done():
             self.task.cancel()
 
@@ -145,6 +149,7 @@ class RmonCache:
         self.parent.refresh_diagnostics.record_snmp_activity(
             "rmon_cache", mac, result=status, if_index=index,
             cached_ports=sum(k[0] == mac for k in self.history))
+        self.notify()
 
     def snapshot(self, requested_mac, if_index=None):
         """Read cache only. Never return expired or changed-target data."""

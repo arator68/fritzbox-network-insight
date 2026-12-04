@@ -161,7 +161,8 @@ assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
         source = CARD.read_text()
         for forbidden in ("callWS", "callService", "rmon_diagnostics", "setTimeout", "setInterval"):
             self.assertNotIn(forbidden, source)
-        self.assertIn("rmonPaused", source)
+        self.assertIn("subscribe_rmon_history", source)
+        self.assertIn("rmonWaiting", source)
         self.assertIn("callApi", source)
 
     def test_home_assistant_history_loads_automatically(self):
@@ -252,7 +253,7 @@ card._loadHistory=()=>{haCalls++;};
 card.shadowRoot.getElementById("history-refresh").onclick();
 assert.equal(haCalls,1);
 card.shadowRoot.tabs[1].onclick();
-html=check("rmon");assert.match(html,/temporarily paused/);
+html=check("rmon");assert.match(html,/Waiting for centrally collected/);
 assert.equal(card._rmonMarkup(),"");
 card.shadowRoot.getElementById("history-refresh").onclick();
 assert.equal(haCalls,1);
@@ -265,3 +266,60 @@ card.shadowRoot.tabs[0].onclick();check("ha");
         component = CARD.parent.parent
         self.assertIn(CARD.name, (component / "__init__.py").read_text())
         self.assertIn("www/" + CARD.name, (ROOT / "scripts/build_development_release.py").read_text())
+
+    def test_passive_rmon_subscription_lifecycle(self):
+        script = r"""
+global.HTMLElement=class {
+  attachShadow(){
+    const tabs=["ha","rmon"].map(historySource=>({dataset:{historySource}}));
+    this.shadowRoot={innerHTML:"",tabs,querySelectorAll(selector){return selector==="[data-history-source]"?tabs:[];},getElementById(){return null;}};
+  }
+};
+global.customElements={get:()=>undefined,define:()=>{}};
+global.window={};
+const assert=require("node:assert/strict");
+const {SwitchCard}=require(process.argv[1]);
+const m="AA:BB:CC:DD:EE:FF";
+const port=(id,i)=>({entity_id:id,state:"up",attributes:{switch_mac:m,switch_monitoring_kind:"status",if_index:i,if_connector_present:true,interface_scope:"physical_connector",switch_port_label:String(i),monitoring_refresh_status:"observed"}});
+const a=port("sensor.a",1),b=port("sensor.b",2);
+const states={[a.entity_id]:a,[b.entity_id]:b};
+const subscriptions=[];
+const connection={subscribeMessage:(receive,msg)=>new Promise(resolve=>{
+  const sub={receive,msg,stop:0};sub.resolve=()=>resolve(()=>{sub.stop++;});
+  subscriptions.push(sub);
+})};
+const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+const data=(index,value)=>({result:"history_observed",if_index:index,observed_at:"2026-12-04T20:00:00Z",history_controls:[{history_index:index,interval_seconds:60,observed_sample_count:1,points:[{sample_index:1,minimum_rate_mbps:value}]}]});
+(async()=>{
+  const card=new SwitchCard();
+  card.setConfig({switch_mac:m});card.hass={language:"en",states,connection};
+  card.isConnected=true;card.connectedCallback();await flush();
+  assert.equal(subscriptions.length,0);
+  card.shadowRoot.tabs[1].onclick();await flush();
+  assert.equal(subscriptions.length,1);
+  assert.deepEqual(subscriptions[0].msg,{type:"fritzbox_network_insight/subscribe_rmon_history",mac:m,if_index:1});
+  subscriptions[0].receive(data(1,5));await flush();
+  assert.equal(card._rmon[0].points[0].minimum_rate_mbps,5);
+  assert.match(card.shadowRoot.innerHTML,/Last RMON read/);
+  card._render(true);await flush();assert.equal(subscriptions.length,1);
+  card._selected=b.entity_id;card._resetHistory();card._render(true);await flush();
+  assert.equal(subscriptions.length,2);
+  assert.equal(subscriptions[1].msg.if_index,2);
+  subscriptions[0].receive(data(1,99));subscriptions[0].resolve();await flush();
+  assert.equal(subscriptions[0].stop,1);assert.equal(card._rmon,null);
+  subscriptions[1].receive(data(2,7));subscriptions[1].resolve();await flush();
+  assert.equal(card._rmon[0].points[0].minimum_rate_mbps,7);
+  subscriptions[1].receive(data(2,8));await flush();
+  assert.equal(card._rmon[0].points[0].minimum_rate_mbps,8);
+  subscriptions[1].receive({result:"waiting_for_history"});await flush();
+  assert.equal(card._rmon,null);
+  assert.match(card.shadowRoot.innerHTML,/Waiting for centrally collected/);
+  card.shadowRoot.tabs[0].onclick();await flush();assert.equal(subscriptions[1].stop,1);
+  card.shadowRoot.tabs[1].onclick();await flush();assert.equal(subscriptions.length,3);
+  subscriptions[2].resolve();await flush();
+  card.isConnected=false;card.disconnectedCallback();await flush();
+  assert.equal(subscriptions[2].stop,1);
+  subscriptions[2].receive(data(2,99));await flush();assert.equal(card._rmon,null);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(CARD)], check=True)

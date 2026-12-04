@@ -26,6 +26,7 @@ from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
 from .network_center_publication import async_register_network_center
+from .rmon_publication import async_register_rmon, RMON_HUB
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -346,6 +347,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
     async_register_network_center(hass, coordinator)
+    async_register_rmon(hass, coordinator)
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 
@@ -385,6 +387,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hub = hass.data.get("_fritzbox_network_insight_network_center_hub")
         if hub is not None:
             hub.remove(entry.entry_id)
+        rmon_hub = hass.data.get(RMON_HUB)
+        if rmon_hub is not None:
+            rmon_hub.remove(entry.entry_id)
         domain_data = hass.data.get(DOMAIN)
         if domain_data is not None:
             domain_data.pop(entry.entry_id, None)

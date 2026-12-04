@@ -434,6 +434,7 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
                                              if key[0] in parent.retired_macs})
         coordinator.invalidate()
         cache.invalidate()
+        cache.notify()
         schedule_initial_monitoring(hass, entry, coordinator)
 
     entry.async_on_unload(parent.async_add_listener(parent_updated))
