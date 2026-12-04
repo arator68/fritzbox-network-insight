@@ -14,6 +14,31 @@ from .coordinator import FritzBoxDataUpdateCoordinator
 CONNECTION_FIELDS = ("role", "type", "peer", "switch_port", "port_speed", "evidence")
 
 
+def connection_role(host):
+    """Preserve the existing display role, including its endpoint fallback."""
+    if host is None:
+        return None
+    kind = str(host.get("device_type") or "").strip().lower()
+    return {"router": "Router", "switch": "Switch", "repeater": "Repeater",
+            "access_point": "Access Point", "access point": "Access Point"}.get(kind, "Endgerät")
+
+
+def effective_connection_type(connection):
+    """Only a selected confirmed LLDP link may resolve an unknown LAN type."""
+    kind = connection.get("connection_type")
+    link = connection.get("selected_connection")
+    if kind == "unknown" and link is not None and link.get("evidence") == "lldp_last_observed":
+        return "lan"
+    return kind
+
+
+def connection_evidence(connection):
+    """Match the legacy LAN evidence sensor, not all topology observations."""
+    if effective_connection_type(connection) == "lan" and connection.get("selected_connection") is not None:
+        return connection.get("connection_evidence")
+    return None
+
+
 class FritzBoxDeviceConnectionSensor(
     CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity
 ):
@@ -42,19 +67,12 @@ class FritzBoxDeviceConnectionSensor(
         if host is None:
             return None, {}
         if self._field == "role":
-            kind = str(host.get("device_type") or "").strip().lower()
-            return {"router": "Router", "switch": "Switch", "repeater": "Repeater", "access_point": "Access Point", "access point": "Access Point"}.get(kind, "Endgerät"), {"device_type_source": host.get("device_type_source")}
+            return connection_role(host), {"device_type_source": host.get("device_type_source")}
         snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
-        kind = connection.get("connection_type")
-        # The router itself may lack an interface_type in the TR-064 host list.
-        # Only a unique, explicitly confirmed LLDP link can establish LAN.
+        kind = effective_connection_type(connection)
         link = connection.get("selected_connection")
-        if (
-            kind == "unknown"
-            and link is not None
-            and link.get("evidence") == "lldp_last_observed"
-        ):
-            kind = "lan"
+        if self._field == "evidence":
+            return connection_evidence(connection), {}
         if self._field == "type":
             return (kind.upper() if kind in ("lan", "wlan") else None), {}
         if kind != "lan":
@@ -62,10 +80,8 @@ class FritzBoxDeviceConnectionSensor(
 
         # LLDP confirms direct links; FDB identifies reachability only.
         # Never label FDB as proof of a physical cable.
-        if self._field in ("peer", "evidence"):
+        if self._field == "peer":
             if link is not None:
-                if self._field == "evidence":
-                    return connection.get("connection_evidence"), {}
                 return connection.get("connected_to"), {
                     "connected_to_mac": connection.get("connected_to_mac"),
                     "evidence": connection.get("connection_evidence"),

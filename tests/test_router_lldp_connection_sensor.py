@@ -69,6 +69,47 @@ class RouterLldpSensorTests(unittest.TestCase):
         sensor = self.loaded.FritzBoxDeviceConnectionSensor(coordinator, mac, field)
         return sensor._reading
 
+    def test_connection_role_matches_existing_display_semantics(self):
+        for kind, expected in (("router", "Router"), ("switch", "Switch"),
+                               ("repeater", "Repeater"), ("access_point", "Access Point"),
+                               ("access point", "Access Point"), ("other", "Endgerät"),
+                               (None, "Endgerät")):
+            host = {"device_type": kind, "device_type_source": "test"}
+            coordinator = SimpleNamespace(data={"MAC": host})
+            sensor = self.loaded.FritzBoxDeviceConnectionSensor(coordinator, "MAC", "role")
+            self.assertEqual(self.loaded.connection_role(host), expected)
+            self.assertEqual(sensor.native_value, expected)
+        self.assertIsNone(self.loaded.connection_role(None))
+
+    def test_evidence_projection_preserves_legacy_lan_scope(self):
+        for kind, evidence, selected, expected in (
+            ("lan", "fdb_reachable_via_port", True, "fdb_reachable_via_port"),
+            ("lan", "avm_mesh", True, "avm_mesh"),
+            ("unknown", "lldp_last_observed", True, "lldp_last_observed"),
+            ("unknown", "user_confirmed", True, None),
+            ("wlan", "lldp_last_observed", True, None),
+            ("lan", "lldp_last_observed", False, None),
+            ("lan", None, True, None),
+        ):
+            with self.subTest(kind=kind, evidence=evidence, selected=selected):
+                connection = {"connection_type": kind, "connection_evidence": evidence,
+                              "selected_connection": {"evidence": evidence} if selected else None}
+                self.assertEqual(self.loaded.connection_evidence(connection), expected)
+                self.assertEqual(self.reading("evidence", kind=kind, evidence=evidence,
+                                             links=1 if selected else 2)[0], expected)
+        self.assertIsNone(self.loaded.connection_evidence({}))
+
+    def test_status_attributes_use_same_helpers_and_keep_existing_sensors(self):
+        import ast
+        tree = ast.parse((ROOT / "sensor.py").read_text())
+        cls = next(node for node in tree.body if getattr(node, "name", "") == "FritzBoxHostStatusSensor")
+        fn = next(node for node in cls.body if getattr(node, "name", "") == "extra_state_attributes")
+        for name in ("connection_role", "connection_evidence"):
+            self.assertTrue(any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == name
+                                for n in ast.walk(fn)))
+        self.assertIn("role", self.loaded.CONNECTION_FIELDS)
+        self.assertIn("evidence", self.loaded.CONNECTION_FIELDS)
+
     def test_unique_lldp_establishes_router_lan(self):
         self.assertEqual(self.reading("type")[0], "LAN")
         self.assertEqual(self.reading("peer")[0], "SG3428")

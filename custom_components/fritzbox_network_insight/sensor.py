@@ -25,7 +25,8 @@ from .entity_id_migration import migrate_legacy_status_entity_id
 from .discovery_result import (ManualDiscoveryResultSensor, DiscoveryTimestampSensor,
                                discovery_status_attributes, discovery_registry_plan)
 from .lan_port_metadata import avm_lan_metrics
-from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
+from .device_connection_sensors import (CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor,
+                                        connection_role, connection_evidence)
 from .wlan_metric_sensors import WLAN_METRICS, existing_wlan_entities
 from .switch_monitoring_sensors import async_setup_switch_monitoring
 
@@ -546,9 +547,11 @@ class FritzBoxHostStatusSensor(
         host = self._host
         discovery = discovery_status_attributes(self.coordinator, self._mac)
         if host is None:
-            return {"mac": self._mac, "seen_in_latest_scan": False, **discovery}
+            return {"mac": self._mac, "seen_in_latest_scan": False, **discovery,
+                    "connection_role": None, "connection_evidence": None}
         attributes: dict[str, Any] = {
             **discovery,
+            "connection_role": connection_role(host),
             "mac": host["mac"],
             "name": host["name"],
             "ip_address": host["ip_address"],
@@ -594,6 +597,7 @@ class FritzBoxHostStatusSensor(
                     break
         snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
         attributes["connection_details"] = connection
+        attributes["connection_evidence"] = connection_evidence(connection)
         if attributes["active"] is True:
             avm_metrics = avm_lan_metrics(self._mac, attributes["connection_details"],
                                           snapshot, self.coordinator.device_details)
