@@ -142,85 +142,12 @@ assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 
-    def test_rmon_automatic_refresh_lifecycle(self):
-        script = r"""
-global.HTMLElement=class {
-  attachShadow(){this.shadowRoot={innerHTML:"",querySelectorAll(){return [];},getElementById(){return null;}};}
-};
-global.customElements={get:()=>undefined,define:()=>{}};
-global.window={};
-const assert=require("node:assert/strict");
-const {SwitchCard}=require(process.argv[1]);
-const timers=new Map();let sequence=0,now=100000;
-Date.now=()=>now;
-global.setTimeout=(fn,delay)=>{const id=++sequence;timers.set(id,{fn,delay});return id;};
-global.clearTimeout=id=>timers.delete(id);
-const listeners=new Map();
-global.document={hidden:false,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}};
-const mac="AA:BB:CC:DD:EE:FF";
-const port=(id,i)=>({entity_id:id,state:"up",attributes:{switch_mac:mac,switch_monitoring_kind:"status",if_index:i,if_connector_present:true,interface_scope:"physical_connector",switch_port_label:String(i),monitoring_refresh_status:"observed"}});
-const a=port("sensor.a",1),b=port("sensor.b",2);
-const states={[a.entity_id]:a,[b.entity_id]:b};
-const requests=[];
-const card=new SwitchCard();
-const flush=async()=>{await Promise.resolve();await Promise.resolve();};
-const tick=async(expectedDelay)=>{
-  assert.equal(timers.size,1);
-  const [id,timer]=[...timers][0];
-  assert.equal(timer.delay,expectedDelay);
-  timers.delete(id);now+=timer.delay;timer.fn();await flush();
-};
-const reply=(request,kind="history_observed")=>request.resolve({response:{result:kind,mac,if_index:request.msg.service_data.if_index,history_controls:[{if_index:request.msg.service_data.if_index,status:1,history_index:1,observed_sample_count:2,interval_seconds:60,points:[{sample_index:1,minimum_rate_mbps:1,utilization_percent:.1},{sample_index:2,minimum_rate_mbps:2,utilization_percent:.2}]}]}});
-(async()=>{
-  card.setConfig({switch_mac:mac});
-  card.hass={language:"en",states,callWS:msg=>new Promise(resolve=>requests.push({msg,resolve}))};
-  card.isConnected=true;card.connectedCallback();await flush();
-  await tick(0);assert.equal(requests.length,1);assert.equal(requests[0].msg.service_data.if_index,1);
-  await card._loadRmon();assert.equal(requests.length,1);assert.equal(timers.size,0);
-  reply(requests[0]);await flush();
-  assert.equal(card._historySource,"ha");
-  assert.doesNotMatch(card.shadowRoot.innerHTML,/Last successful RMON query/);
-  card._historySource="rmon";card._render(true);
-  assert.match(card.shadowRoot.innerHTML,/Last successful RMON query/);
-  card._rmonMetric="utilization_percent";card._render(true);
-  assert.match(card._rmonMarkup(),/Utilization reported by the switch/);
-  assert.doesNotMatch(card._rmonMarkup(),/32-bit octet counters/);
-  await tick(60000);assert.equal(requests.length,2);
-  assert.match(card._rmonMarkup(),/Reported utilization/);
-  reply(requests[1]);await flush();
-  assert.equal(card._rmonMetric,"utilization_percent");
-  card._historySource="ha";
-  await tick(60000);reply(requests[2],"snmp_busy");await flush();
-  assert.equal(card._rmonStatus,"rmonBusy");assert.ok(card._rmon);
-  assert.doesNotMatch(card.shadowRoot.innerHTML,/SNMP busy/);
-  await tick(5000);reply(requests[3]);await flush();
-  assert.equal(card._historySource,"ha");
-  assert.equal([...timers.values()][0].delay,60000);
-  const pending=card._loadRmon();assert.equal(requests.length,5);
-  card._selected=b.entity_id;card._resetHistory();card._render(true);
-  assert.equal(timers.size,0);
-  reply(requests[4]);await pending;await flush();
-  assert.equal(card._rmon,null);
-  await tick(0);assert.equal(requests[5].msg.service_data.if_index,2);
-  reply(requests[5]);await flush();assert.equal(card._rmonMetric,"utilization_percent");
-  document.hidden=true;await tick(60000);assert.equal(requests.length,6);
-  document.hidden=false;listeners.get("visibilitychange")();await tick(0);
-  assert.equal(requests.length,7);
-  card._historySource="rmon";
-  reply(requests[6],"no_history_for_port");await flush();
-  assert.equal(card._historySource,"rmon");
-  assert.equal(card._rmonStatus,"rmonNoPort");
-  assert.match(card.shadowRoot.innerHTML,/No RMON recording configured for this port/);
-  await tick(60000);assert.equal(requests.length,8);
-  requests[7].resolve({response:{result:"no_readable_history_samples",columns:{interval_start_ticks:"row_limit"}}});await flush();
-  assert.equal(card._rmonStatus,"rmonRowLimit");
-  assert.match(card.shadowRoot.innerHTML,/exceeds the safe read limit/);
-  await tick(60000);assert.equal(requests.length,9);
-  card.isConnected=false;card.disconnectedCallback();reply(requests[8]);await flush();
-  assert.equal(timers.size,0);assert.equal(listeners.size,0);
-})().catch(err=>{console.error(err);process.exitCode=1;});
-"""
-        subprocess.run(["node", "-e", script, str(CARD)], check=True)
+    def test_card_never_starts_network_requests(self):
+        source = CARD.read_text()
+        for forbidden in ("callWS", "callService", "rmon_diagnostics", "setTimeout", "setInterval"):
+            self.assertNotIn(forbidden, source)
+        self.assertIn("rmonPaused", source)
+        self.assertIn("callApi", source)
 
     def test_home_assistant_history_loads_automatically(self):
         script = r"""
@@ -299,24 +226,21 @@ const check=(source)=>{
   const html=card._historyControls();
   assert.match(html,/data-history-source="ha"/);
   assert.match(html,/data-history-source="rmon"/);
-  assert.equal((html.match(/id="history-refresh"/g)||[]).length,1);
-  assert.doesNotMatch(html,/id="(?:load|rmon-load)"/);
+  assert.equal((html.match(/id="history-refresh"/g)||[]).length,source==="ha"?1:0);
   assert.match(html,new RegExp('data-history-source="'+source+'" aria-pressed="true"'));
   return html;
 };
-card._rmonStatus="rmonBusy";card._rmonLast=1000;
 let html=check("ha");
-assert.doesNotMatch(html,/SNMP busy|Last successful RMON query/);
-let haCalls=0,rmonCalls=0;
+assert.doesNotMatch(html,/temporarily paused/);
+let haCalls=0;
 card._loadHistory=()=>{haCalls++;};
-card._loadRmon=()=>{rmonCalls++;};
 card.shadowRoot.getElementById("history-refresh").onclick();
-assert.equal(haCalls,1);assert.equal(rmonCalls,0);
+assert.equal(haCalls,1);
 card.shadowRoot.tabs[1].onclick();
-html=check("rmon");assert.match(html,/SNMP busy/);assert.match(html,/Last successful RMON query/);
-assert.doesNotMatch(card._rmonMarkup(),/No readable RMON history/);
+html=check("rmon");assert.match(html,/temporarily paused/);
+assert.equal(card._rmonMarkup(),"");
 card.shadowRoot.getElementById("history-refresh").onclick();
-assert.equal(haCalls,1);assert.equal(rmonCalls,1);
+assert.equal(haCalls,1);
 card._resetHistory();assert.equal(card._historySource,"rmon");check("rmon");
 card.shadowRoot.tabs[0].onclick();check("ha");
 """

@@ -89,29 +89,21 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
         self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
 
-    async def test_joint_snapshot_avoids_second_scan_and_preserves_counter_time(self):
-        self.clock = 11
-        self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 100)})
+    async def test_monitoring_never_joins_topology_session(self):
+        self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 999)})
         self.read.return_value = snapshot(10, 100)
         first = await self.poll()
         self.assertEqual(set(first), {MAC, OTHER})
-        self.read.assert_awaited_once()
-        self.clock = 71
-        self.parent.async_join_due_snmp_monitoring.return_value = {MAC: snapshot(70, 7600)}
+        self.assertEqual(self.read.await_count, 2)
+        self.parent.async_join_due_snmp_monitoring.assert_not_awaited()
+        self.clock = 70
         self.read.return_value = snapshot(70, 7600)
         self.read.reset_mock()
         second = await self.poll()
-        self.read.assert_awaited_once()
+        self.assertEqual(self.read.await_count, 2)
+        self.parent.async_join_due_snmp_monitoring.assert_not_awaited()
         self.assertEqual(second[MAC]["interfaces"][1]["rx_sample_seconds"], 60)
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
-
-    async def test_old_joint_snapshot_is_not_relabelled_as_fresh(self):
-        self.clock = 40
-        self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 100)})
-        self.read.return_value = snapshot(39, 200)
-        result = await self.poll()
-        self.assertEqual(self.read.await_count, 2)
-        self.assertEqual(result[MAC]["interfaces"][1]["if_hc_in_octets"], "200")
 
     async def test_busy_lock_waits_then_samples_without_reset(self):
         self.read.return_value = snapshot(10, 100)

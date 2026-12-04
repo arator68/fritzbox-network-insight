@@ -142,29 +142,10 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                         result=snapshot.get("result"))
             return mac, target, snapshot
 
-        # A due topology scan can use the same authenticated session, but
-        # only for this monitoring request. No inter-scan cache exists.
-        join = getattr(self.parent, "async_join_due_snmp_monitoring", None)
-        join_started = monotonic()
-        joined = await join(targets) if join is not None else {}
-        join_seconds = round(monotonic() - join_started, 3)
-        samples = [(mac, targets[mac], snapshot) for mac, snapshot in joined.items()
-                   if mac in targets and self.target(mac) == targets[mac]
-                   and isinstance(snapshot.get("_uptime_end_sample"), (int, float))
-                   and 0 <= monotonic() - snapshot["_uptime_end_sample"] < 15]
-        remaining = {mac: target for mac, target in targets.items()
-                     if mac not in {item[0] for item in samples}}
-
-        if diagnostics is not None and (joined or join_seconds >= 0.01):
-            diagnostics.record_snmp_activity("join_attempt", "cycle",
-                elapsed_seconds=join_seconds, returned_targets=len(joined),
-                accepted_targets=len(samples), independent_targets=len(remaining))
-        if diagnostics is not None:
-            for mac, _, snapshot in samples:
-                diagnostics.record_snmp_activity("monitoring", mac, mode="joint",
-                    result=snapshot.get("result"),
-                    elapsed_seconds=round(snapshot["_uptime_end_sample"] - snapshot["_uptime_sample"], 3),
-                    shared_if_mib_columns=snapshot.get("shared_if_mib_columns"))
+        # Topology and monitoring must never compete within one SNMP session.
+        # The same coordinator lock serializes independent network readers.
+        samples = []
+        remaining = targets
 
         # A busy local lock is not a failed SNMP measurement. Wait for the
         # topology reader, with a bound so polling cannot hang indefinitely.
@@ -203,8 +184,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._generations[mac] = target
             result[mac] = self.history.observe(mac, target, snapshot)
             if snapshot.get("result") in {"ok", "partial"}:
-                self._last_observed[mac] = (snapshot["_uptime_end_sample"]
-                    if mac in joined and snapshot is joined[mac] else monotonic())
+                self._last_observed[mac] = monotonic()
                 result[mac]["monitoring_refresh_status"] = "observed"
             else:
                 self._last_observed.pop(mac, None)

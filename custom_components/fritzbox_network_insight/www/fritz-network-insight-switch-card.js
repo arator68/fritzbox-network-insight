@@ -5,11 +5,9 @@
 (() => {
   "use strict";
   const TAG = "fritz-network-insight-switch-card";
-  const RMON_REFRESH_MS = 60000;
-  const RMON_BUSY_RETRY_MS = 5000;
   const TEXT = {
-    en: {title:"Switch Monitor", choose:"Choose a monitored switch", configure:"Choose the switch in the card editor and save the dashboard.", switchLabel:"Switch", titleLabel:"Title", columnsLabel:"Columns", historyLabel:"History period", unavailableSwitch:"Configured switch (not currently available)", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", waiting:"Waiting for switch measurements…", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Uptime", uptimeHint:"SNMP sysUpTime — time since the management subsystem was last initialized", missing:"Not reported",rmonCheck:"Check RMON",rmonLoad:"Reload RMON",rmonEmpty:"No readable RMON history for this port.",rmonNoControls:"No readable RMON recording configuration.",rmonNoPort:"No RMON recording configured for this port.",rmonInactive:"No active RMON recording for this port.",rmonRowLimit:"RMON recording exceeds the safe read limit.",rmonReadFailed:"RMON sample read incomplete or failed.",rmonBusy:"SNMP busy. Retrying in 5 seconds.",rmonLast:"Last successful RMON query",rmonRefreshing:"Refreshing RMON…",rmonUtilHint:"Utilization reported by the switch. No RX/TX split.",rmonError:"RMON history could not be read.",rmonMin:"Minimum rate",rmonUtil:"Reported utilization",rmonHint:"32-bit octet counters may wrap; minimum rate only. No RX/TX split.",rmonSamples:"Samples",rmonIndex:"Sample number",rmonControl:"Recording",rmonHA:"Home Assistant",rmonMissing:"No valid values for this metric.",rmonSeconds:"s",histMin:"Min.",histMean:"Mean",histMax:"Max.",histPeriod:"Period",histEstimated:"Estimated interval start (SNMP uptime)",histTime:"Time",histValid:"Valid samples",histUncertain:"Uncertain intervals",histIncomplete:"Completion unconfirmed",histGap:"Interval spacing uncertain"},
-    de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", configure:"Switch im Karteneditor auswählen und Dashboard speichern.", switchLabel:"Switch", titleLabel:"Titel", columnsLabel:"Spalten", historyLabel:"Verlaufszeitraum", unavailableSwitch:"Konfigurierter Switch (derzeit nicht verfügbar)", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", waiting:"Switch-Daten werden erwartet …", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Betriebszeit", uptimeHint:"SNMP sysUpTime – Zeit seit der letzten Initialisierung des Managementsystems", missing:"Nicht gemeldet",rmonCheck:"RMON prüfen",rmonLoad:"RMON neu laden",rmonEmpty:"Kein lesbarer RMON-Verlauf für diesen Port.",rmonNoControls:"Keine lesbare RMON-Aufzeichnungskonfiguration.",rmonNoPort:"Keine RMON-Aufzeichnung für diesen Port konfiguriert.",rmonInactive:"Keine aktive RMON-Aufzeichnung für diesen Port.",rmonRowLimit:"RMON-Aufzeichnung überschreitet die sichere Lesegrenze.",rmonReadFailed:"RMON-Messwerte unvollständig oder nicht lesbar.",rmonBusy:"SNMP belegt. Neuer Versuch in 5 Sekunden.",rmonLast:"Letzte erfolgreiche RMON-Abfrage",rmonRefreshing:"RMON wird aktualisiert …",rmonUtilHint:"Vom Switch gemeldete Auslastung. Keine RX/TX-Trennung.",rmonError:"RMON-Verlauf konnte nicht gelesen werden.",rmonMin:"Mindestdatenrate",rmonUtil:"Gemeldete Auslastung",rmonHint:"32-Bit-Octet-Zähler können überlaufen; nur Mindestdatenrate. Keine RX/TX-Trennung.",rmonSamples:"Messungen",rmonIndex:"Messungsnummer",rmonControl:"Aufzeichnung",rmonHA:"Home Assistant",rmonMissing:"Keine gültigen Werte für diese Messgröße.",rmonSeconds:"s",histMin:"Min.",histMean:"Mittelwert",histMax:"Max.",histPeriod:"Zeitraum",histEstimated:"Rekonstruierter Intervallbeginn (SNMP-Uptime)",histTime:"Uhrzeit",histValid:"Gültige Messungen",histUncertain:"Unsichere Intervalle",histIncomplete:"Intervallabschluss unbestätigt",histGap:"Intervallabstand unklar"}
+    en: {title:"Switch Monitor", choose:"Choose a monitored switch", configure:"Choose the switch in the card editor and save the dashboard.", switchLabel:"Switch", titleLabel:"Title", columnsLabel:"Columns", historyLabel:"History period", unavailableSwitch:"Configured switch (not currently available)", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", waiting:"Waiting for switch measurements…", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Uptime", uptimeHint:"SNMP sysUpTime — time since the management subsystem was last initialized", missing:"Not reported",rmonPaused:"RMON temporarily paused: awaiting integration-managed history.",rmonCheck:"Check RMON",rmonLoad:"Reload RMON",rmonEmpty:"No readable RMON history for this port.",rmonNoControls:"No readable RMON recording configuration.",rmonNoPort:"No RMON recording configured for this port.",rmonInactive:"No active RMON recording for this port.",rmonRowLimit:"RMON recording exceeds the safe read limit.",rmonReadFailed:"RMON sample read incomplete or failed.",rmonBusy:"SNMP busy. Retrying in 5 seconds.",rmonLast:"Last successful RMON query",rmonRefreshing:"Refreshing RMON…",rmonUtilHint:"Utilization reported by the switch. No RX/TX split.",rmonError:"RMON history could not be read.",rmonMin:"Minimum rate",rmonUtil:"Reported utilization",rmonHint:"32-bit octet counters may wrap; minimum rate only. No RX/TX split.",rmonSamples:"Samples",rmonIndex:"Sample number",rmonControl:"Recording",rmonHA:"Home Assistant",rmonMissing:"No valid values for this metric.",rmonSeconds:"s",histMin:"Min.",histMean:"Mean",histMax:"Max.",histPeriod:"Period",histEstimated:"Estimated interval start (SNMP uptime)",histTime:"Time",histValid:"Valid samples",histUncertain:"Uncertain intervals",histIncomplete:"Completion unconfirmed",histGap:"Interval spacing uncertain"},
+    de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", configure:"Switch im Karteneditor auswählen und Dashboard speichern.", switchLabel:"Switch", titleLabel:"Titel", columnsLabel:"Spalten", historyLabel:"Verlaufszeitraum", unavailableSwitch:"Konfigurierter Switch (derzeit nicht verfügbar)", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", waiting:"Switch-Daten werden erwartet …", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Betriebszeit", uptimeHint:"SNMP sysUpTime – Zeit seit der letzten Initialisierung des Managementsystems", missing:"Nicht gemeldet",rmonPaused:"RMON vorübergehend pausiert: Verlauf wird künftig von der Integration bereitgestellt.",rmonCheck:"RMON prüfen",rmonLoad:"RMON neu laden",rmonEmpty:"Kein lesbarer RMON-Verlauf für diesen Port.",rmonNoControls:"Keine lesbare RMON-Aufzeichnungskonfiguration.",rmonNoPort:"Keine RMON-Aufzeichnung für diesen Port konfiguriert.",rmonInactive:"Keine aktive RMON-Aufzeichnung für diesen Port.",rmonRowLimit:"RMON-Aufzeichnung überschreitet die sichere Lesegrenze.",rmonReadFailed:"RMON-Messwerte unvollständig oder nicht lesbar.",rmonBusy:"SNMP belegt. Neuer Versuch in 5 Sekunden.",rmonLast:"Letzte erfolgreiche RMON-Abfrage",rmonRefreshing:"RMON wird aktualisiert …",rmonUtilHint:"Vom Switch gemeldete Auslastung. Keine RX/TX-Trennung.",rmonError:"RMON-Verlauf konnte nicht gelesen werden.",rmonMin:"Mindestdatenrate",rmonUtil:"Gemeldete Auslastung",rmonHint:"32-Bit-Octet-Zähler können überlaufen; nur Mindestdatenrate. Keine RX/TX-Trennung.",rmonSamples:"Messungen",rmonIndex:"Messungsnummer",rmonControl:"Aufzeichnung",rmonHA:"Home Assistant",rmonMissing:"Keine gültigen Werte für diese Messgröße.",rmonSeconds:"s",histMin:"Min.",histMean:"Mittelwert",histMax:"Max.",histPeriod:"Zeitraum",histEstimated:"Rekonstruierter Intervallbeginn (SNMP-Uptime)",histTime:"Uhrzeit",histValid:"Gültige Messungen",histUncertain:"Unsichere Intervalle",histIncomplete:"Intervallabschluss unbestätigt",histGap:"Intervallabstand unklar"}
   };
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const numeric = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
@@ -132,7 +130,7 @@
     return {step,max:step*4,peak};
   }
   class SwitchCard extends HTMLElement {
-    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._rmonGeneration=0; this._rmonNextAt=0; this._rmonTimer=null; this._rmonInFlight=false; this._historySource="ha";this._historyQueued=false;this._historyPending=false;}
+    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._historySource="ha";this._historyQueued=false;this._historyPending=false;}
     setConfig(config) {
       const m = config.switch_mac == null ? null : mac(config.switch_mac);
       if (config.switch_mac != null && !m) throw Error("switch_mac must be a MAC address");
@@ -152,13 +150,12 @@
       if(typeof ResizeObserver!=="undefined"&&!this._resize){
         this._resize=new ResizeObserver(()=>this._schedule());this._resize.observe(this);
       }
-      this._rmonVisibility=()=>{if(!document.hidden){this._stopRmonTimer();this._ensureRmon();this._ensureHistory();}};
+      this._rmonVisibility=()=>{if(!document.hidden)this._ensureHistory();};
       if(typeof document!=="undefined")document.addEventListener("visibilitychange",this._rmonVisibility);
       this._schedule();
     }
     disconnectedCallback(){
       this._resize?.disconnect();this._resize=null;this._token++;this._loading=false;this._history=null;this._historyError=false;this._signature="";
-      this._stopRmonTimer();this._rmonGeneration++;this._rmonNextAt=0;
       if(typeof document!=="undefined"&&this._rmonVisibility)document.removeEventListener("visibilitychange",this._rmonVisibility);
       this._rmonVisibility=null;
     }
@@ -167,7 +164,6 @@
     _fmt(v,unit=""){return v===null||v===undefined?"—":new Intl.NumberFormat(lang(this._hass),{maximumFractionDigits:2}).format(v)+(unit?" "+unit:"");}
     _resetHistory(){
       this._token++;this._loading=false;this._history=null;this._historyError=false;
-      this._stopRmonTimer();this._rmonGeneration++;this._rmonNextAt=0;
       this._rmon=null;this._rmonStatus=null;this._rmonLast=null;this._rmonControl=null;
       this._rmonMetric??="minimum_rate_mbps";
     }
@@ -179,20 +175,6 @@
         this._historyQueued=false;
         if(this.isConnected&&this._historySource!=="rmon"&&!this._history&&!this._historyError&&!(typeof document!=="undefined"&&document.hidden))void this._loadHistory();
       });
-    }
-    _stopRmonTimer(){if(this._rmonTimer!==null){clearTimeout(this._rmonTimer);this._rmonTimer=null;}}
-    _ensureRmon(){
-      if(!this.isConnected||!this._selected||typeof this._hass?.callWS!=="function"||this._rmonInFlight||this._rmonTimer!==null)return;
-      const a=this._hass.states?.[this._selected]?.attributes;
-      if(!mac(a?.switch_mac)||!Number.isInteger(a?.if_index))return;
-      const hidden=typeof document!=="undefined"&&document.hidden;
-      const delay=Math.max(hidden?RMON_REFRESH_MS:0,this._rmonNextAt-Date.now());
-      this._rmonTimer=setTimeout(()=>{
-        this._rmonTimer=null;
-        if(!this.isConnected)return;
-        if(typeof document!=="undefined"&&document.hidden){this._ensureRmon();return;}
-        void this._loadRmon();
-      },delay);
     }
     _schedule(){
       if(this._queued)return;
@@ -208,8 +190,8 @@
       const selected=ports.find(s=>s.entity_id===this._selected);
       if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
       const current=ports.find(s=>s.entity_id===this._selected);
-      this._ensureRmon();this._ensureHistory();
-      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history,this._rmon,this._rmonStatus,this._historySource,this._rmonControl,this._rmonMetric,this._rmonLast,this._rmonInFlight,this._historyPending]);
+      this._ensureHistory();
+      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history,this._rmon,this._rmonStatus,this._historySource,this._rmonControl,this._rmonMetric,this._rmonLast,this._historyPending]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -246,13 +228,12 @@
       this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
       const hours=this.shadowRoot.getElementById("hours");if(hours)hours.onchange=()=>{this._hours=Number(hours.value);this._token++;this._history=null;this._historyError=false;this._loading=false;this._render(true);};
       const refresh=this.shadowRoot.getElementById("history-refresh");
-      if(refresh)refresh.onclick=()=>this._historySource==="rmon"?this._loadRmon():this._loadHistory();
+      if(refresh)refresh.onclick=()=>{if(this._historySource==="ha")this._loadHistory();};
       this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(this._historySource!==b.dataset.historySource){
         this._historySource=b.dataset.historySource;
         this._token++;this._loading=false;
         if(this._historySource==="ha"){this._history=null;this._historyError=false;}
         this._render(true);
-        if(this._historySource==="rmon"&&!this._rmon&&!this._rmonInFlight&&!this._rmonStatus)void this._loadRmon();
       }});
       const control=this.shadowRoot.getElementById("rmon-control");if(control)control.onchange=()=>{this._rmonControl=Number(control.value);this._render(true);};
       const metricSelect=this.shadowRoot.getElementById("rmon-metric");if(metricSelect)metricSelect.onchange=()=>{this._rmonMetric=metricSelect.value;this._render(true);};
@@ -267,49 +248,9 @@
       const selectors=rmon&&available?
         (this._rmon.length>1?'<select id="rmon-control" aria-label="'+t("rmonControl")+'">'+this._rmon.map(r=>'<option value="'+r.history_index+'"'+(r.history_index===this._rmonControl?" selected":"")+'>'+t("rmonControl")+' '+r.history_index+'</option>').join("")+'</select>':"")+
         '<select id="rmon-metric" aria-label="'+t("rate")+'"><option value="minimum_rate_mbps"'+(this._rmonMetric==="minimum_rate_mbps"?" selected":"")+'>'+t("rmonMin")+'</option><option value="utilization_percent"'+(this._rmonMetric==="utilization_percent"?" selected":"")+'>'+t("rmonUtil")+'</option></select>':"";
-      const refreshLabel=t(rmon?(available?"rmonLoad":"rmonCheck"):"load");
-      return '<div class="controls">'+tabs+ha+selectors+'<button id="history-refresh" title="'+refreshLabel+'" aria-label="'+refreshLabel+'"'+((rmon?this._rmonInFlight:this._historyPending)?" disabled":"")+'><span aria-hidden="true">↻</span></button></div>'+
-        (rmon&&this._rmonLast!=null?'<div class="muted">'+t("rmonLast")+': '+esc(this._historyDate(this._rmonLast,true))+'</div>':"")+
-        (rmon&&this._rmonInFlight?'<div class="muted">'+t("rmonRefreshing")+'</div>':"")+
-        (rmon&&this._rmonStatus?'<p class="muted">'+t(this._rmonStatus)+'</p>':"");
-    }
-    async _loadRmon(){
-      if(!this.isConnected||!this._selected||this._rmonInFlight||typeof this._hass?.callWS!=="function")return;
-      const current=this._hass.states?.[this._selected],a=current?.attributes||{},m=mac(a.switch_mac);
-      if(!m||!Number.isInteger(a.if_index))return;
-      this._stopRmonTimer();
-      const token=this._rmonGeneration;
-      this._rmonInFlight=true;this._rmonStatus=null;this._render(true);
-      try{
-        const data={mac:formatMac(m),if_index:a.if_index};
-        if(this.config.entry_id)data.entry_id=this.config.entry_id;
-        const result=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"rmon_diagnostics",service_data:data,return_response:true});
-        if(token!==this._rmonGeneration||!this.isConnected)return;
-        const r=result?.response;
-        if(!r||r.result==="snmp_busy"){this._rmonStatus=r?"rmonBusy":"rmonError";return;}
-        if(["no_readable_history_controls","no_valid_history_controls","no_history_for_port","no_readable_history_samples"].includes(r.result)){
-          this._rmonLast=Date.now();this._rmon=null;this._rmonControl=null;
-          const outcomes=[...Object.values(r.columns||{}),...(Array.isArray(r.history_controls)?r.history_controls.flatMap(row=>Object.values(row.history_columns||{})):[])];
-          this._rmonStatus=outcomes.includes("row_limit")?"rmonRowLimit":
-            outcomes.some(value=>["timeout","snmp_error","ambiguous"].includes(value))?"rmonReadFailed":
-            ({no_readable_history_controls:"rmonNoControls",no_valid_history_controls:"rmonInactive",no_history_for_port:"rmonNoPort",no_readable_history_samples:"rmonEmpty"})[r.result];
-          return;
-        }
-        if(r.result!=="history_observed"||mac(r.mac)!==m||r.if_index!==a.if_index||!Array.isArray(r.history_controls))throw Error("Invalid RMON response");
-        this._rmon=r.history_controls.filter(row=>row.if_index===a.if_index&&row.status===1&&Number.isInteger(row.history_index)&&Array.isArray(row.points)&&row.points.some(p=>numeric(p.minimum_rate_mbps)!==null||numeric(p.utilization_percent)!==null));
-        this._rmonLast=Date.now();
-        if(!this._rmon.length){this._rmon=null;this._rmonControl=null;this._rmonStatus="rmonEmpty";return;}
-        const recording=this._rmon.find(row=>row.history_index===this._rmonControl)||this._rmon[0];
-        const first=this._rmonControl===null;
-        this._rmonControl=recording.history_index;
-        if(first&&!recording.points.some(p=>numeric(p[this._rmonMetric])!==null))
-          this._rmonMetric=this._rmonMetric==="minimum_rate_mbps"?"utilization_percent":"minimum_rate_mbps";
-      }catch(e){if(token===this._rmonGeneration)this._rmonStatus="rmonError";}
-      finally{
-        this._rmonInFlight=false;
-        if(token===this._rmonGeneration)this._rmonNextAt=Date.now()+(this._rmonStatus==="rmonBusy"?RMON_BUSY_RETRY_MS:RMON_REFRESH_MS);
-        if(this.isConnected){this._ensureRmon();this._render(true);}
-      }
+      const refreshLabel=t("load");
+      return '<div class="controls">'+tabs+ha+selectors+(!rmon?'<button id="history-refresh" title="'+refreshLabel+'" aria-label="'+refreshLabel+'"'+(this._historyPending?" disabled":"")+'><span aria-hidden="true">↻</span></button>':"")+'</div>'+
+        (rmon&&!available?'<p class="muted">'+t("rmonPaused")+'</p>':"");
     }
     _historyDate(ms,full=false){
       const opts={hour:"2-digit",minute:"2-digit",...(full?{day:"2-digit",month:"2-digit",year:"numeric",second:"2-digit"}:{})};
@@ -331,7 +272,7 @@
     }
     _rmonMarkup(){
       const t=k=>esc(this._t(k)),r=this._rmon?.find(row=>row.history_index===this._rmonControl);
-      if(!r)return this._rmonInFlight||this._rmonStatus?"":'<p class="muted">'+t("loading")+'</p>';
+      if(!r)return "";
       const key=this._rmonMetric,util=key==="utilization_percent",unit=util?"%":"Mbit/s";
       const timeAxis=r.time_axis==="estimated_sys_uptime"&&r.points.every(p=>Number.isFinite(p.timestamp_ms));
       const points=r.points.filter(p=>Number.isInteger(p.sample_index)&&p.sample_index>0)
