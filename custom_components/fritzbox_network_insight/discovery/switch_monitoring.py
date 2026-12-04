@@ -13,7 +13,7 @@ import ipaddress
 from time import monotonic
 
 from ..device import normalize_mac
-from .snmp_columns import async_read_bulk_column
+from .snmp_columns import JOINT_COLUMNS, async_read_bulk_column
 
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_TABLE = "1.3.6.1.2.1.2.2.1"
@@ -216,7 +216,7 @@ async def async_monitor_session(engine, user, target, *, joint=None, columns_rea
             return None, "snmp_error"
 
     async def column(base):
-        if joint is not None:
+        if joint is not None and base in JOINT_COLUMNS:
             rows, status = await joint.read(
                 engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
             if status == "ok":

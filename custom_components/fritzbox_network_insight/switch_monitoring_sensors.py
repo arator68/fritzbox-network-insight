@@ -123,7 +123,9 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         join = getattr(self.parent, "async_join_due_snmp_monitoring", None)
         joined = await join(targets) if join is not None else {}
         samples = [(mac, targets[mac], snapshot) for mac, snapshot in joined.items()
-                   if mac in targets and self.target(mac) == targets[mac]]
+                   if mac in targets and self.target(mac) == targets[mac]
+                   and isinstance(snapshot.get("_uptime_end_sample"), (int, float))
+                   and 0 <= monotonic() - snapshot["_uptime_end_sample"] < 15]
         remaining = {mac: target for mac, target in targets.items()
                      if mac not in {item[0] for item in samples}}
 
@@ -157,7 +159,8 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._generations[mac] = target
             result[mac] = self.history.observe(mac, target, snapshot)
             if snapshot.get("result") in {"ok", "partial"}:
-                self._last_observed[mac] = monotonic()
+                self._last_observed[mac] = (snapshot["_uptime_end_sample"]
+                    if mac in joined and snapshot is joined[mac] else monotonic())
                 result[mac]["monitoring_refresh_status"] = "observed"
             else:
                 self._last_observed.pop(mac, None)

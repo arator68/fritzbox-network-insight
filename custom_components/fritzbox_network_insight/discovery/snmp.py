@@ -16,6 +16,7 @@ from .fdb import async_read_fdb
 from .port_telemetry import async_read_if_names, async_read_port_telemetry
 from .snmp_columns import JointColumns
 from .switch_monitoring import async_monitor_session
+from ..switch_monitoring_model import epoch_valid
 
 SYS_DESCR = "1.3.6.1.2.1.1.1.0"
 SYS_OBJECT_ID = "1.3.6.1.2.1.1.2.0"
@@ -160,7 +161,8 @@ class SnmpDiscoveryAdapter:
                     )
                 if monitor_task is not None:
                     snapshot = await monitor_task
-                    if snapshot is not None and snapshot.get("result") == "ok":
+                    if (snapshot is not None and snapshot.get("result") == "ok"
+                            and epoch_valid(snapshot)):
                         snapshot["shared_if_mib_columns"] = len(
                             joint.reused & joint.sample_times.keys())
                         self.monitoring_snapshot = snapshot

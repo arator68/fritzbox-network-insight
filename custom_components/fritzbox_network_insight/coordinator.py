@@ -703,6 +703,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         """Join only a due, not-yet-started periodic topology scan."""
         if not self.last_update_success or self._snmp_scan_lock.locked():
             return {}
+        task = self._optional_tasks.get("snmp_topology")
+        if task is not None and not task.done():
+            # The regular scheduler already owns this due scan.
+            return {}
         now = monotonic()
         if self._snmp_last_attempt and now - self._snmp_last_attempt < 300:
             return {}
