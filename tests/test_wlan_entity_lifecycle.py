@@ -46,7 +46,7 @@ def is_wlan(host):
     return bool(host and host.get("interface_type") == "802.11")
 
 
-def setup_fixture(records, host, rows, metadata=None):
+def setup_fixture(records, host, rows, metadata=None, refresh_sources=()):
     """Execute the actual platform setup and refresh callback with HA doubles."""
     coordinator = SimpleNamespace(
         data={MAC: host}, device_details={MAC: rows} if rows is not None else {},
@@ -79,7 +79,7 @@ def setup_fixture(records, host, rows, metadata=None):
         DOMAIN=DOMAIN, er=SimpleNamespace(async_get=lambda hass: registry,
             async_entries_for_config_entry=lambda reg, eid: records),
         router_mac=lambda *args: None, prune_router_host_discovery=lambda *args: None,
-        SOURCES=(), FIELDS={}, CONNECTION_FIELDS=("role", "type", "peer", "switch_port", "port_speed", "evidence"),
+        SOURCES=refresh_sources, FIELDS={}, CONNECTION_FIELDS=("role", "type", "peer", "switch_port", "port_speed", "evidence"),
         VISIBLE_WLAN_METRICS=VISIBLE, WLAN_METRICS=metrics.WLAN_METRICS,
         existing_wlan_entities=metrics.existing_wlan_entities, metric_observation=metrics.metric_observation,
         discovery_registry_plan=compaction.discovery_registry_plan,
@@ -113,6 +113,8 @@ def setup_fixture(records, host, rows, metadata=None):
         return dummy()
     ns["FritzBoxDeviceConnectionSensor"] = connection_sensor
     coordinator.connection_added = connection_added
+    ns["FritzBoxRefreshTimestampSensor"] = lambda coordinator, entry, source: SimpleNamespace(
+        _attr_unique_id=f"{entry.entry_id}_refresh_{source}")
     names = {"async_setup_entry", "FritzBoxWlanMetricSensor", "FritzBoxWlanConnectionSensor"}
     nodes = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
     nodes.extend(node for node in TREE.body if getattr(node, "name", "") in names)
@@ -128,6 +130,25 @@ def setup_fixture(records, host, rows, metadata=None):
 
 
 class WlanLifecycleTests(unittest.TestCase):
+    def test_existing_refresh_entities_restored_before_first_optional_scan(self):
+        def row(source, **overrides):
+            fields = dict(domain="sensor", platform=DOMAIN, config_entry_id="entry",
+                          unique_id=f"entry_refresh_{source}")
+            fields.update(overrides)
+            return SimpleNamespace(**fields)
+        c, registry, _, refresh, sensors = setup_fixture(
+            [row("fdb"), row("icmp"), row("snmp", platform="other"),
+             row("mesh", config_entry_id="other"), row("live_port", domain="button")],
+            {"active": True, "interface_type": "Ethernet"}, [],
+            refresh_sources=("fdb", "icmp", "snmp", "mesh", "live_port", "tplink"))
+        self.assertEqual(set(sensors()), {"entry_refresh_fdb", "entry_refresh_icmp"})
+        c.refresh_diagnostics.snapshot = lambda source: {"last_success": "observed"} if source in ("fdb", "snmp") else {}
+        refresh()
+        self.assertEqual(set(sensors()), {"entry_refresh_fdb", "entry_refresh_icmp",
+                                          "entry_refresh_snmp"})
+        refresh()
+        registry.async_remove.assert_not_called()
+
     def test_discovery_migration_does_not_remove_wlan_or_recreate_retired_sensor(self):
         default_id = f"sensor.{DOMAIN}_aabbccddeeff_discovery_result"
         default = SimpleNamespace(domain="sensor", platform=DOMAIN, config_entry_id="entry",

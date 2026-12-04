@@ -57,11 +57,23 @@ async def async_setup_entry(
     registered_connection_sensors: set[tuple[str, str]] = set()
     registered_router_metrics: set[str] = set()
     registered_refresh_sources: set[str] = set()
+    registry = er.async_get(hass)
+    # A provisional startup scan intentionally has no optional diagnostics.
+    # Restore already registered timestamp entities even before the first
+    # observation in this runtime; never create unused new source entities.
+    existing_refresh_ids = {
+        row.unique_id for row in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if row.config_entry_id == entry.entry_id and row.platform == DOMAIN
+        and row.domain == "sensor"
+    }
 
     def _refresh_entities() -> list[SensorEntity]:
         result = []
         for source in SOURCES:
-            if source not in registered_refresh_sources and coordinator.refresh_diagnostics.snapshot(source):
+            if source not in registered_refresh_sources and (
+                f"{entry.entry_id}_refresh_{source}" in existing_refresh_ids
+                or coordinator.refresh_diagnostics.snapshot(source)
+            ):
                 registered_refresh_sources.add(source)
                 result.append(FritzBoxRefreshTimestampSensor(coordinator, entry, source))
         return result
@@ -98,7 +110,6 @@ async def async_setup_entry(
 
     registered_wlan_metrics: set[tuple[str, str]] = set()
     registered_wlan_metadata: set[tuple[str, str]] = set()
-    registry = er.async_get(hass)
     retained_discovery, obsolete_discovery = discovery_registry_plan(
         er.async_entries_for_config_entry(registry, entry.entry_id), entry.entry_id, DOMAIN,
         computed_alias=getattr(er, "COMPUTED_NAME", object()),
