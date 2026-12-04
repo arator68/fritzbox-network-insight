@@ -131,7 +131,7 @@
     return {step,max:step*4,peak};
   }
   class SwitchCard extends HTMLElement {
-    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._rmonGeneration=0; this._rmonNextAt=0; this._rmonTimer=null; this._rmonInFlight=false; this._historyPreference=null;}
+    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._rmonGeneration=0; this._rmonNextAt=0; this._rmonTimer=null; this._rmonInFlight=false; this._historyPreference=null;this._historyQueued=false;this._historyPending=false;}
     setConfig(config) {
       const m = config.switch_mac == null ? null : mac(config.switch_mac);
       if (config.switch_mac != null && !m) throw Error("switch_mac must be a MAC address");
@@ -151,12 +151,12 @@
       if(typeof ResizeObserver!=="undefined"&&!this._resize){
         this._resize=new ResizeObserver(()=>this._schedule());this._resize.observe(this);
       }
-      this._rmonVisibility=()=>{if(!document.hidden){this._stopRmonTimer();this._ensureRmon();}};
+      this._rmonVisibility=()=>{if(!document.hidden){this._stopRmonTimer();this._ensureRmon();this._ensureHistory();}};
       if(typeof document!=="undefined")document.addEventListener("visibilitychange",this._rmonVisibility);
       this._schedule();
     }
     disconnectedCallback(){
-      this._resize?.disconnect();this._resize=null;this._token++;this._loading=false;this._signature="";
+      this._resize?.disconnect();this._resize=null;this._token++;this._loading=false;this._history=null;this._historyError=false;this._signature="";
       this._stopRmonTimer();this._rmonGeneration++;this._rmonNextAt=0;
       if(typeof document!=="undefined"&&this._rmonVisibility)document.removeEventListener("visibilitychange",this._rmonVisibility);
       this._rmonVisibility=null;
@@ -169,6 +169,15 @@
       this._stopRmonTimer();this._rmonGeneration++;this._rmonNextAt=0;
       this._rmon=null;this._rmonStatus=null;this._rmonLast=null;this._historySource="ha";this._rmonControl=null;
       this._rmonMetric??="minimum_rate_mbps";
+    }
+    _ensureHistory(){
+      if(!this.isConnected||!this._selected||this._historySource==="rmon"||this._loading||this._historyPending||this._history||this._historyError||this._historyQueued||typeof this._hass?.callApi!=="function")return;
+      if(typeof document!=="undefined"&&document.hidden)return;
+      this._historyQueued=true;
+      queueMicrotask(()=>{
+        this._historyQueued=false;
+        if(this.isConnected&&this._historySource!=="rmon"&&!this._history&&!this._historyError&&!(typeof document!=="undefined"&&document.hidden))void this._loadHistory();
+      });
     }
     _stopRmonTimer(){if(this._rmonTimer!==null){clearTimeout(this._rmonTimer);this._rmonTimer=null;}}
     _ensureRmon(){
@@ -198,8 +207,8 @@
       const selected=ports.find(s=>s.entity_id===this._selected);
       if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
       const current=ports.find(s=>s.entity_id===this._selected);
-      this._ensureRmon();
-      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history,this._rmon,this._rmonStatus,this._historySource,this._rmonControl,this._rmonMetric,this._rmonLast,this._rmonInFlight]);
+      this._ensureRmon();this._ensureHistory();
+      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history,this._rmon,this._rmonStatus,this._historySource,this._rmonControl,this._rmonMetric,this._rmonLast,this._rmonInFlight,this._historyPending]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -237,16 +246,21 @@
       const hours=this.shadowRoot.getElementById("hours");if(hours)hours.onchange=()=>{this._hours=Number(hours.value);this._token++;this._history=null;this._historyError=false;this._loading=false;this._render(true);};
       const load=this.shadowRoot.getElementById("load");if(load)load.onclick=()=>this._loadHistory();
       const rmon=this.shadowRoot.getElementById("rmon-load");if(rmon)rmon.onclick=()=>this._loadRmon();
-      this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(!this._loading){this._historyPreference=b.dataset.historySource;this._historySource=this._historyPreference;this._render(true);}});
+      this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(this._historySource!==b.dataset.historySource){
+        this._historyPreference=b.dataset.historySource;this._historySource=this._historyPreference;
+        this._token++;this._loading=false;
+        if(this._historySource==="ha"){this._history=null;this._historyError=false;}
+        this._render(true);
+      }});
       const control=this.shadowRoot.getElementById("rmon-control");if(control)control.onchange=()=>{this._rmonControl=Number(control.value);this._render(true);};
       const metricSelect=this.shadowRoot.getElementById("rmon-metric");if(metricSelect)metricSelect.onchange=()=>{this._rmonMetric=metricSelect.value;this._render(true);};
       const more=this.shadowRoot.getElementById("more");if(more)more.onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:this._selected},bubbles:true,composed:true}));
     }
     _historyControls(){
-      const t=k=>esc(this._t(k)),disabled=this._loading?" disabled":"";
+      const t=k=>esc(this._t(k));
       const available=Array.isArray(this._rmon)&&this._rmon.length>0;
-      const tabs=available?'<div class="controls"><button data-history-source="ha" aria-pressed="'+(this._historySource==="ha")+'"'+disabled+'>'+t("rmonHA")+'</button><button data-history-source="rmon" aria-pressed="'+(this._historySource==="rmon")+'"'+disabled+'>RMON</button></div>':"";
-      const ha=this._historySource!=="rmon"?'<select id="hours" aria-label="'+t("history")+'"'+disabled+'>'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load"'+disabled+'>'+t("load")+'</button>':"";
+      const tabs=available?'<div class="controls"><button data-history-source="ha" aria-pressed="'+(this._historySource==="ha")+'">'+t("rmonHA")+'</button><button data-history-source="rmon" aria-pressed="'+(this._historySource==="rmon")+'">RMON</button></div>':"";
+      const ha=this._historySource!=="rmon"?'<select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load" title="'+t("load")+'" aria-label="'+t("load")+'"'+(this._historyPending?" disabled":"")+'><span aria-hidden="true">↻</span></button>':"";
       const selectors=this._historySource==="rmon"&&available?
         (this._rmon.length>1?'<select id="rmon-control" aria-label="'+t("rmonControl")+'">'+this._rmon.map(r=>'<option value="'+r.history_index+'"'+(r.history_index===this._rmonControl?" selected":"")+'>'+t("rmonControl")+' '+r.history_index+'</option>').join("")+'</select>':"")+
         '<select id="rmon-metric" aria-label="'+t("rate")+'"><option value="minimum_rate_mbps"'+(this._rmonMetric==="minimum_rate_mbps"?" selected":"")+'>'+t("rmonMin")+'</option><option value="utilization_percent"'+(this._rmonMetric==="utilization_percent"?" selected":"")+'>'+t("rmonUtil")+'</option></select>':"";
@@ -336,22 +350,22 @@
       return '<div class="history-summary"><span>RMON · '+t("rmonSamples")+': '+esc(r.observed_sample_count)+' · '+esc(r.interval_seconds??"—")+' '+t("rmonSeconds")+'</span><span>'+t(util?"rmonUtil":"rmonMin")+'</span>'+this._historyStats(stats,unit)+(stats?'<span>'+t("histValid")+': '+esc(stats.count)+'</span>':"")+'</div>'+period+(warnings?'<div class="muted">'+warnings+'</div>':"")+'<svg class="history" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+t(util?"rmonUtil":"rmonMin")+'"><text x="4" y="12">'+unit+'</text>'+ticks+labels+traces+hit+'<text x="'+((left+right)/2)+'" y="'+(height-4)+'" text-anchor="middle">'+t(timeAxis?"histTime":"rmonIndex")+'</text></svg><p class="muted">'+t(util?"rmonUtilHint":"rmonHint")+'</p>';
     }
     async _loadHistory(){
-      if(!this._selected||this._loading)return;
+      if(!this.isConnected||!this._selected||this._loading||this._historyPending||this._historySource==="rmon"||typeof this._hass?.callApi!=="function")return;
       const id=this._selected, token=++this._token,end=Date.now(),start=end-this._hours*3600000;
-      this._loading=true;this._history=null;this._historyError=false;this._render(true);
+      this._historyPending=true;this._loading=true;this._history=null;this._historyError=false;this._render(true);
       try{
         const data=await this._hass.callApi("GET","history/period/"+encodeURIComponent(new Date(start).toISOString())+"?filter_entity_id="+encodeURIComponent(id)+"&end_time="+encodeURIComponent(new Date(end).toISOString())+"&significant_changes_only=0");
         if(token!==this._token||!this.isConnected)return;
         if(!Array.isArray(data)||data.some(r=>!Array.isArray(r)))throw Error("Invalid history");
         this._history={start,end,points:historyPoints(data[0]||[],start,end)};
       }catch(e){if(token===this._token)this._historyError=true;}
-      finally{if(token===this._token){this._loading=false;this._render(true);}}
+      finally{this._historyPending=false;if(token===this._token)this._loading=false;if(this.isConnected)this._render(true);}
     }
     _historyMarkup(){
       const t=k=>esc(this._t(k)), h=this._history;
       if(this._loading)return '<p class="muted">'+t("loading")+'</p>';
       if(this._historyError)return '<p class="muted">'+t("historyError")+'</p>';
-      if(!h)return '<p class="muted">'+t("load")+'</p>';
+      if(!h)return '<p class="muted">'+t("loading")+'</p>';
       if(!h.points.some(p=>p.rx!==null||p.tx!==null))return '<p class="muted">'+t("noHistory")+'</p>';
       const width=Math.max(280,Math.round((this.clientWidth||600)-60)),height=220;
       const left=65,right=width-12,top=18,bottom=height-32;

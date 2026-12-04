@@ -206,6 +206,61 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 
+    def test_home_assistant_history_loads_automatically(self):
+        script = r"""
+global.HTMLElement=class {
+  attachShadow(){
+    const fields=new Map();
+    const tabs=["ha","rmon"].map(historySource=>({dataset:{historySource}}));
+    this.shadowRoot={innerHTML:"",tabs,querySelectorAll(selector){return selector==="[data-history-source]"?tabs:[];},
+      getElementById(id){if(!fields.has(id))fields.set(id,{});return fields.get(id);}};
+  }
+};
+global.customElements={get:()=>undefined,define:()=>{}};
+global.window={};
+const assert=require("node:assert/strict");
+const {SwitchCard}=require(process.argv[1]);
+const m="AA:BB:CC:DD:EE:FF";
+const port=(id,i)=>({entity_id:id,state:"up",attributes:{switch_mac:m,switch_monitoring_kind:"status",if_index:i,if_connector_present:true,interface_scope:"physical_connector",switch_port_label:String(i),monitoring_refresh_status:"observed",rx_rate_mbps:1,tx_rate_mbps:2}});
+const a=port("sensor.a",1),b=port("sensor.b",2);
+const states={[a.entity_id]:a,[b.entity_id]:b};
+const requests=[];
+const card=new SwitchCard();
+const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
+const check=(n,id,hours)=>{
+  assert.equal(requests.length,n);
+  const r=requests[n-1];assert.equal(r.method,"GET");
+  const url=new URL(r.path,"http://ha.test/");
+  assert.equal(url.searchParams.get("filter_entity_id"),id);
+  assert.equal(Date.parse(url.searchParams.get("end_time"))-Date.parse(decodeURIComponent(url.pathname.split("/").pop())),hours*3600000);
+};
+(async()=>{
+  card.setConfig({switch_mac:m});
+  card.hass={language:"en",states,callApi:(method,path)=>new Promise((resolve,reject)=>requests.push({method,path,resolve,reject}))};
+  card.isConnected=true;card.connectedCallback();await flush();
+  check(1,a.entity_id,24);
+  card._render(true);await flush();assert.equal(requests.length,1);
+  requests[0].resolve([[]]);await flush();assert.ok(card._history);
+  card._rmon=[{history_index:1,points:[{sample_index:1,minimum_rate_mbps:1}]}];
+  card._rmonControl=1;card._render(true);
+  card.shadowRoot.tabs[1].onclick();await flush();assert.equal(requests.length,1);
+  card.shadowRoot.tabs[0].onclick();await flush();check(2,a.entity_id,24);
+  const hours=card.shadowRoot.getElementById("hours");hours.value="6";hours.onchange();
+  await flush();assert.equal(requests.length,2);
+  requests[1].resolve([[]]);await flush();check(3,a.entity_id,6);
+  requests[2].resolve([[]]);await flush();assert.ok(card._history);
+  card._selected=b.entity_id;card._resetHistory();card._render(true);
+  await flush();check(4,b.entity_id,6);
+  requests[3].reject(Error("Recorder unavailable"));await flush();
+  assert.equal(card._historyError,true);
+  card._render(true);await flush();assert.equal(requests.length,4);
+  card.shadowRoot.getElementById("load").onclick();await flush();check(5,b.entity_id,6);
+  card.isConnected=false;card.disconnectedCallback();requests[4].resolve([[]]);await flush();
+  assert.equal(card._history,null);assert.equal(requests.length,5);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(CARD)], check=True)
+
     def test_card_registered_and_packaged(self):
         component = CARD.parent.parent
         self.assertIn(CARD.name, (component / "__init__.py").read_text())
