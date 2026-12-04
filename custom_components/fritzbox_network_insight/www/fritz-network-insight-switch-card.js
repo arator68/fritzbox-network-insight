@@ -131,7 +131,7 @@
     return {step,max:step*4,peak};
   }
   class SwitchCard extends HTMLElement {
-    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._rmonGeneration=0; this._rmonNextAt=0; this._rmonTimer=null; this._rmonInFlight=false; this._historyPreference=null;this._historyQueued=false;this._historyPending=false;}
+    constructor(){super(); this.attachShadow({mode:"open"}); this._mode="rate"; this._hours=24; this._token=0; this._history=null; this._signature=""; this._queued=false; this._rmonGeneration=0; this._rmonNextAt=0; this._rmonTimer=null; this._rmonInFlight=false; this._historySource="ha";this._historyQueued=false;this._historyPending=false;}
     setConfig(config) {
       const m = config.switch_mac == null ? null : mac(config.switch_mac);
       if (config.switch_mac != null && !m) throw Error("switch_mac must be a MAC address");
@@ -167,7 +167,7 @@
     _resetHistory(){
       this._token++;this._loading=false;this._history=null;this._historyError=false;
       this._stopRmonTimer();this._rmonGeneration++;this._rmonNextAt=0;
-      this._rmon=null;this._rmonStatus=null;this._rmonLast=null;this._historySource="ha";this._rmonControl=null;
+      this._rmon=null;this._rmonStatus=null;this._rmonLast=null;this._rmonControl=null;
       this._rmonMetric??="minimum_rate_mbps";
     }
     _ensureHistory(){
@@ -244,13 +244,14 @@
       this.shadowRoot.querySelectorAll("[data-port]").forEach(b=>b.onclick=()=>{if(this._selected!==b.dataset.port){this._selected=b.dataset.port;this._resetHistory();this._render(true);}});
       this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
       const hours=this.shadowRoot.getElementById("hours");if(hours)hours.onchange=()=>{this._hours=Number(hours.value);this._token++;this._history=null;this._historyError=false;this._loading=false;this._render(true);};
-      const load=this.shadowRoot.getElementById("load");if(load)load.onclick=()=>this._loadHistory();
-      const rmon=this.shadowRoot.getElementById("rmon-load");if(rmon)rmon.onclick=()=>this._loadRmon();
+      const refresh=this.shadowRoot.getElementById("history-refresh");
+      if(refresh)refresh.onclick=()=>this._historySource==="rmon"?this._loadRmon():this._loadHistory();
       this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(this._historySource!==b.dataset.historySource){
-        this._historyPreference=b.dataset.historySource;this._historySource=this._historyPreference;
+        this._historySource=b.dataset.historySource;
         this._token++;this._loading=false;
         if(this._historySource==="ha"){this._history=null;this._historyError=false;}
         this._render(true);
+        if(this._historySource==="rmon"&&!this._rmon&&!this._rmonInFlight&&!this._rmonStatus)void this._loadRmon();
       }});
       const control=this.shadowRoot.getElementById("rmon-control");if(control)control.onchange=()=>{this._rmonControl=Number(control.value);this._render(true);};
       const metricSelect=this.shadowRoot.getElementById("rmon-metric");if(metricSelect)metricSelect.onchange=()=>{this._rmonMetric=metricSelect.value;this._render(true);};
@@ -259,15 +260,17 @@
     _historyControls(){
       const t=k=>esc(this._t(k));
       const available=Array.isArray(this._rmon)&&this._rmon.length>0;
-      const tabs=available?'<div class="controls"><button data-history-source="ha" aria-pressed="'+(this._historySource==="ha")+'">'+t("rmonHA")+'</button><button data-history-source="rmon" aria-pressed="'+(this._historySource==="rmon")+'">RMON</button></div>':"";
-      const ha=this._historySource!=="rmon"?'<select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select><button id="load" title="'+t("load")+'" aria-label="'+t("load")+'"'+(this._historyPending?" disabled":"")+'><span aria-hidden="true">↻</span></button>':"";
-      const selectors=this._historySource==="rmon"&&available?
+      const rmon=this._historySource==="rmon";
+      const tabs='<div class="controls"><button data-history-source="ha" aria-pressed="'+!rmon+'">'+t("rmonHA")+'</button><button data-history-source="rmon" aria-pressed="'+rmon+'">RMON</button></div>';
+      const ha=!rmon?'<select id="hours" aria-label="'+t("history")+'">'+[1,6,24].map(h=>'<option value="'+h+'"'+(h===this._hours?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select>':"";
+      const selectors=rmon&&available?
         (this._rmon.length>1?'<select id="rmon-control" aria-label="'+t("rmonControl")+'">'+this._rmon.map(r=>'<option value="'+r.history_index+'"'+(r.history_index===this._rmonControl?" selected":"")+'>'+t("rmonControl")+' '+r.history_index+'</option>').join("")+'</select>':"")+
         '<select id="rmon-metric" aria-label="'+t("rate")+'"><option value="minimum_rate_mbps"'+(this._rmonMetric==="minimum_rate_mbps"?" selected":"")+'>'+t("rmonMin")+'</option><option value="utilization_percent"'+(this._rmonMetric==="utilization_percent"?" selected":"")+'>'+t("rmonUtil")+'</option></select>':"";
-      return '<div class="controls">'+tabs+ha+selectors+'<button id="rmon-load" title="'+t(available?"rmonLoad":"rmonCheck")+'" aria-label="'+t(available?"rmonLoad":"rmonCheck")+'"'+(this._rmonInFlight?" disabled":"")+'><span aria-hidden="true">↻</span></button></div>'+
-        (this._rmonLast!=null?'<div class="muted">'+t("rmonLast")+': '+esc(this._historyDate(this._rmonLast,true))+'</div>':"")+
-        (this._rmonInFlight?'<div class="muted">'+t("rmonRefreshing")+'</div>':"")+
-        (this._rmonStatus?'<p class="muted">'+t(this._rmonStatus)+'</p>':"");
+      const refreshLabel=t(rmon?(available?"rmonLoad":"rmonCheck"):"load");
+      return '<div class="controls">'+tabs+ha+selectors+'<button id="history-refresh" title="'+refreshLabel+'" aria-label="'+refreshLabel+'"'+((rmon?this._rmonInFlight:this._historyPending)?" disabled":"")+'><span aria-hidden="true">↻</span></button></div>'+
+        (rmon&&this._rmonLast!=null?'<div class="muted">'+t("rmonLast")+': '+esc(this._historyDate(this._rmonLast,true))+'</div>':"")+
+        (rmon&&this._rmonInFlight?'<div class="muted">'+t("rmonRefreshing")+'</div>':"")+
+        (rmon&&this._rmonStatus?'<p class="muted">'+t(this._rmonStatus)+'</p>':"");
     }
     async _loadRmon(){
       if(!this.isConnected||!this._selected||this._rmonInFlight||typeof this._hass?.callWS!=="function")return;
@@ -284,16 +287,15 @@
         const r=result?.response;
         if(!r||r.result==="snmp_busy"){this._rmonStatus=r?"rmonBusy":"rmonError";return;}
         if(["no_readable_history_controls","no_valid_history_controls","no_history_for_port","no_readable_history_samples"].includes(r.result)){
-          this._rmonLast=Date.now();this._rmon=null;this._historySource="ha";this._rmonStatus="rmonEmpty";return;
+          this._rmonLast=Date.now();this._rmon=null;this._rmonControl=null;this._rmonStatus="rmonEmpty";return;
         }
         if(r.result!=="history_observed"||mac(r.mac)!==m||r.if_index!==a.if_index||!Array.isArray(r.history_controls))throw Error("Invalid RMON response");
         this._rmon=r.history_controls.filter(row=>row.if_index===a.if_index&&row.status===1&&Number.isInteger(row.history_index)&&Array.isArray(row.points)&&row.points.some(p=>numeric(p.minimum_rate_mbps)!==null||numeric(p.utilization_percent)!==null));
         this._rmonLast=Date.now();
-        if(!this._rmon.length){this._rmon=null;this._historySource="ha";this._rmonStatus="rmonEmpty";return;}
+        if(!this._rmon.length){this._rmon=null;this._rmonControl=null;this._rmonStatus="rmonEmpty";return;}
         const recording=this._rmon.find(row=>row.history_index===this._rmonControl)||this._rmon[0];
         const first=this._rmonControl===null;
         this._rmonControl=recording.history_index;
-        this._historySource=this._historyPreference==="ha"?"ha":"rmon";
         if(first&&!recording.points.some(p=>numeric(p[this._rmonMetric])!==null))
           this._rmonMetric=this._rmonMetric==="minimum_rate_mbps"?"utilization_percent":"minimum_rate_mbps";
       }catch(e){if(token===this._rmonGeneration)this._rmonStatus="rmonError";}
@@ -323,8 +325,7 @@
     }
     _rmonMarkup(){
       const t=k=>esc(this._t(k)),r=this._rmon?.find(row=>row.history_index===this._rmonControl);
-      if(this._rmonInFlight&&!r)return '<p class="muted">'+t("loading")+'</p>';
-      if(!r)return '<p class="muted">'+t("rmonEmpty")+'</p>';
+      if(!r)return this._rmonInFlight||this._rmonStatus?"":'<p class="muted">'+t("loading")+'</p>';
       const key=this._rmonMetric,util=key==="utilization_percent",unit=util?"%":"Mbit/s";
       const timeAxis=r.time_axis==="estimated_sys_uptime"&&r.points.every(p=>Number.isFinite(p.timestamp_ms));
       const points=r.points.filter(p=>Number.isInteger(p.sample_index)&&p.sample_index>0)

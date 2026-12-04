@@ -58,13 +58,15 @@ reloaded._render(true);
 assert.match(reloaded.shadowRoot.innerHTML,/Observed physical ports/);
 assert.match(reloaded.shadowRoot.innerHTML,/Traffic per port/);
 assert.match(reloaded.shadowRoot.innerHTML,/Port details/);
-assert.match(reloaded.shadowRoot.innerHTML,/Check RMON/);
+assert.match(reloaded.shadowRoot.innerHTML,/data-history-source="rmon"/);
+assert.match(reloaded.shadowRoot.innerHTML,/Load history/);
 const secondCard=new h.SwitchCard();
 secondCard.setConfig({switch_mac:"00:11:22:33:44:55"});
 secondCard.hass={language:"de",states};
 secondCard._render(true);
 assert.match(secondCard.shadowRoot.innerHTML,/Erkannte physische Ports/);
-assert.match(secondCard.shadowRoot.innerHTML,/RMON prüfen/);
+assert.match(secondCard.shadowRoot.innerHTML,/data-history-source="rmon"/);
+assert.match(secondCard.shadowRoot.innerHTML,/Verlauf laden/);
 const newEditor=new h.SwitchCardEditor();
 newEditor.setConfig(saved);
 newEditor.hass={language:"de",states};
@@ -105,8 +107,8 @@ const p=h.historyPoints(rows,Date.parse("2026-01-01T00:00:00Z"),Date.parse("2026
 assert.deepEqual(p.map(x=>x.rx),[0,null,3]);
 assert.equal(h.segments(p,"rx").length,2);
 assert.equal(h.segments([{t:0,rx:1},{t:200000,rx:2}],"rx").length,2);
-assert.match(reloaded._historyControls(),/Check RMON/);
-assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
+assert.match(reloaded._historyControls(),/Load history/);
+assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
 reloaded._rmon=[{history_index:1,observed_sample_count:2,interval_seconds:60,points:[{sample_index:803,minimum_rate_mbps:7.28,utilization_percent:.73},{sample_index:804,minimum_rate_mbps:5.26,utilization_percent:.53}]}];
 reloaded._rmonControl=1;reloaded._historySource="rmon";
 assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
@@ -136,7 +138,7 @@ assert.match(reloaded.shadowRoot.innerHTML,/Uncertain intervals: 1/);
 assert.match(reloaded.shadowRoot.innerHTML,/Completion unconfirmed: 1/);
 assert.match(reloaded.shadowRoot.innerHTML,/<title>[^<]+Completion unconfirmed/);
 reloaded._resetHistory();
-assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
+assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 
@@ -176,7 +178,9 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
   await tick(0);assert.equal(requests.length,1);assert.equal(requests[0].msg.service_data.if_index,1);
   await card._loadRmon();assert.equal(requests.length,1);assert.equal(timers.size,0);
   reply(requests[0]);await flush();
-  assert.equal(card._historySource,"rmon");
+  assert.equal(card._historySource,"ha");
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Last successful RMON query/);
+  card._historySource="rmon";card._render(true);
   assert.match(card.shadowRoot.innerHTML,/Last successful RMON query/);
   card._rmonMetric="utilization_percent";card._render(true);
   assert.match(card._rmonMarkup(),/Utilization reported by the switch/);
@@ -185,9 +189,10 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
   assert.match(card._rmonMarkup(),/Reported utilization/);
   reply(requests[1]);await flush();
   assert.equal(card._rmonMetric,"utilization_percent");
-  card._historyPreference="ha";card._historySource="ha";
+  card._historySource="ha";
   await tick(60000);reply(requests[2],"snmp_busy");await flush();
   assert.equal(card._rmonStatus,"rmonBusy");assert.ok(card._rmon);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/SNMP busy/);
   await tick(60000);reply(requests[3]);await flush();
   assert.equal(card._historySource,"ha");
   const pending=card._loadRmon();assert.equal(requests.length,5);
@@ -200,7 +205,13 @@ const reply=(request,kind="history_observed")=>request.resolve({response:{result
   document.hidden=true;await tick(60000);assert.equal(requests.length,6);
   document.hidden=false;listeners.get("visibilitychange")();await tick(0);
   assert.equal(requests.length,7);
-  card.isConnected=false;card.disconnectedCallback();reply(requests[6]);await flush();
+  card._historySource="rmon";
+  reply(requests[6],"no_history_for_port");await flush();
+  assert.equal(card._historySource,"rmon");
+  assert.equal(card._rmonStatus,"rmonEmpty");
+  assert.match(card.shadowRoot.innerHTML,/No readable RMON history/);
+  await tick(60000);assert.equal(requests.length,8);
+  card.isConnected=false;card.disconnectedCallback();reply(requests[7]);await flush();
   assert.equal(timers.size,0);assert.equal(listeners.size,0);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """
@@ -254,10 +265,55 @@ const check=(n,id,hours)=>{
   requests[3].reject(Error("Recorder unavailable"));await flush();
   assert.equal(card._historyError,true);
   card._render(true);await flush();assert.equal(requests.length,4);
-  card.shadowRoot.getElementById("load").onclick();await flush();check(5,b.entity_id,6);
+  card.shadowRoot.getElementById("history-refresh").onclick();await flush();check(5,b.entity_id,6);
   card.isConnected=false;card.disconnectedCallback();requests[4].resolve([[]]);await flush();
   assert.equal(card._history,null);assert.equal(requests.length,5);
 })().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script, str(CARD)], check=True)
+
+    def test_history_source_controls_are_stable(self):
+        script = r"""
+global.HTMLElement=class {
+  attachShadow(){
+    const fields=new Map();
+    const tabs=["ha","rmon"].map(historySource=>({dataset:{historySource}}));
+    this.shadowRoot={innerHTML:"",tabs,querySelectorAll(selector){return selector==="[data-history-source]"?tabs:[];},
+      getElementById(id){if(!fields.has(id))fields.set(id,{});return fields.get(id);}};
+  }
+};
+global.customElements={get:()=>undefined,define:()=>{}};
+global.window={};
+const assert=require("node:assert/strict");
+const {SwitchCard}=require(process.argv[1]);
+const card=new SwitchCard();
+const m="AA:BB:CC:DD:EE:FF";
+const a={entity_id:"sensor.a",state:"up",attributes:{switch_mac:m,switch_monitoring_kind:"status",if_index:1,if_connector_present:true,interface_scope:"physical_connector",switch_port_label:"1",monitoring_refresh_status:"observed"}};
+card.setConfig({switch_mac:m});card.hass={language:"en",states:{[a.entity_id]:a}};card._render(true);
+const check=(source)=>{
+  const html=card._historyControls();
+  assert.match(html,/data-history-source="ha"/);
+  assert.match(html,/data-history-source="rmon"/);
+  assert.equal((html.match(/id="history-refresh"/g)||[]).length,1);
+  assert.doesNotMatch(html,/id="(?:load|rmon-load)"/);
+  assert.match(html,new RegExp('data-history-source="'+source+'" aria-pressed="true"'));
+  return html;
+};
+card._rmonStatus="rmonBusy";card._rmonLast=1000;
+let html=check("ha");
+assert.doesNotMatch(html,/SNMP busy|Last successful RMON query/);
+let haCalls=0,rmonCalls=0;
+card._loadHistory=()=>{haCalls++;};
+card._loadRmon=()=>{rmonCalls++;};
+card.shadowRoot.getElementById("history-refresh").onclick();
+assert.equal(haCalls,1);assert.equal(rmonCalls,0);
+card.shadowRoot.tabs[1].onclick();
+html=check("rmon");assert.match(html,/SNMP busy/);assert.match(html,/Last successful RMON query/);
+assert.doesNotMatch(card._rmonMarkup(),/No readable RMON history/);
+card.shadowRoot.getElementById("history-refresh").onclick();
+assert.equal(haCalls,1);assert.equal(rmonCalls,1);
+card._resetHistory();assert.equal(card._historySource,"rmon");check("rmon");
+card.shadowRoot.tabs[0].onclick();check("ha");
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 

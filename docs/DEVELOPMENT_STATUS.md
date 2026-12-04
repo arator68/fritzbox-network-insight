@@ -56,6 +56,8 @@
 
 - HA-Recorder-Verlauf in Switch-Karte: automatisches Laden bei sichtbarer HA-Quelle, Quellenwechsel zu HA, Port- und Zeitraumauswahl (1/6/24 h). Ein laufender Recorder-Request pro Karte; veraltete Antworten bei Auswahlwechsel/Trennung verwerfen, erneuter Render löst keine doppelten Requests aus. Fehler sichtbar, manuelles Aktualisierungssymbol für Wiederholung. Keine neue periodische Recorder-Abfrage; RMON-Aktualisierung und Backend unverändert. Frontend-Regressionen ergänzt; CI/Praxistest offen.
 
+- Switch-Karte Verlaufsbedienung: beide Quellen jederzeit auswählbar, Home Assistant initiale Standardquelle, Quellenwahl bleibt bei Portwechsel, RMON-Erfolg, leeren Daten oder belegtem SNMP erhalten. Ein gemeinsames manuelles Refresh-Symbol ruft nur die ausgewählte Quelle ab. RMON-Status und letzter erfolgreicher RMON-Abruf nur in RMON-Ansicht; bei belegtem SNMP keine irreführende Leermeldung. Automatische Abrufe und Backend unverändert. Regressionen zu Quellenwahl, Einzel-Button, Request-Routing und leeren RMON-Daten ergänzt; CI/Praxistest offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
