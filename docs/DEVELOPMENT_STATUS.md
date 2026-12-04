@@ -62,6 +62,8 @@
 
 - RMON-Neuversuch (04.12.2026): Nutzer beobachtete verzögerten, schließlich erfolgreichen automatischen Abruf bei snmp_busy. Karten-Timer verwendet bei genau diesem Status 5 s statt 60 s; erfolgreiche Abrufe und sonstige Fehler weiterhin 60 s nach Abschluss. DE/EN-Hinweis nennt die Wiederholungszeit. Keine Änderung der SNMP-Sperre, kein paralleler Request pro Karte, bestehende Portwechsel-/Sichtbarkeits-/Disconnect-Regeln bleiben. Regression prüft 5-s-Neuversuch und Rückkehr zum 60-s-Takt. CI und Praxistest offen.
 
+- FDB-Aktivitätsdiagnose (04.12.2026), Ausgangsbasis exakt dev.1723 (Rollback-Commit 7e2cdc7, Release dev.1742). Nutzer bestätigte Logbook-Testmeldung am bestehenden FDB-Zeitstempelsensor in HA-Aktivitätsdetails. Optionale Protokollierung über logbook.log je abgeschlossenem periodischen/ereignisgesteuerten FDB-Versuch, auch bei erfolglosen oder verworfenen Resultaten. Zuordnung über vorhandene Registry-Unique-ID des Refresh-Sensors je Config Entry, daher auch bei umbenannter Entität. Deutsche/englische Meldung nach HA-Systemsprache, vorhandene tatsächliche FDB-Eintragszahl/Quelle bei Erfolg, vorhandene gemessene SNMP-Gesamtdauer (nicht reine FDB-Dauer), sichere Fehlercodes bei Misserfolg. Kein Log bei fehlendem Dienst oder noch nicht registrierter Entität, kein permanentes Log bei nicht fälligen/busy Scans, keine zusätzliche Entität/Netzabfrage, unveränderte SNMP-Abfrage, Zeitstempel und Topologie; Logbook-Fehler isoliert. Manuelle Geräteerkennung nicht Bestandteil dieser ersten Erweiterung. Separate Aktivitätsereignisse, keine nachträgliche Ergänzung bestehender Zustandsereignisse. Regressionstests und Praxistest erforderlich.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
