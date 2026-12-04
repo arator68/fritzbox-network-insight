@@ -134,13 +134,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not hass.services.has_service(DOMAIN, "rmon_diagnostics"):
         async def async_rmon(call):
             return await async_rmon_diagnostics(
-                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"]
+                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"],
+                call.data.get("if_index")
             )
 
         hass.services.async_register(
             DOMAIN, "rmon_diagnostics", async_rmon,
             schema=vol.Schema({
                 vol.Optional("entry_id"): str,
+                vol.Optional("if_index"): vol.All(int, vol.Range(min=1, max=2147483647)),
                 vol.Required("mac"): str,
             }),
             supports_response=SupportsResponse.ONLY,

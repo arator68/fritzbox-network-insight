@@ -91,6 +91,16 @@ const p=h.historyPoints(rows,Date.parse("2026-01-01T00:00:00Z"),Date.parse("2026
 assert.deepEqual(p.map(x=>x.rx),[0,null,3]);
 assert.equal(h.segments(p,"rx").length,2);
 assert.equal(h.segments([{t:0,rx:1},{t:200000,rx:2}],"rx").length,2);
+assert.match(reloaded._historyControls(),/Check RMON/);
+assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
+reloaded._rmon=[{history_index:1,observed_sample_count:2,interval_seconds:60,points:[{sample_index:803,minimum_rate_mbps:7.28,utilization_percent:.73},{sample_index:804,minimum_rate_mbps:5.26,utilization_percent:.53}]}];
+reloaded._rmonControl=1;reloaded._historySource="rmon";
+assert.match(reloaded._historyControls(),/data-history-source="rmon"/);
+assert.match(reloaded._rmonMarkup(),/Minimum rate/);
+assert.match(reloaded._rmonMarkup(),/32-bit octet counters/);
+assert.doesNotMatch(reloaded._rmonMarkup(),/■ RX/);
+reloaded._resetHistory();
+assert.doesNotMatch(reloaded._historyControls(),/data-history-source="rmon"/);
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)
 

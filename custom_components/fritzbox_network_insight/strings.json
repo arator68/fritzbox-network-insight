@@ -475,6 +475,10 @@
       "name": "RMON history diagnostics",
       "description": "Read available RMON history controls and sample previews once. Does not enable or configure RMON.",
       "fields": {
+        "if_index": {
+          "name": "Interface index",
+          "description": "Optional observed ifIndex. Prepared history for this port."
+        },
         "mac": {
           "name": "MAC address",
           "description": "MAC address of a known SNMPv3-enabled switch."

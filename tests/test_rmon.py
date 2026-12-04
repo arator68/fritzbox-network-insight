@@ -63,3 +63,49 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
                                       "uint32", 2), ({}, "ambiguous"))
         self.assertEqual(m.parse_rows(base, [(base + ".1.2.3", "1")], "uint32", 2),
                          ({}, "no_valid_values"))
+
+
+    def test_graph_points_are_prepared_in_backend_and_counter_wrap_is_not_guessed(self):
+        points = m.history_points([
+            {"sample_index": 1, "interval_start_ticks": 4294961296,
+             "octets_counter32": "54573987", "utilization_raw": 73},
+            {"sample_index": 2, "interval_start_ticks": 0,
+             "octets_counter32": "0", "utilization_raw": 0},
+            {"sample_index": 5, "interval_start_ticks": 18000,
+             "octets_counter32": "100", "utilization_raw": 10001},
+        ], 60)
+        self.assertEqual(points[0]["minimum_rate_mbps"], 7.276532)
+        self.assertEqual(points[0]["utilization_percent"], .73)
+        self.assertEqual(points[1]["minimum_rate_mbps"], 0)
+        self.assertIsNone(points[2]["minimum_rate_mbps"])
+        self.assertIsNone(points[2]["utilization_percent"])
+
+    async def test_unconfigured_port_does_not_read_history_table(self):
+        calls = []
+        async def read(base, limit):
+            calls.append(base)
+            if base == m.CONTROL + ".2":
+                return [(base + ".1", m.IF_INDEX + "49153")], "ok"
+            if base == m.CONTROL + ".7":
+                return [(base + ".1", "1")], "ok"
+            return [], "empty"
+        result = await m.collect_rmon(read, if_index=49154)
+        self.assertEqual(result["result"], "no_history_for_port")
+        self.assertFalse(any(base.startswith(m.HISTORY + ".") for base in calls))
+
+    async def test_selected_port_returns_full_series_and_not_other_port(self):
+        async def read(base, limit):
+            values = {
+                m.CONTROL + ".2": [("1", m.IF_INDEX+"49153"), ("2", m.IF_INDEX+"49154")],
+                m.CONTROL + ".5": [("1", "60")],
+                m.CONTROL + ".7": [("1", "1"), ("2", "1")],
+                m.HISTORY + ".3": [(f"1.{n}", str(n*6000)) for n in range(1, 131)],
+                m.HISTORY + ".5": [(f"1.{n}", "60000000") for n in range(1, 131)],
+            }.get(base, [])
+            return [(base+"."+k, v) for k,v in values], "ok" if values else "empty"
+        result = await m.collect_rmon(read, if_index=49153)
+        self.assertEqual(len(result["history_controls"]), 1)
+        row = result["history_controls"][0]
+        self.assertEqual(len(row["points"]), 130)
+        self.assertEqual(row["points"][0]["minimum_rate_mbps"], 8)
+        self.assertEqual(len(row["sample_preview"]), 5)

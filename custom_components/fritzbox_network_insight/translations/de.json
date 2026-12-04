@@ -475,6 +475,10 @@
       "name": "RMON-Verlaufsdiagnose",
       "description": "Verfügbare RMON-Verlaufskonfigurationen und Messwertvorschau einmalig auslesen. Keine Aktivierung oder Konfiguration von RMON.",
       "fields": {
+        "if_index": {
+          "name": "Schnittstellenindex",
+          "description": "Optionaler beobachteter ifIndex. Aufbereiteter Verlauf dieses Ports."
+        },
         "mac": {
           "name": "MAC-Adresse",
           "description": "MAC-Adresse eines bekannten Switches mit aktiviertem SNMPv3."
