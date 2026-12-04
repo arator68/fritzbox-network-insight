@@ -211,7 +211,7 @@
       const rmon=this.shadowRoot.getElementById("rmon-load");if(rmon)rmon.onclick=()=>this._loadRmon();
       this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(!this._loading){this._historySource=b.dataset.historySource;this._render(true);}});
       const control=this.shadowRoot.getElementById("rmon-control");if(control)control.onchange=()=>{this._rmonControl=Number(control.value);this._render(true);};
-      const metric=this.shadowRoot.getElementById("rmon-metric");if(metric)metric.onchange=()=>{this._rmonMetric=metric.value;this._render(true);};
+      const metricSelect=this.shadowRoot.getElementById("rmon-metric");if(metricSelect)metricSelect.onchange=()=>{this._rmonMetric=metricSelect.value;this._render(true);};
       const more=this.shadowRoot.getElementById("more");if(more)more.onclick=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:this._selected},bubbles:true,composed:true}));
     }
     _historyControls(){

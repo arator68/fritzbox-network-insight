@@ -44,6 +44,8 @@
 
 - RMON Stufe 2: Switch-Karte lädt auf ausdrücklichen Klick RMON-Verlauf für ausgewählten beobachteten ifIndex via bestehender rmon_diagnostics-Aktion (optional if_index); ohne Portparameter bleibt Diagnosevorschau unverändert. Backend bereitet bis zu den begrenzten auslesbaren History-Zeilen pro gültigem Control getrennte Kurven für gemeldete Auslastung und Mindestdatenrate (Counter32 kann überlaufen, Intervall durch benachbarte TimeTicks bestätigt) vor. Keine RX/TX-Aufteilung, keine erfundenen Zeitstempel; X-Achse echte Sample-Indizes, Lücken bleiben sichtbar. RMON-Auswahl erscheint erst bei verfügbaren Messwerten, sonst bleibt HA-Verlauf erhalten. Manuelle Lade-/Wiederholungsaktion, keine periodischen Abfragen oder SETs. Mehrere History-Controls getrennt auswählbar, keine Vermischung. Bei mehreren HA-Instanzen nur eindeutig zuordenbare MAC oder explizite entry_id. Deutsch/Englisch, Regressionstests. Praxistest SG3428 130/130, Port 49153, 60 s; SG3210 leere Controls. UI-Laufzeit noch zu prüfen.
 
+- RMON-Kartenregression nach Installation: lokale Variable metric in _render überschattete die bestehende metric()-Funktion (Temporal Dead Zone); bei vorhandenen Ports brach der gesamte Render-Vorgang ab. Umbenennung in metricSelect, vollständiger Render-Regressionstest für zwei Switch-Karten in EN/DE mit Portdaten und RMON-Schaltfläche. Keine Änderung der Integrationserfassung oder der RMON-Abfrage. Erneuter Praxistest erforderlich.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

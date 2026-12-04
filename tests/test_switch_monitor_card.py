@@ -11,7 +11,7 @@ class SwitchCardTests(unittest.TestCase):
     def test_javascript_data_contract(self):
         script = r"""
 global.HTMLElement = class {
-  attachShadow(){const fields=new Map();this.shadowRoot={innerHTML:"",getElementById(id){if(!fields.has(id))fields.set(id,{});return fields.get(id);}};}
+  attachShadow(){const fields=new Map();this.shadowRoot={innerHTML:"",querySelectorAll(){return [];},getElementById(id){if(!fields.has(id))fields.set(id,{});return fields.get(id);}};}
   dispatchEvent(event){this.lastEvent=event;}
 };
 global.CustomEvent=class {constructor(type,options){this.type=type;Object.assign(this,options);}};
@@ -51,6 +51,20 @@ assert.deepEqual(saved.port_rows,[[99]]);
 const reloaded=new h.SwitchCard();
 reloaded.setConfig(saved);
 assert.equal(reloaded.config.switch_mac,h.mac(m));
+// Render the whole populated card, not just individual history helpers.
+// The RMON controls must not shadow the existing port metric function.
+reloaded.hass={language:"en",states};
+reloaded._render(true);
+assert.match(reloaded.shadowRoot.innerHTML,/Observed physical ports/);
+assert.match(reloaded.shadowRoot.innerHTML,/Traffic per port/);
+assert.match(reloaded.shadowRoot.innerHTML,/Port details/);
+assert.match(reloaded.shadowRoot.innerHTML,/Check RMON/);
+const secondCard=new h.SwitchCard();
+secondCard.setConfig({switch_mac:"00:11:22:33:44:55"});
+secondCard.hass={language:"de",states};
+secondCard._render(true);
+assert.match(secondCard.shadowRoot.innerHTML,/Erkannte physische Ports/);
+assert.match(secondCard.shadowRoot.innerHTML,/RMON prüfen/);
 const newEditor=new h.SwitchCardEditor();
 newEditor.setConfig(saved);
 newEditor.hass={language:"de",states};
