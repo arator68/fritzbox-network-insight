@@ -51,6 +51,8 @@ class FritzBoxClient:
         self.router_model: str | None = None
         self._connection = None
         self._host_scan_lock = Lock()
+        self._metrics_connection = None
+        self._metrics_lock = Lock()
         self.last_host_scan_phases: dict[str, Any] = {}
 
     def _discard_connection(self):
@@ -86,8 +88,6 @@ class FritzBoxClient:
                 model = getattr(connection, "modelname", None)
                 if isinstance(model, str) and model.strip():
                     self.router_model = model.strip()
-                # Keep the existing router-metric coverage and cadence.
-                self.router_metrics = timed("router_metrics_seconds", lambda: read_router_metrics(connection))
             except (FritzAuthorizationError, FritzSecurityError) as err:
                 self._discard_connection()
                 raise FritzBoxAuthenticationError from err
@@ -107,6 +107,36 @@ class FritzBoxClient:
                     # MAC address is the stable identity; retain the first record.
                     unique.setdefault(host["mac"], host)
             return sorted(unique.values(), key=lambda item: item["mac"])
+
+    def _discard_metrics_connection(self):
+        connection, self._metrics_connection = self._metrics_connection, None
+        if connection is not None:
+            try:
+                connection.session.close()
+            except Exception:
+                pass
+
+    def get_router_metrics(self) -> dict[str, Any]:
+        """Read independent live metrics without taking the host-list lock.
+
+        A dedicated persistent session avoids concurrent access to the host
+        connection. Return observations only; publish on the HA event loop.
+        """
+        with self._metrics_lock:
+            try:
+                if self._metrics_connection is None:
+                    self._metrics_connection = FritzConnection(
+                        address=self.host, user=self.username,
+                        password=self.password, timeout=self.timeout,
+                    )
+                result = read_router_metrics(self._metrics_connection)
+                if not result:
+                    # No valid observation: rebuild on the next regular poll.
+                    self._discard_metrics_connection()
+                return result
+            except Exception:
+                self._discard_metrics_connection()
+                raise
 
     def verify_missing_hosts(self, macs, control_mac):
         """Check only missing MACs, with a known host as positive control.

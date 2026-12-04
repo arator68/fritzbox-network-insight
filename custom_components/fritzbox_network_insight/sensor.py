@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .router_device import router_device_info, router_mac, router_display_name, prune_router_host_discovery, router_identity
 from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
+from .router_metrics_coordinator import async_start_router_monitoring
 from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .entity_id_migration import (
@@ -274,7 +275,14 @@ async def async_setup_entry(
         if new_entities:
             async_add_entities(new_entities)
 
+    @callback
+    def _add_new_router_metrics():
+        new = _router_metric_entities()
+        if new:
+            async_add_entities(new)
+
     entry.async_on_unload(coordinator.async_add_listener(_add_new_hosts))
+    async_start_router_monitoring(hass, entry, coordinator, _add_new_router_metrics)
     async_setup_switch_monitoring(hass, entry, coordinator, async_add_entities)
 
 

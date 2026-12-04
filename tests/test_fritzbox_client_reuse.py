@@ -17,7 +17,7 @@ class ClientReuseTests(unittest.TestCase):
         self.auth = type("FritzAuthorizationError", (Exception,), {})
         self.security = type("FritzSecurityError", (Exception,), {})
         self.transport = type("FritzConnectionException", (Exception,), {})
-        self.connections = [Mock(modelname="Router"), Mock(modelname="Router")]
+        self.connections = [Mock(modelname="Router"), Mock(modelname="Router"), Mock(modelname="Router")]
         self.connect = Mock(side_effect=self.connections)
         self.hosts = Mock()
         self.hosts.get_hosts_attributes.side_effect = [
@@ -41,10 +41,31 @@ class ClientReuseTests(unittest.TestCase):
         self.assertTrue(self.client.last_host_scan_phases["connection_reused"])
         self.assertNotIn("connection_setup_seconds", self.client.last_host_scan_phases)
         self.assertIn("host_list_seconds", self.client.last_host_scan_phases)
-        self.assertIn("router_metrics_seconds", self.client.last_host_scan_phases)
+        self.assertNotIn("router_metrics_seconds", self.client.last_host_scan_phases)
         self.connect.assert_called_once()
+        self.metrics.assert_not_called()
+
+    def test_metrics_use_independent_connection_and_no_host_lock(self):
+        self.client.get_hosts()
+        with self.client._host_scan_lock:
+            self.assertEqual(self.client.get_router_metrics(), {"uptime": 1})
+            self.assertEqual(self.client.get_router_metrics(), {"uptime": 2})
+        self.assertEqual(self.connect.call_count, 2)
         self.assertEqual(self.metrics.call_count, 2)
-        self.assertEqual(self.client.router_metrics, {"uptime": 2})
+        self.metrics.assert_called_with(self.connections[1])
+        self.assertEqual(self.client.router_metrics, {})
+        self.client.get_hosts()
+        self.assertEqual(self.connect.call_count, 2)
+
+    def test_missing_metrics_reconnect_without_disturbing_host_session(self):
+        self.client.get_hosts()
+        self.metrics.side_effect = [{}, {"uptime": 4}]
+        self.assertEqual(self.client.get_router_metrics(), {})
+        self.connections[1].session.close.assert_called_once()
+        self.assertEqual(self.client.get_router_metrics(), {"uptime": 4})
+        self.client.get_hosts()
+        self.assertEqual(self.connect.call_count, 3)
+        self.connections[0].session.close.assert_not_called()
 
     def test_transport_failure_discards_client_and_next_scan_reconnects(self):
         self.hosts.get_hosts_attributes.side_effect = [

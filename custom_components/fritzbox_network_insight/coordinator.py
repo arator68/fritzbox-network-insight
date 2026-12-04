@@ -17,6 +17,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .router_device import router_mac
+from .router_metrics_coordinator import RouterMetricsCoordinator
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
 from .icmp_policy import icmp_selected_devices
@@ -141,6 +142,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=DEFAULT_SCAN_INTERVAL,
         )
+        self.router_monitoring = RouterMetricsCoordinator(hass, entry, self)
 
     async def async_load_discovery_summaries(self) -> None:
         try:

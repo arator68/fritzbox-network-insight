@@ -28,6 +28,8 @@
 
 - TR-064-Performance: FritzBoxClient verwendet eine eigene langlebige FritzConnection je Router statt erneuter API-Initialisierung pro Hostscan. Frische XML-Hostliste und Routermetriken weiterhin pro Zyklus, keine geänderten Intervalle. Synchroner Lock schützt auch nach Executor-Abbruch; Auth-/Transportfehler verwerfen die Instanz, nächster Zyklus verbindet neu, keine Wiederholung innerhalb eines fehlgeschlagenen Zyklus. Fehlende-Geräte-Verifikation unverändert separat. Diagnose tr064_phases unterscheidet Verbindungsaufbau, Hostliste und Routermetriken; kein erfundener Aufbauwert bei Wiederverwendung. PySNMP-Versionsanforderung unverändert (HA 7.1.27, cryptography 50.0.2; Upstream-CFB-Fix vorhanden, HA-Pin beachten). Regressions- und Praxistest erforderlich.
 
+- Router-Messwerte vom TR-064-Hauptzyklus getrennt: unabhängiger RouterMetricsCoordinator (60 s, Config-Entry-eigener früher Start), eigene wiederverwendete TR-064-Verbindung mit eigenem Lock. Bestehende Router-Sensoren abonnieren direkt den Messwert-Coordinator; neue beobachtete Metriken werden unmittelbar registriert. Keine Wiederverwendung alter Messwerte bei Fehlern, keine Änderung der Einheiten/IDs/Quellen, Router-Metadaten weiterhin für Registry verfügbar. Gemeinsames Limit von zwei Zusatzabfragen; Router-Metriken in optional_refreshes.router_metrics diagnostiziert. ICMP und Online-/Offline-Regeln unverändert. Basiswerte 04.12.: TR-064 4,634 s (Hosts 2,688 s, Router-Metriken 1,942 s), Hauptzyklus 7,049 s; erwarteter Hauptzyklus ohne Metriken ca. 5,1 s, noch nicht im Betrieb gemessen. Separate Verbindung verursacht einmalig eigenen Aufbau.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
