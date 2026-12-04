@@ -13,14 +13,11 @@ from .device import normalize_mac
 CONTROL_INTERVAL = 900
 PORT_INTERVAL = 300
 MIN_JOB_INTERVAL = 60
-MAX_BATCH_JOBS = 5
-BATCH_BUDGET_SECONDS = 10
-MIN_READ_BUDGET_SECONDS = 2
 MAX_CACHE_AGE = 1800
 
 
 class RmonCache:
-    """One bounded sequential batch after monitoring, oldest eligible attempt first."""
+    """Read all due histories sequentially after monitoring, yielding between reads."""
 
     def __init__(self, parent):
         self.parent = parent
@@ -62,13 +59,13 @@ class RmonCache:
         return {row["if_index"] for row in result.get("history_controls", [])
                 if row.get("status") == 1 and type(row.get("if_index")) is int}
 
-    def next_job(self, now):
+    def next_job(self, now, excluded=()):
         targets = self.invalidate()
         candidates = []
         for mac in targets:
             key = (mac, None)
             last = self.attempts.get(key)
-            if last is None or now - last >= CONTROL_INTERVAL:
+            if key not in excluded and (last is None or now - last >= CONTROL_INTERVAL):
                 candidates.append((last if last is not None else -1, mac, 0, key))
             control = self.controls.get(mac)
             if control is None or now - control[0] >= MAX_CACHE_AGE:
@@ -76,7 +73,7 @@ class RmonCache:
             for index in self.ports(control[1]):
                 key = (mac, index)
                 last = self.attempts.get(key)
-                if last is None or now - last >= PORT_INTERVAL:
+                if key not in excluded and (last is None or now - last >= PORT_INTERVAL):
                     candidates.append((last if last is not None else -1, mac, index, key))
         return min(candidates)[-1] if candidates else None
 
@@ -102,24 +99,38 @@ class RmonCache:
                 hass, self.read_batch(), "fritzbox_network_insight_rmon_cache", eager_start=False)
 
     async def read_batch(self):
-        """Bound the number and duration of new reads; yield the lock per read."""
+        """Read every due job at most once per pass, including newly discovered controls."""
         started = monotonic()
         if self.closed or self.parent.snmp_topology_pending() or self.parent._snmp_scan_lock.locked():
             return
         self.last_job = started
-        deadline = started + BATCH_BUDGET_SECONDS
-        for _ in range(MAX_BATCH_JOBS):
-            if (self.closed or self.parent.snmp_topology_pending()
-                    or self.parent._snmp_scan_lock.locked()
-                    or deadline - monotonic() < MIN_READ_BUDGET_SECONDS):
+        visited = set()
+        completed = 0
+        outcome = "completed"
+        while True:
+            if self.closed:
+                outcome = "closed"
                 break
-            key = self.next_job(monotonic())
+            if self.parent.snmp_topology_pending():
+                outcome = "topology_priority"
+                break
+            if self.parent._snmp_scan_lock.locked():
+                outcome = "snmp_busy"
+                break
+            key = self.next_job(monotonic(), excluded=visited)
             if key is None:
                 break
-            if not await self.read(key, deadline=deadline):
+            visited.add(key)
+            if not await self.read(key):
+                outcome = "interrupted"
                 break
+            completed += 1
             # Allow queued topology/monitoring work to claim the released lock.
             await asyncio.sleep(0)
+        self.parent.refresh_diagnostics.record_snmp_activity(
+            "rmon_cache_batch", "cycle", result=outcome,
+            elapsed_seconds=round(monotonic()-started, 3),
+            attempted_jobs=len(visited), completed_jobs=completed)
 
     def close(self):
         self.closed = True
@@ -127,7 +138,7 @@ class RmonCache:
         if self.task is not None and not self.task.done():
             self.task.cancel()
 
-    async def read(self, key, *, deadline=None):
+    async def read(self, key):
         mac, index = key
         targets = self.invalidate()
         generation = targets.get(mac)
@@ -137,11 +148,7 @@ class RmonCache:
         ip, settings = generation
         host = dict(self.parent.data[mac])
         scan_timeout = 12 if index is None else 14
-        if deadline is not None:
-            remaining = deadline - monotonic()
-            if remaining < MIN_READ_BUDGET_SECONDS:
-                return False
-            scan_timeout = min(scan_timeout, remaining)
+        started = monotonic()
         async def session(engine, user, target):
             return await async_rmon_session(engine, user, target,
                                             if_index=index, controls_only=index is None)
@@ -176,6 +183,7 @@ class RmonCache:
                 self.history.pop(key, None)
         self.parent.refresh_diagnostics.record_snmp_activity(
             "rmon_cache", mac, result=status, if_index=index,
+            elapsed_seconds=round(monotonic()-started, 3),
             cached_ports=sum(k[0] == mac for k in self.history))
         self.notify()
         # A failed read is already rate limited per target. Stop this batch
