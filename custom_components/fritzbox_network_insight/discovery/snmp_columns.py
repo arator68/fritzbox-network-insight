@@ -39,14 +39,15 @@ async def async_read_bulk_column(engine, user, target, base, *, timeout, max_row
         return [], "snmp_error"
 
 
-async def async_read_prefer_bulk(engine, user, target, base, *, timeout, max_rows, fallback):
+async def async_read_prefer_bulk(engine, user, target, base, *, timeout, max_rows, fallback, bulk_reader=None):
     """Try bulk, then legacy GETNEXT within the original total time budget.
 
     The fallback keeps the caller's legacy limits and result semantics.
     Never combine partial bulk rows with another walk.
     """
     started = monotonic()
-    rows, status = await async_read_bulk_column(
+    reader = bulk_reader or async_read_bulk_column
+    rows, status = await reader(
         engine, user, target, base, timeout=min(2.0, timeout / 2), max_rows=max_rows)
     if status == "ok":
         return [(str(oid).lstrip(".")[len(base) + 1:], str(value))
@@ -55,3 +56,49 @@ async def async_read_prefer_bulk(engine, user, target, base, *, timeout, max_row
     if remaining <= 0:
         return None, "timeout"
     return await fallback(remaining)
+
+
+# Only these tables have identical meanings in both consumers.
+JOINT_COLUMNS = frozenset({
+    "1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.31.1.1.1.15",
+    "1.3.6.1.2.1.2.2.1.5", "1.3.6.1.2.1.2.2.1.8",
+    "1.3.6.1.2.1.17.1.4.1.2",
+})
+
+
+class JointColumns:
+    """Single-use, same-session reads; never persisted or shared across hosts."""
+
+    def __init__(self):
+        self._tasks = {}
+        self.sample_times = {}
+        self.reused = set()
+
+    async def read(self, engine, user, target, base, *, timeout, max_rows):
+        if base not in JOINT_COLUMNS:
+            return await async_read_bulk_column(
+                engine, user, target, base, timeout=timeout, max_rows=max_rows)
+
+        async def sample():
+            before = monotonic()
+            rows, status = await async_read_bulk_column(
+                engine, user, target, base, timeout=1.5, max_rows=255)
+            if status == "ok":
+                self.sample_times[base] = (before + monotonic()) / 2
+            return rows, status
+
+        task = self._tasks.get(base)
+        if task is None:
+            task = self._tasks[base] = asyncio.create_task(sample())
+        else:
+            self.reused.add(base)
+        rows, status = await asyncio.shield(task)
+        if status == "ok" and len(rows) <= max_rows:
+            return rows, status
+        return [], status if status != "ok" else "row_limit"
+
+    async def close(self):
+        for task in self._tasks.values():
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*self._tasks.values(), return_exceptions=True)

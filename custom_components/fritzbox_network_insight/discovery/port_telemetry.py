@@ -60,7 +60,7 @@ def parse_port_telemetry(
     return ports
 
 
-async def async_walk_port_column(engine: Any, user: Any, target: Any, base: str, *, timeout: float = READ_TIMEOUT) -> tuple[list[tuple[str, str]] | None, str]:
+async def async_walk_port_column(engine: Any, user: Any, target: Any, base: str, *, timeout: float = READ_TIMEOUT, bulk_reader=None) -> tuple[list[tuple[str, str]] | None, str]:
     import asyncio
     from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, walk_cmd
 
@@ -96,19 +96,19 @@ async def async_walk_port_column(engine: Any, user: Any, target: Any, base: str,
 
     return await async_read_prefer_bulk(
         engine, user, target, base, timeout=timeout, max_rows=MAX_ROWS - 1,
-        fallback=fallback)
+        fallback=fallback, bulk_reader=bulk_reader)
 
-async def async_read_if_names(engine: Any, user: Any, target: Any):
+async def async_read_if_names(engine: Any, user: Any, target: Any, *, bulk_reader=None):
     """Read shared interface identity in the shorter FDB timeout budget."""
-    return await async_walk_port_column(engine, user, target, IF_NAME, timeout=3.0)
+    return await async_walk_port_column(engine, user, target, IF_NAME, timeout=3.0, bulk_reader=bulk_reader)
 
 
-async def async_read_port_telemetry(engine: Any, user: Any, target: Any, *, shared_names=None) -> dict[str, Any]:
+async def async_read_port_telemetry(engine: Any, user: Any, target: Any, *, shared_names=None, bulk_reader=None) -> dict[str, Any]:
     """Read IF-MIB with explicit, non-sensitive failure classifications."""
     import asyncio
 
     async def walk(base):
-        return await async_walk_port_column(engine, user, target, base)
+        return await async_walk_port_column(engine, user, target, base, bulk_reader=bulk_reader)
 
     # The essential name column is read first. This also avoids four
     # simultaneous walks competing with the already-running FDB reads.

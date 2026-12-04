@@ -89,6 +89,20 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
         self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
 
+    async def test_joint_snapshot_avoids_second_scan_and_preserves_counter_time(self):
+        self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 100)})
+        self.read.return_value = snapshot(10, 100)
+        first = await self.poll()
+        self.assertEqual(set(first), {MAC, OTHER})
+        self.read.assert_awaited_once()
+        self.parent.async_join_due_snmp_monitoring.return_value = {MAC: snapshot(70, 7600)}
+        self.read.return_value = snapshot(70, 7600)
+        self.read.reset_mock()
+        second = await self.poll()
+        self.read.assert_awaited_once()
+        self.assertEqual(second[MAC]["interfaces"][1]["rx_sample_seconds"], 60)
+        self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
+
     async def test_busy_lock_waits_then_samples_without_reset(self):
         self.read.return_value = snapshot(10, 100)
         await self.poll()

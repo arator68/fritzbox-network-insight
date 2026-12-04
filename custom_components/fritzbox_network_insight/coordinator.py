@@ -618,7 +618,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 except Exception:
                     _LOGGER.exception("Could not persist switch port telemetry")
 
-    async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False) -> None:
+    async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False, monitoring_targets=None):
         """Periodically refresh configured switches; never invent physical links.
 
         Failed or incomplete walks preserve the last saved observations. The
@@ -632,6 +632,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             return
         if self._snmp_scan_lock.locked():
             return
+        monitoring_samples = {}
         async with self._snmp_scan_lock:
             self._snmp_last_attempt = monotonic()
             # Read at most two different targets concurrently, with separate
@@ -649,6 +650,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                                for mac, _ in targets}
             async def read_target(mac, host):
                 adapter = SnmpDiscoveryAdapter(configured)
+                request = (monitoring_targets or {}).get(mac)
+                if (detached and request is not None and str(request[0]) == host.get("ip_address")
+                        and request[1] == configured.get(mac)):
+                    adapter.monitoring_requested = True
                 try:
                     evidence = await asyncio.wait_for(adapter.async_discover(host), timeout=15)
                     return adapter, evidence, None
@@ -687,6 +692,34 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         await self._async_apply_automatic_snmp(
                             mac, current_host, adapter, evidence, read_error, current,
                             observed_at=observed_at, observed_monotonic=observed_monotonic)
+                        snapshot = getattr(adapter, "monitoring_snapshot", None)
+                        if (monitoring_targets and mac in monitoring_targets and evidence is not None
+                                and read_error is None and snapshot is not None
+                                and mac not in self.retired_macs):
+                            monitoring_samples[mac] = snapshot
+        return monitoring_samples
+
+    async def async_join_due_snmp_monitoring(self, targets):
+        """Join only a due, not-yet-started periodic topology scan."""
+        if not self.last_update_success or self._snmp_scan_lock.locked():
+            return {}
+        now = monotonic()
+        if self._snmp_last_attempt and now - self._snmp_last_attempt < 300:
+            return {}
+        current = {mac: dict(host) for mac, host in (self.data or {}).items()}
+        self.refresh_diagnostics.optional_begin("snmp_topology")
+        try:
+            samples = await self._async_refresh_snmp_topology(
+                current, detached=True, monitoring_targets=targets)
+        except asyncio.CancelledError:
+            self.refresh_diagnostics.optional_finish("snmp_topology", "cancelled")
+            raise
+        except Exception:
+            self.refresh_diagnostics.optional_finish("snmp_topology", "failed")
+            _LOGGER.exception("Joint periodic SNMP scan failed")
+            return {}
+        self.refresh_diagnostics.optional_finish("snmp_topology", "completed")
+        return samples or {}
 
     async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts,
                                           *, observed_at=None, observed_monotonic=None):

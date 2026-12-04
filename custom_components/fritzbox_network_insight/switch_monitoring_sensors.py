@@ -118,18 +118,29 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                     snapshot = {"result": "snmp_error"}
             return mac, target, snapshot
 
+        # A due topology scan can use the same authenticated session, but
+        # only for this monitoring request. No inter-scan cache exists.
+        join = getattr(self.parent, "async_join_due_snmp_monitoring", None)
+        joined = await join(targets) if join is not None else {}
+        samples = [(mac, targets[mac], snapshot) for mac, snapshot in joined.items()
+                   if mac in targets and self.target(mac) == targets[mac]]
+        remaining = {mac: target for mac, target in targets.items()
+                     if mac not in {item[0] for item in samples}}
+
         # A busy local lock is not a failed SNMP measurement. Wait for the
         # topology reader, with a bound so polling cannot hang indefinitely.
         lock = self.parent._snmp_scan_lock
-        try:
-            async with asyncio.timeout(SNMP_LOCK_WAIT):
-                await lock.acquire()
-        except TimeoutError:
-            return self._deferred_snapshot(targets, revision)
-        try:
-            samples = await asyncio.gather(*(sample(mac, target) for mac, target in targets.items()))
-        finally:
-            lock.release()
+        if remaining:
+            try:
+                async with asyncio.timeout(SNMP_LOCK_WAIT):
+                    await lock.acquire()
+            except TimeoutError:
+                return self._deferred_snapshot(targets, revision)
+            try:
+                samples.extend(await asyncio.gather(
+                    *(sample(mac, target) for mac, target in remaining.items())))
+            finally:
+                lock.release()
         # A concurrent main scan might have removed or changed a target.
         if revision != self._revision:
             self.history.retain(())
@@ -243,7 +254,8 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
         snapshot = self._snapshot()
         attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at"),
                       "monitoring_refresh_status": snapshot.get("monitoring_refresh_status"),
-                      "switch_mac": self._mac, "switch_monitoring_kind": self._metric}
+                      "switch_mac": self._mac, "switch_monitoring_kind": self._metric,
+                      "shared_if_mib_columns": snapshot.get("shared_if_mib_columns")}
         if self._index is not None:
             row = self._row()
             if self._metric == "status":

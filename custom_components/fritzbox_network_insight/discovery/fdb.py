@@ -129,7 +129,7 @@ def correlate_q_fdb(
     return results
 
 
-async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=None) -> dict[str, Any]:
+async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=None, bulk_reader=None) -> dict[str, Any]:
     """Walk standard MIBs with strict bounds; failures are not empty success."""
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, walk_cmd,
@@ -174,7 +174,7 @@ async def async_read_fdb(engine: Any, user: Any, target: Any, *, shared_names=No
 
         rows, _ = await async_read_prefer_bulk(
             engine, user, target, BRIDGE_PORT_IFINDEX, timeout=READ_TIMEOUT,
-            max_rows=MAX_ROWS - 1, fallback=fallback)
+            max_rows=MAX_ROWS - 1, fallback=fallback, bulk_reader=bulk_reader)
         return rows
 
     async def read_names():

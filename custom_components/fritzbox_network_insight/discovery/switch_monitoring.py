@@ -134,12 +134,14 @@ def assemble_interfaces(columns):
     return result, "ok"
 
 
-async def collect_standard_monitoring(read_scalar, read_column):
+async def collect_standard_monitoring(read_scalar, read_column, *, columns_ready=None, shared_sample_times=None):
     """Build one timestamped snapshot with independent per-column outcomes."""
     started = datetime.now(timezone.utc).isoformat()
     uptime_started = monotonic()
     uptime, uptime_status = await read_scalar(SYS_UPTIME)
     uptime_sample = monotonic()
+    if columns_ready is not None:
+        columns_ready.set()
     sample_times = {}
     values = {}
     statuses = {"sys_up_time": uptime_status}
@@ -151,7 +153,7 @@ async def collect_standard_monitoring(read_scalar, read_column):
             raw, status = await read_column(base)
             after = monotonic()
         if status == "ok":
-            sample_times[field] = (before + after) / 2
+            sample_times[field] = (shared_sample_times or {}).get(base, (before + after) / 2)
             values[field], status = parse_column(base, kind, raw)
         statuses[field] = status
 
@@ -192,6 +194,42 @@ async def collect_standard_monitoring(read_scalar, read_column):
     return result
 
 
+async def async_monitor_session(engine, user, target, *, joint=None, columns_ready=None):
+    """Measure counters and uptime inside the caller's authenticated session."""
+    from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, get_cmd
+
+    async def scalar(oid):
+        try:
+            error, status, _, bindings = await asyncio.wait_for(
+                get_cmd(engine, user, target, ContextData(), ObjectType(ObjectIdentity(oid)),
+                        lookupMib=False), COLUMN_TIMEOUT)
+            if error or status:
+                return None, "snmp_error"
+            for name, value in bindings:
+                if str(name).lstrip(".") == oid:
+                    parsed = parse_value(value, "uint32")
+                    return parsed, "ok" if parsed is not None else "no_valid_values"
+            return None, "empty"
+        except TimeoutError:
+            return None, "timeout"
+        except Exception:
+            return None, "snmp_error"
+
+    async def column(base):
+        if joint is not None:
+            rows, status = await joint.read(
+                engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
+            if status == "ok":
+                return rows, status
+            # Keep independent monitoring compatibility when the shared read fails.
+        return await async_read_bulk_column(
+            engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
+
+    return await collect_standard_monitoring(
+        scalar, column, columns_ready=columns_ready,
+        shared_sample_times=joint.sample_times if joint is not None else None)
+
+
 async def _read_monitoring(ip, settings):
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
@@ -211,28 +249,8 @@ async def _read_monitoring(ip, settings):
         target = await UdpTransportTarget.create((str(ip), 161), timeout=2, retries=0)
         engine = SnmpEngine()
 
-        async def scalar(oid):
-            try:
-                error, status, _, bindings = await asyncio.wait_for(
-                    get_cmd(engine, user, target, ContextData(), ObjectType(ObjectIdentity(oid)),
-                            lookupMib=False), COLUMN_TIMEOUT)
-                if error or status:
-                    return None, "snmp_error"
-                for name, value in bindings:
-                    if str(name).lstrip(".") == oid:
-                        parsed = parse_value(value, "uint32")
-                        return parsed, "ok" if parsed is not None else "no_valid_values"
-                return None, "empty"
-            except TimeoutError:
-                return None, "timeout"
-            except Exception:
-                return None, "snmp_error"
-
-        async def column(base):
-            return await async_read_bulk_column(
-                engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
-
-        return await asyncio.wait_for(collect_standard_monitoring(scalar, column), SCAN_TIMEOUT)
+        return await asyncio.wait_for(
+            async_monitor_session(engine, user, target), SCAN_TIMEOUT)
     except TimeoutError:
         return {"result": "timeout"}
     except Exception:
