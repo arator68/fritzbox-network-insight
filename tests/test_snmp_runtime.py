@@ -318,55 +318,25 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(created, ["test_optional_wlan", "test_optional_tplink"])
 
 
-class TopologyPriorityTests(unittest.TestCase):
-    def setUp(self):
+class ProductionDispatchTests(unittest.TestCase):
+    def test_no_legacy_priority_or_transport_lock_in_production(self):
+        obsolete = {"_snmp_scan_lock", "snmp_topology_pending",
+                    "async_join_due_snmp_monitoring"}
+        for path in ROOT.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertFalse(any(
+                    (isinstance(node, ast.Attribute) and node.attr in obsolete)
+                    or (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and node.name in obsolete)
+                    for node in ast.walk(tree)))
+
+    def test_coordinator_uses_dispatcher_without_legacy_guard(self):
         tree = ast.parse((ROOT / "coordinator.py").read_text())
-        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
-                   and node.name == "FritzBoxDataUpdateCoordinator")
-        fn = next(node for node in cls.body if isinstance(node, ast.FunctionDef)
-                  and node.name == "snmp_topology_pending")
-        self.now = 1000
-        ns = {"monotonic": lambda: self.now}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<priority>", "exec"), ns)
-        self.mac = "00:11:22:33:44:55"
-        self.hosts = {self.mac: {"ip_address": "192.168.1.2"}}
-        self.c = SimpleNamespace(
-            last_update_success=True, data=self.hosts,
-            entry=SimpleNamespace(options={"snmp_devices": {self.mac: {"enabled": True}}}),
-            _snmp_last_attempt=900, _optional_tasks={},
-            _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[])))
-        self.pending = ns[fn.name].__get__(self.c)
-
-    def test_periodic_event_and_pending_task_reserve_slot(self):
-        self.assertFalse(self.pending())
-        self.c._snmp_last_attempt = 700
-        self.assertTrue(self.pending())
-        self.c._snmp_last_attempt = 0
-        self.assertTrue(self.pending())
-        self.c._snmp_last_attempt = 900
-        self.c._optional_tasks["snmp_topology"] = SimpleNamespace(done=lambda: False)
-        self.assertTrue(self.pending())
-        self.c._optional_tasks["snmp_topology"] = SimpleNamespace(done=lambda: True)
-        self.assertFalse(self.pending())
-        self.c._topology_refresh.due_switches.return_value = [self.mac]
-        self.assertTrue(self.pending())
-
-    def test_no_reservation_for_invalid_or_disabled_targets(self):
-        self.c._snmp_last_attempt = 0
-        self.c.last_update_success = False
-        self.assertFalse(self.pending())
-        self.c.last_update_success = True
-        self.c.entry.options["snmp_devices"][self.mac]["enabled"] = False
-        self.assertFalse(self.pending())
-        self.c.entry.options["snmp_devices"][self.mac]["enabled"] = True
-        self.hosts["other"] = {"ip_address": "192.168.1.2"}
-        self.assertFalse(self.pending())
-        self.hosts.pop("other")
-        self.hosts[self.mac].pop("ip_address")
-        self.assertFalse(self.pending())
-        self.hosts.clear()
-        self.assertFalse(self.pending())
-
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == "SnmpDispatch"]
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("guard", {kw.arg for kw in calls[0].keywords})
 
 class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
     async def test_targeted_refresh_updates_fdb_without_replacing_identity_or_global_timer(self):
