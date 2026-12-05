@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .const import DOMAIN
 from .rmon_cache import RmonCache
+from .switch_port_devices import PortDeviceProjection
 from .discovery.switch_monitoring import _read_monitoring, select_target
 from .switch_monitoring_model import (
     CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP,
@@ -61,6 +62,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self.parent = parent
         self.entry = entry
         self.history = CounterHistory()
+        self._port_devices = PortDeviceProjection()
         # Generation only in memory; no settings or secrets in published data.
         self._generations = {}
         self._last_observed = {}
@@ -70,6 +72,26 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self._startup_attempts = 0
         self._startup_finished = False
         self._startup_deferred = False
+
+    def port_devices(self, mac, index):
+        """Read existing topology evidence; never trigger discovery."""
+        snapshot = (self.data or {}).get(mac, {})
+        if (snapshot.get("monitoring_refresh_status") != "observed"
+                or not self.parent.last_update_success):
+            return None
+        interfaces = snapshot.get("interfaces", {})
+        row = interfaces.get(index, {})
+        if row.get("if_oper_status") != "up" or row.get("interface_scope") != "physical_connector":
+            return None
+        records = self.parent.refresh_diagnostics.records
+        # These are last observed neighbors, not real-time cable detection.
+        lldp_ok = records.get("snmp", {}).get(mac, {}).get("result") == "success"
+        fdb_ok = records.get("fdb", {}).get(mac, {}).get("result") == "success"
+        if not (lldp_ok or fdb_ok):
+            return None
+        return self._port_devices.get(
+            self.parent.get_combined_topology_snapshot(), mac, interfaces,
+            interface_labels(interfaces), lldp_ok=lldp_ok, fdb_ok=fdb_ok).get(index)
 
     def target(self, mac):
         host = (self.parent.data or {}).get(mac, {})
@@ -98,6 +120,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._revision += 1
             for mac in invalid:
                 self.history.forget(mac)
+                self._port_devices.forget(mac)
                 self._generations.pop(mac, None)
                 self._last_observed.pop(mac, None)
             self.data = {mac: value for mac, value in previous.items() if mac not in invalid}
@@ -236,6 +259,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         for mac, target, snapshot in samples:
             if self.target(mac) != target:
                 self.history.forget(mac)
+                self._port_devices.forget(mac)
                 self._generations.pop(mac, None)
                 self._last_observed.pop(mac, None)
                 continue
@@ -348,6 +372,11 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
                 attributes.update(row)
                 if self._attr_translation_key == "switch_physical_port":
                     attributes["switch_port_label"] = self._attr_translation_placeholders["port"]
+                if row.get("interface_scope") == "physical_connector":
+                    try:
+                        attributes["port_devices"] = self.coordinator.port_devices(self._mac, self._index)
+                    except Exception:
+                        _LOGGER.debug("Optional port device projection unavailable", exc_info=True)
             else:
                 attributes.update({key: row.get(key) for key in
                                    ("if_index", "if_name", "if_description", "interface_scope",
