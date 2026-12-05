@@ -66,8 +66,17 @@ const s={state:"up",attributes:{monitoring_refresh_status:"observed",port_device
     lldp:{count:1,devices:[{mac:"A",name:"Switch A"}]},
     fdb:{count:3,devices:[{mac:"B",name:"NAS"}]}
 }}};
-assert.equal(portDeviceTooltip(s,"de"),"Zuletzt beobachteter LLDP-Nachbar: Switch A\nÜber Port erreichbare Geräte (FDB): NAS (+2 weitere)");
-assert.match(portDeviceTooltip(s,"en"),/Last observed LLDP neighbor: Switch A/);
+assert.equal(portDeviceTooltip(s,"de"),"Zuletzt beobachteter LLDP-Nachbar: Switch A\nWeitere über diesen Port erreichbare Geräte (FDB): 3");
+assert.equal(portDeviceTooltip(s,"en"),"Last observed LLDP neighbor: Switch A\nAdditional devices reachable via port (FDB): 3");
+const fdbOnly={...s,attributes:{...s.attributes,port_devices:{fdb:s.attributes.port_devices.fdb}}};
+assert.equal(portDeviceTooltip(fdbOnly,"de"),"Über Port erreichbare Geräte (FDB): NAS (+2 weitere)");
+assert.equal(portDeviceTooltip(fdbOnly,"en"),"Devices reachable via port (FDB): NAS (+2 more)");
+const directOnly={...s,attributes:{...s.attributes,port_devices:{lldp:s.attributes.port_devices.lldp,fdb:{count:0,devices:[]}}}};
+assert.equal(portDeviceTooltip(directOnly,"de"),"Zuletzt beobachteter LLDP-Nachbar: Switch A");
+const multiple={...s,attributes:{...s.attributes,port_devices:{...s.attributes.port_devices,lldp:{count:2,devices:[{name:"Switch A"},{name:"Switch B"}]}}}};
+assert.equal(portDeviceTooltip(multiple,"de"),"Zuletzt beobachtete LLDP-Nachbarn: Switch A, Switch B\nÜber Port erreichbare Geräte (FDB): NAS (+2 weitere)");
+const invalidNeighbor={...s,attributes:{...s.attributes,port_devices:{...s.attributes.port_devices,lldp:{count:1,devices:[]}}}};
+assert.equal(portDeviceTooltip(invalidNeighbor,"de"),"Über Port erreichbare Geräte (FDB): NAS (+2 weitere)");
 assert.equal(portDeviceTooltip({...s,state:"down"},"de"),"Kein aktiver Link");
 assert.equal(portDeviceTooltip({...s,attributes:{...s.attributes,monitoring_refresh_status:"deferred_snmp_busy"}},"de"),"Gerät unbekannt");
 assert.equal(portDeviceTooltip({...s,attributes:{monitoring_refresh_status:"observed"}},"en"),"Device unknown");
