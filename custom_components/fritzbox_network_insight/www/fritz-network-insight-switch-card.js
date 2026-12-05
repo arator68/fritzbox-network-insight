@@ -10,8 +10,8 @@
     de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", configure:"Switch im Karteneditor auswählen und Dashboard speichern.", switchLabel:"Switch", titleLabel:"Titel", columnsLabel:"Spalten", historyLabel:"Verlaufszeitraum",animateLeds:"Port-LEDs animieren",ledHint:"Blinken zeigt Datenverkehr der letzten Messung, keine Echtzeitpakete.", unavailableSwitch:"Konfigurierter Switch (derzeit nicht verfügbar)", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", waiting:"Switch-Daten werden erwartet …", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung",heldRate:"Monitoring zurückgestellt – letzte gemessene Datenraten (nicht aktuell)", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Betriebszeit", uptimeHint:"SNMP sysUpTime – Zeit seit der letzten Initialisierung des Managementsystems", missing:"Nicht gemeldet",rmonWaiting:"Zentral erfasster RMON-Verlauf wird erwartet …",rmonEntry:"Kein eindeutig überwachter Switch gefunden.",rmonConnection:"Verbindung zum RMON-Speicher nicht verfügbar.",rmonCached:"Letzte RMON-Abfrage",rmonCheck:"RMON prüfen",rmonLoad:"RMON neu laden",rmonEmpty:"Kein lesbarer RMON-Verlauf für diesen Port.",rmonNoControls:"Keine lesbare RMON-Aufzeichnungskonfiguration.",rmonNoPort:"Keine RMON-Aufzeichnung für diesen Port konfiguriert.",rmonInactive:"Keine aktive RMON-Aufzeichnung für diesen Port.",rmonRowLimit:"RMON-Aufzeichnung überschreitet die sichere Lesegrenze.",rmonReadFailed:"RMON-Messwerte unvollständig oder nicht lesbar.",rmonBusy:"SNMP belegt. Neuer Versuch in 5 Sekunden.",rmonLast:"Letzte erfolgreiche RMON-Abfrage",rmonRefreshing:"RMON wird aktualisiert …",rmonUtilHint:"Vom Switch gemeldete Auslastung. Keine RX/TX-Trennung.",rmonError:"RMON-Verlauf konnte nicht gelesen werden.",rmonMin:"Mindestdatenrate",rmonUtil:"Gemeldete Auslastung",rmonHint:"32-Bit-Octet-Zähler können überlaufen; nur Mindestdatenrate. Keine RX/TX-Trennung.",rmonSamples:"Messungen",rmonIndex:"Messungsnummer",rmonControl:"Aufzeichnung",rmonHA:"Home Assistant",rmonMissing:"Keine gültigen Werte für diese Messgröße.",rmonSeconds:"s",histMin:"Min.",histMean:"Mittelwert",histMax:"Max.",histPeriod:"Zeitraum",histEstimated:"Rekonstruierter Intervallbeginn (SNMP-Uptime)",histTime:"Uhrzeit",histValid:"Gültige Messungen",histUncertain:"Unsichere Intervalle",histIncomplete:"Intervallabschluss unbestätigt",histGap:"Intervallabstand unklar"}
   };
   const PORT_DEVICE_TEXT={
-    de:{direct:"Zuletzt beobachteter LLDP-Nachbar",neighbors:"Zuletzt beobachtete LLDP-Nachbarn",reachable:"Über Port erreichbare Geräte (FDB)",unknown:"Gerät unbekannt",down:"Kein aktiver Link",more:"weitere"},
-    en:{direct:"Last observed LLDP neighbor",neighbors:"Last observed LLDP neighbors",reachable:"Devices reachable via port (FDB)",unknown:"Device unknown",down:"No active link",more:"more"}
+    de:{direct:"Zuletzt beobachteter LLDP-Nachbar",neighbors:"Zuletzt beobachtete LLDP-Nachbarn",reachable:"Über Port erreichbare Geräte (FDB)",additional:"Weitere über diesen Port erreichbare Geräte (FDB)",unknown:"Gerät unbekannt",down:"Kein aktiver Link",more:"weitere"},
+    en:{direct:"Last observed LLDP neighbor",neighbors:"Last observed LLDP neighbors",reachable:"Devices reachable via port (FDB)",additional:"Additional devices reachable via port (FDB)",unknown:"Device unknown",down:"No active link",more:"more"}
   };
   function portDeviceTooltip(s, language){
     const t=PORT_DEVICE_TEXT[language]||PORT_DEVICE_TEXT.en;
@@ -28,7 +28,14 @@
       parts.push(label+": "+names.join(", ")+(more>0?" (+"+more+" "+t.more+")":""));
     };
     append(data?.lldp?.count===1?t.direct:t.neighbors,data?.lldp);
-    append(t.reachable,data?.fdb);
+    // The backend already separates LLDP neighbors from other FDB devices.
+    // With one named neighbor, show only the reported count of additional devices.
+    if(data?.lldp?.count===1&&parts.length===1){
+      if(Number.isInteger(data?.fdb?.count)&&data.fdb.count>0)
+        parts.push(t.additional+": "+data.fdb.count);
+    }else{
+      append(t.reachable,data?.fdb);
+    }
     return parts.join("\n")||t.unknown;
   }
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
