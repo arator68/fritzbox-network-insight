@@ -391,6 +391,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the configured integration entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if coordinator is not None:
+            await coordinator.snmp_dispatch.close()
         health_hub = hass.data.get(HEALTH_HUB)
         if health_hub is not None:
             await health_hub.async_remove(entry.entry_id)
