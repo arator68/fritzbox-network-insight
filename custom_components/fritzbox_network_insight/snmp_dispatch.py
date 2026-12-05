@@ -79,7 +79,10 @@ class SnmpDispatch:
         self._wake.set()
         await self.core.close()
         if self._pump is not None:
-            await asyncio.shield(self._pump)
+            # A config-entry task may already have been cancelled by HA.
+            # gather consumes its terminal cancellation without suppressing
+            # cancellation of this close caller.
+            await asyncio.shield(asyncio.gather(self._pump, return_exceptions=True))
 
     def snapshot(self):
         return self.core.snapshot()
