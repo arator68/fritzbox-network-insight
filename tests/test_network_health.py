@@ -233,6 +233,65 @@ class NetworkHealthTests(unittest.TestCase):
         history.retain(())
         self.assertEqual(reading(1720, "down")["observed_seconds"], 0)
 
+    def test_topology_conflicts_use_existing_graph_and_current_mesh_only(self):
+        spec = importlib.util.spec_from_file_location(
+            "health_topology", COMP / "network_health_topology.py")
+        topology = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(topology)
+        hosts = {"A": {"name": "Client"}, "B": {"name": "Repeater B"},
+                 "C": {"name": "Repeater C"}}
+        conflict = {"reason": "multiple_wlan_parents", "client_mac": "A",
+                    "candidate_parent_macs": ["C", "B", "B"]}
+        medium = {"reason": "unknown_mesh_medium", "link": {
+            "source_mac": "B", "target_mac": "C", "link_type": "other",
+            "link_state": "CONNECTED"}}
+        graph = {"conflicts": [conflict, conflict, medium,
+            {"reason": "unknown_mesh_medium", "link": {
+                "source_mac": "A", "target_mac": "B", "link_state": "DISCONNECTED"}},
+            {"reason": "unsupported_reason"}],
+            "reachability": [{"source_mac": "B", "target_mac": "A"},
+                             {"source_mac": "C", "target_mac": "A"}]}
+        freshness = {"items": [{"source": "mesh", "target": "router",
+                                "status": "fresh", "result": "success"}]}
+        def project(g=graph, fresh=freshness, scan=True):
+            return topology.build_topology_health(hosts, g, fresh, scan, unresolved_count=2)
+        result = project()
+        self.assertEqual((result["status"], result["warning"], result["info"], result["unresolved"]),
+                         ("warning", 1, 1, 2))
+        self.assertEqual(result["items"][0]["parents"], [
+            {"mac": "B", "name": "Repeater B"}, {"mac": "C", "name": "Repeater C"}])
+        self.assertEqual(result["items"][1]["severity"], "info")
+        self.assertEqual(project({"conflicts": [], "reachability": graph["reachability"]})["warning"], 0)
+        self.assertEqual(project({"conflicts": []})["status"], "info")
+        self.assertEqual(topology.build_topology_health(
+            hosts, {"conflicts": []}, freshness, True, unresolved_count=0)["status"], "ok")
+        for state, outcome in (("stale", "success"), ("fresh", "failed"), ("pending", "pending")):
+            invalid = {"items": [{"source": "mesh", "target": "router",
+                                  "status": state, "result": outcome}]}
+            self.assertEqual(project(fresh=invalid)["status"], "unknown")
+            self.assertIsNone(project(fresh=invalid)["warning"])
+        self.assertEqual(project(scan=False)["items"], [])
+        self.assertEqual(project(g=None)["status"], "unknown")
+        class Coordinator:
+            def __init__(self):
+                self.snapshot = {"mesh_unresolved_link_count": 0}
+                self.calls = 0
+            def get_combined_topology_snapshot(self):
+                return self.snapshot
+            def get_internal_topology_graph(self):
+                self.calls += 1
+                return graph
+        coordinator = Coordinator()
+        cache = topology.TopologyConflictCache()
+        cache.project(coordinator, hosts, freshness, True)
+        cache.project(coordinator, hosts, freshness, True)
+        self.assertEqual(coordinator.calls, 1)
+        cache.project(coordinator, hosts, freshness, False)
+        self.assertEqual(coordinator.calls, 1)
+        coordinator.snapshot = {"mesh_unresolved_link_count": 1}
+        cache.project(coordinator, hosts, freshness, True)
+        self.assertEqual(coordinator.calls, 2)
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -305,6 +364,16 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   card.setConfig({entry_id:"one",...off,show_link_stability_tile:true});
   assert.match(card.shadowRoot.innerHTML,/Link stability/);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
+  assert.equal(subs.length,1);
+  health.topology_conflicts={status:"warning",warning:1,info:0,unresolved:0,items:[{name:"Client",reason:"multiple_wlan_parents",severity:"warning",parents:[{name:"Repeater B"},{name:"Repeater C"}]}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_topology_conflicts_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Multiple Wi-Fi access points reported/);
+  assert.match(card.shadowRoot.innerHTML,/Repeater B, Repeater C/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_topology_conflicts_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/Topology conflicts/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Repeater B/);
   assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});
   assert.match(card.shadowRoot.innerHTML,/Last reported values/);
