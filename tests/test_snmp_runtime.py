@@ -237,6 +237,60 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(applied.await_args.kwargs["observed_monotonic"], 1000)
         self.assertFalse(c._snmp_scan_lock.locked())
 
+    async def test_host_cycle_can_read_while_periodic_application_waits_for_lifecycle(self):
+        from typing import Any
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_refresh_snmp_topology")
+        mac = "02:00:00:00:00:01"
+        ip = "192.168.1.2"
+        hosts = {mac: {"mac": mac, "ip_address": ip}}
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def read(host):
+            self.assertTrue(c._snmp_scan_lock.locked())
+            entered.set()
+            await release.wait()
+            return object()
+
+        applied = AsyncMock()
+        ns = dispatch_namespace({"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
+              "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read),
+              "collect_fdb_activity": Mock(), "async_log_fdb_cycle": AsyncMock()})
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<lifecycle lock order>", "exec"), ns)
+        c = SimpleNamespace(
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
+            _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            _device_lifecycle_lock=asyncio.Lock(), last_update_success=True,
+            data=hosts, discovery_results={}, fdb_observations={}, refresh_diagnostics=RefreshDiagnostics(),
+            _topology_refresh=SimpleNamespace(note_attempt=Mock()),
+            _async_apply_automatic_snmp=applied)
+        attach_dispatch(self, c)
+        periodic = asyncio.create_task(ns["_async_refresh_snmp_topology"](c, hosts, detached=True))
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            async with c._device_lifecycle_lock:
+                # The host cycle needs another read while it owns lifecycle.
+                live = AsyncMock(return_value="live")
+                request = asyncio.create_task(c.snmp_dispatch.submit(scheduler.Job(
+                    "live", scheduler.Kind.LIVE_PORT, (ip,), 1000, 6, live, lambda: True)))
+                await asyncio.sleep(0)
+                release.set()
+                result = await asyncio.wait_for(request, 1)
+                self.assertEqual(result.value, "live")
+                applied.assert_not_awaited()
+            await asyncio.wait_for(periodic, 1)
+        finally:
+            release.set()
+            if not periodic.done():
+                periodic.cancel()
+                await asyncio.gather(periodic, return_exceptions=True)
+        applied.assert_awaited_once()
+        self.assertFalse(c._snmp_scan_lock.locked())
+
     async def test_optional_tasks_are_not_duplicated_or_awaited_by_scheduler(self):
         tree = ast.parse((ROOT / "coordinator.py").read_text())
         cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
