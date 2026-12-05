@@ -1314,7 +1314,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._port_status_monitor.reconcile(
                     indexed, self.discovery_results, self.fdb_observations)
                 await self._port_status_monitor.async_update(
-                    indexed, configured if isinstance(configured, dict) else {}, self._port_selected())
+                    indexed, configured if isinstance(configured, dict) else {}, self._port_selected(),
+                    dispatch=self.snmp_dispatch,
+                    current_settings=lambda mac: self.entry.options.get("snmp_devices", {}).get(mac))
             except Exception:
                 _LOGGER.debug("Optional switch port status diagnostics unavailable", exc_info=True)
         self._apply_device_status(indexed)
