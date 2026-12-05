@@ -173,3 +173,9 @@ The entry-scoped HA Store retains at most 500 episodes, preserving open episodes
 ## Screenshots / Bildschirmfotos
 
 Practical development-build examples from Home Assistant, 5 December 2026. Local hostnames have been anonymized; the interface is German. / Praxisbeispiele aus dem Entwicklungsstand vom 05.12.2026. Lokale Gerätenamen wurden anonymisiert; die Oberfläche ist deutsch.
+
+## Local timestamps / Lokale Zeitstempel
+
+DE: Alle Mess-, Erfolgs- und Erkennungszeitpunkte der Gesundheitsübersicht werden wie im Switch Monitor mit vollständigem Datum einschließlich Jahr, Uhrzeit und Sekunden angezeigt. Die Home-Assistant-Profiloptionen für Sprache/Region, Datumsreihenfolge, Uhrzeitformat sowie lokale oder Server-Zeitzone werden berücksichtigt. Auch Warnungsvorgänge über einen Jahreswechsel bleiben eindeutig zuordenbar. Gespeicherte Zeitstempel und Backend-Bewertungen ändern sich dadurch nicht.
+
+EN: All observation, success and detection timestamps in Network Health use the same formatting as Switch Monitor, including the full year and seconds. Home Assistant profile language/region, date order, clock format and local/server time zone are respected. Warning episodes spanning a year boundary remain unambiguous. Stored timestamps and backend assessments are unchanged.

@@ -442,7 +442,8 @@ global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
 global.customElements={get:()=>undefined,define:()=>{}};
 global.window={};
 const assert=require("node:assert/strict");
-const {HealthCard,HealthCardEditor,DISPLAY_OPTIONS}=require(process.argv[1]);
+const {HealthCard,HealthCardEditor,DISPLAY_OPTIONS,formatTimestamp}=require(process.argv[1]);
+const {formatTimestamp:switchTimestamp}=require(require("node:path").join(require("node:path").dirname(process.argv[1]),"fritz-network-insight-switch-card.js"));
 const subs=[];
 const connection={subscribeMessage:(receive,msg)=>new Promise(resolve=>{
   const sub={receive,msg,stop:0};sub.resolve=()=>resolve(()=>sub.stop++);subs.push(sub);
@@ -460,6 +461,37 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   card.hass={connection,language:"en"};
   assert.equal(subs.length,1);assert.match(card.shadowRoot.innerHTML,/Network components/);
   const off=Object.fromEntries(DISPLAY_OPTIONS.map(key=>[key,false]));
+  const stamp="2026-12-05T12:39:28.123456+00:00";
+  const prefs=(language,zone,time_format="language",date_format="language")=>({
+    connection,language,locale:{language,time_zone:"server",time_format,date_format},config:{time_zone:zone}
+  });
+  const cases=[
+    [prefs("de-DE","Europe/Berlin","24"),"05.12.2026, 13:39:28"],
+    [prefs("en-US","America/New_York","12"),"12/05/2026, 07:39:28 AM"],
+    [prefs("en-GB","Europe/London","24"),"05/12/2026, 12:39:28"],
+    [prefs("en-US","UTC","24","YMD"),"2026/12/05, 12:39:28"]
+  ];
+  for(const [profile,expected] of cases){
+    assert.equal(formatTimestamp(stamp,profile),expected);
+    assert.equal(formatTimestamp(stamp,profile),switchTimestamp(stamp,profile));
+  }
+  assert.equal(formatTimestamp("2026-07-05T12:39:28Z",cases[0][0]),"05.07.2026, 14:39:28");
+  for(const bad of [null,undefined,"","invalid",NaN])assert.equal(formatTimestamp(bad,cases[0][0]),"—");
+  const local={...cases[0][0],locale:{...cases[0][0].locale,time_zone:"local"}};
+  assert.equal(formatTimestamp(stamp,local),switchTimestamp(stamp,local));
+  const fdb=health.fdb;
+  health.fdb={items:[{name:"Switch FDB",result:"success",last_success:stamp}],total:1,successful:1};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_fdb_details:true});
+  for(const [profile,expected] of cases){
+    card.hass=profile;
+    assert.ok(card.shadowRoot.innerHTML.includes(expected));
+    assert.equal(subs.length,1);
+  }
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/2026-12-05T12:39:28/);
+  health.fdb=fdb;
+  subs[0].receive({network_health:health});
+  card.hass={connection,language:"en"};
   card.setConfig({entry_id:"one",...off});
   assert.equal(subs.length,1);
   assert.match(card.shadowRoot.innerHTML,/No display sections selected/);
@@ -537,6 +569,19 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.match(card.shadowRoot.innerHTML,/Time between detections: 60 s/);
   assert.match(card.shadowRoot.innerHTML,/What happened\?/);
   assert.match(card.shadowRoot.innerHTML,/RX errors: 3/);
+  card.hass=cases[0][0];
+  assert.ok(card.shadowRoot.innerHTML.includes("05.12.2026, 11:00:00"));
+  assert.ok(card.shadowRoot.innerHTML.includes("05.12.2026, 11:01:00"));
+  // A resolved episode spanning a year boundary must retain both years.
+  health.history.items[0].started_at="2025-12-31T22:59:00Z";
+  health.history.items[0].changed_at="2026-01-01T00:01:00Z";
+  subs[0].receive({network_health:health});
+  assert.ok(card.shadowRoot.innerHTML.includes("31.12.2025, 23:59:00"));
+  assert.ok(card.shadowRoot.innerHTML.includes("01.01.2026, 01:01:00"));
+  card.hass=cases[1][0];
+  assert.ok(card.shadowRoot.innerHTML.includes("12/31/2025, 05:59:00 PM"));
+  assert.equal(subs.length,1);
+  card.hass={connection,language:"en"};
   assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
   card.setConfig({entry_id:"one",...off,show_history_tile:true});
   assert.match(card.shadowRoot.innerHTML,/Health history/);

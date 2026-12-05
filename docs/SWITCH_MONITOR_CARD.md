@@ -114,3 +114,9 @@ The development card was tested in Home Assistant with the SG3428 and SG3210, in
 ### Startup
 
 Initial monitoring is requested as soon as a verified target is available, without blocking HA setup. Until actual port data arrive, the configured switch displays a neutral waiting message and its known backend name where available. No persisted rates are presented as live measurements.
+
+## Local timestamps and deferred uptime / Lokale Zeitstempel und Betriebszeit
+
+DE: Messzeitpunkte in Portdetails, Tooltips, dem Hinweis bei zurückgestellter Abfrage und den Verlaufsanzeigen folgen den Home-Assistant-Profiloptionen für Sprache/Region, Datumsreihenfolge, Uhrzeitformat und lokale bzw. Server-Zeitzone. Sekunden werden ohne Mikrosekunden angezeigt; die Backend-Zeitstempel bleiben unverändert. Bei einer explizit zurückgestellten Messung bleibt auch die vom Backend bereitgestellte letzte SNMP-Agent-Betriebszeit sichtbar, mit Hinweis „nicht aktuell“ und ursprünglichem Messzeitpunkt. Keine Hochrechnung oder lokale Zwischenspeicherung; bei fehlender, fehlerhafter oder abgelaufener Messung wird kein alter Wert angezeigt.
+
+EN: Observation timestamps in port details, tooltips, deferred-poll notices and history displays follow the Home Assistant profile language/region, date order, clock format and local/server time zone. Full timestamps show seconds without microseconds; backend timestamps are unchanged. During an explicitly deferred sample, the last backend-retained SNMP agent uptime remains visible, labeled as not current with the original observation timestamp. No extrapolation or local caching of measurements; missing, failed or expired samples do not show a previous uptime.
