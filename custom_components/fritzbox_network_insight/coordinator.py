@@ -430,7 +430,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def record_switch_monitoring_response(self, mac, target, response: SnmpResponse) -> None:
         """Accept only current switch targets; apply on the normal host refresh."""
         hosts = self.data or {}
-        ip, generation = target
+        address, generation = target
+        ip = str(address) if address is not None else ""
         host = hosts.get(mac, {})
         configured = self.entry.options.get("snmp_devices", {})
         settings = configured.get(mac) if isinstance(configured, dict) else None
