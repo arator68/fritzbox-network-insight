@@ -292,6 +292,70 @@ class NetworkHealthTests(unittest.TestCase):
         cache.project(coordinator, hosts, freshness, True)
         self.assertEqual(coordinator.calls, 2)
 
+    def test_rmon_health_requires_contiguous_current_completed_buckets(self):
+        from copy import deepcopy
+        from types import SimpleNamespace
+        spec = importlib.util.spec_from_file_location(
+            "health_rmon", COMP / "network_health_rmon.py")
+        rmon = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rmon)
+        now = 1760000000000
+        def recording(values, index=1):
+            return {"status": 1, "history_index": index, "if_index": 7,
+                    "data_source": "1.3.6.1.2.1.2.2.1.1.7", "interval_seconds": 60,
+                    "time_axis": "estimated_sys_uptime", "time_diagnostics": {"result": "ok"},
+                    "history_columns": {"utilization_raw": "ok"},
+                    "points": [{"sample_index": i+1, "timestamp_ms": now-(len(values)-i)*60000,
+                                "time_quality": "ok", "utilization_percent": value}
+                               for i, value in enumerate(values)]}
+        high = recording([80, 81, 92, 83, 84])
+        self.assertEqual(rmon.assess_control(high, now)["status"], "warning")
+        self.assertEqual(rmon.assess_control(high, now)["coverage_seconds"], 300)
+        self.assertEqual(rmon.assess_control(recording([1, 0, 0, 0, 99]), now)["status"], "ok")
+        self.assertEqual(rmon.assess_control(recording([99, 99]), now)["status"], "unknown")
+        zero = rmon.assess_control(recording([0]*5), now)
+        self.assertEqual((zero["status"], zero["mean_percent"]), ("ok", 0))
+        self.assertIsNone(rmon.assess_control(high, now+661000))
+        self.assertIsNone(rmon.assess_control(high, now-1))
+        gap = deepcopy(high)
+        gap["points"].pop(2)
+        self.assertEqual(rmon.assess_control(gap, now)["status"], "unknown")
+        bad = deepcopy(high)
+        bad["points"][-1]["utilization_percent"] = None
+        self.assertIsNone(rmon.assess_control(bad, now))
+        bad = deepcopy(high)
+        bad["history_columns"]["utilization_raw"] = "timeout"
+        self.assertIsNone(rmon.assess_control(bad, now))
+        bad = deepcopy(high)
+        bad["time_axis"] = "sample_index"
+        self.assertIsNone(rmon.assess_control(bad, now))
+        trailing = deepcopy(high)
+        trailing["points"].append({"time_quality": "completion_unconfirmed"})
+        self.assertEqual(rmon.assess_control(trailing, now)["status"], "warning")
+        hosts = {"A": {"device_type": "switch", "name": "Switch A"},
+                 "B": {"device_type": "switch"}, "C": {"device_type": "switch"}}
+        controls = {"result": "controls_observed",
+                    "columns": {"data_source": "ok", "status": "ok"},
+                    "history_controls": [high]}
+        cache = SimpleNamespace(closed=False, targets=lambda: {"A": "generation", "B": "generation"},
+            generations={"A": "generation", "B": "generation"},
+            controls={"A": (1000, controls), "B": (1000, {**controls, "history_controls": []})},
+            attempts={}, history={("A", 7): (1000, {"result": "history_observed",
+                "time_diagnostics": {"anchor_result": "ok"}, "history_controls": [high]})})
+        monitor = {"A": {"monitoring_refresh_status": "observed",
+                         "interfaces": {7: {"if_name": "Port 7"}}}}
+        def project():
+            return rmon.build_rmon_health(hosts, monitor, {"A", "B", "C"}, True,
+                cache, now_mono=1100, now_ms=now, control_max_age=1800)
+        result = project()
+        self.assertEqual((result["warning"], result["without_controls"], result["unknown_switches"]), (1, 1, 1))
+        self.assertEqual(result["items"][0]["interface"], "Port 7")
+        cache.attempts[("A", 7)] = 1050
+        self.assertEqual(project()["unknown"], 1)
+        cache.attempts.clear()
+        cache.generations["A"] = "old generation"
+        self.assertEqual(project()["unknown_switches"], 2)
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -374,6 +438,17 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   card.setConfig({entry_id:"one",...off,show_topology_conflicts_tile:true});
   assert.match(card.shadowRoot.innerHTML,/Topology conflicts/);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/Repeater B/);
+  assert.equal(subs.length,1);
+  health.rmon_utilization={status:"warning",total:1,warning:1,unknown:0,unknown_switches:0,without_controls:0,threshold_percent:80,window_seconds:300,items:[{name:"Switch A",interface:"Port 7",status:"warning",latest_percent:84,peak_percent:92,mean_percent:84,coverage_seconds:300}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_rmon_utilization_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Switch A/);
+  assert.match(card.shadowRoot.innerHTML,/Latest interval: 84 %/);
+  assert.match(card.shadowRoot.innerHTML,/Minimum window: 5 min/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_rmon_utilization_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/RMON port utilization/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
   assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});
   assert.match(card.shadowRoot.innerHTML,/Last reported values/);

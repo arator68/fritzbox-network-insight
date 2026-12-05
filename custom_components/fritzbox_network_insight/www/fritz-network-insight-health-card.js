@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile","show_rmon_utilization_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details","show_rmon_utilization_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -50,6 +50,15 @@
     EDITOR_TEXT[l].show_topology_conflicts_tile=TOPO_TEXT[l].title;
     EDITOR_TEXT[l].show_topology_conflicts_details=TOPO_TEXT[l].title;
     TEXT[l].topology_conflicts=TOPO_TEXT[l].title;
+  }
+  const RMON_HEALTH_TEXT={
+    de:{title:"RMON-Portauslastung",warning:"Hohe Auslastung",ok:"Keine anhaltend hohe Last",unknown:"Unbekannt",threshold:"Warngrenze",window:"Mindestzeitfenster",coverage:"Ausgewertete Messdauer",latest:"Letztes Intervall",peak:"Maximum",mean:"Mittelwert",end:"Messzeitraum bis",without_controls:"Switches ohne aktive RMON-Verläufe",unknown_switches:"Switches ohne aktuelle RMON-Daten",scope:"Nur validierte, zusammenhängende RMON-Intervalle; Auslastung je Messintervall, keine Momentanwerte",none:"Keine auswertbaren RMON-Verläufe"},
+    en:{title:"RMON port utilization",warning:"High utilization",ok:"No sustained high load",unknown:"Unknown",threshold:"Warning threshold",window:"Minimum window",coverage:"Evaluated sample duration",latest:"Latest interval",peak:"Maximum",mean:"Mean",end:"Measurement period end",without_controls:"Switches without active RMON histories",unknown_switches:"Switches without current RMON data",scope:"Validated contiguous RMON intervals only; utilization per interval, not instantaneous values",none:"No assessable RMON histories"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_rmon_utilization_tile=RMON_HEALTH_TEXT[l].title;
+    EDITOR_TEXT[l].show_rmon_utilization_details=RMON_HEALTH_TEXT[l].title;
+    TEXT[l].rmon_utilization=RMON_HEALTH_TEXT[l].title;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -110,7 +119,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts,rh=d.rmon_utilization;
+        const rt=key=>esc(RMON_HEALTH_TEXT[l][key]||RMON_HEALTH_TEXT[l].unknown);
         const tt=key=>esc(TOPO_TEXT[l][key]||TOPO_TEXT[l].unknown);
         const lt=key=>esc(LINK_TEXT[l][key]||key);
         const ft=key=>esc(FRESH_TEXT[l][key]||key);
@@ -126,6 +136,7 @@
         if(show("show_freshness_tile"))tiles.push(tile("freshness",fr?ratio(fr.stale,fr.total):"—",fr?ft("stale")+" · "+ft("fresh")+": "+esc(fr.fresh)+" · "+ft("pending")+": "+esc(fr.pending)+" · "+ft("unknown")+": "+esc(fr.unknown):ft("unknown")));
         if(show("show_link_stability_tile"))tiles.push(tile("link_stability",ls?ratio(ls.warning,ls.total):"—",ls?lt("warning")+" · "+lt("observing")+": "+esc(ls.observing)+" · "+lt("unknown")+": "+esc(ls.unknown)+" · "+lt("switches")+": "+esc(ls.unknown_switches):lt("unknown")));
         if(show("show_topology_conflicts_tile"))tiles.push(tile("topology_conflicts",tc?.status==="unknown"||!tc?"—":'<span class="result '+(tc.status==="warning"?"warn":tc.status==="ok"?"ok":"neutral")+'">'+esc(tc.warning)+'</span>',tc?tt(tc.status)+" · "+tt("info")+": "+esc(tc.info)+" · "+tt("unresolved")+": "+esc(tc.unresolved):tt("unknown")));
+        if(show("show_rmon_utilization_tile"))tiles.push(tile("rmon_utilization",rh&&rh.total?'<span class="result '+(rh.status==="warning"?"warn":rh.status==="ok"?"ok":"neutral")+'">'+ratio(rh.warning,rh.total)+'</span>':"—",rh?rt("warning")+" · "+rt("unknown")+": "+esc(rh.unknown)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches):rt("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -176,6 +187,17 @@
           body+='<section><h3>'+tt("title")+'</h3><small>'+tt("scope")+'</small>'+
             (tc&&tc.status!=="unknown"?'<small>'+tt("unresolved")+": "+esc(tc.unresolved)+'</small>':"")+
             (items||tt(tc?.status||"unknown"))+'</section>';
+        }
+        if(show("show_rmon_utilization_details")){
+          const items=(rh?.items||[]).map(x=>{
+            const state='<span class="result '+(x.status==="warning"?"warn":x.status==="ok"?"ok":"neutral")+'">'+rt(x.status)+'</span>';
+            const percent=value=>value==null?"—":esc(value)+" %";
+            const note=[rt("latest")+": "+percent(x.latest_percent),rt("peak")+": "+percent(x.peak_percent),rt("mean")+": "+percent(x.mean_percent),rt("coverage")+": "+(x.coverage_seconds==null?"—":esc(x.coverage_seconds)+" s"),x.period_end_ms!=null?rt("end")+": "+esc(this._date(new Date(x.period_end_ms).toISOString())):""].filter(Boolean).join(" · ");
+            return row(esc(x.name)+" · "+esc(x.interface||("ifIndex "+x.if_index)),state,note);
+          }).join("");
+          body+='<section><h3>'+rt("title")+'</h3><small>'+rt("scope")+'</small>'+
+            (rh?'<small>'+rt("threshold")+": "+esc(rh.threshold_percent)+" % · "+rt("window")+": "+esc(rh.window_seconds/60)+" min</small><small>"+rt("without_controls")+": "+esc(rh.without_controls)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches)+"</small>":"")+
+            (items||rt("none"))+'</section>';
         }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';

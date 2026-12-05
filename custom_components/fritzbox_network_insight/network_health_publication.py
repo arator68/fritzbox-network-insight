@@ -1,6 +1,7 @@
 """Passive Network Health publication, separate from topology and polling."""
 from copy import deepcopy
 from datetime import datetime, timezone
+from time import monotonic
 import logging
 from collections.abc import Mapping
 
@@ -15,6 +16,8 @@ from .network_health_view import build_health_view, build_link_health
 from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
 from .network_health_freshness import build_freshness
 from .network_health_topology import TopologyConflictCache, build_topology_health
+from .network_health_rmon import build_rmon_health
+from .rmon_cache import MAX_CACHE_AGE
 from .router_device import router_mac
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +56,17 @@ def build_snapshot(coordinator, topology_cache=None):
         # A diagnostic projection must not suppress the other health sections.
         _LOGGER.exception("Network Health topology conflict projection failed")
         health["topology_conflicts"] = build_topology_health(hosts, None, health["freshness"], scan_ok)
+    try:
+        health["rmon_utilization"] = build_rmon_health(
+            hosts, monitoring, enabled, scan_ok, getattr(coordinator, "rmon_cache", None),
+            now_mono=monotonic(), now_ms=int(datetime.now(timezone.utc).timestamp() * 1000),
+            control_max_age=MAX_CACHE_AGE)
+    except Exception:
+        # Keep unrelated health sections available if the cache cannot be projected.
+        _LOGGER.exception("Network Health RMON utilization projection failed")
+        health["rmon_utilization"] = build_rmon_health(
+            hosts, {}, enabled, False, None, now_mono=0, now_ms=0,
+            control_max_age=MAX_CACHE_AGE)
     return {"network_health": health}
 
 
