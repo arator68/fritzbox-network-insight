@@ -676,6 +676,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         monitoring_samples = {}
         activity_rows = []
         attempted = False
+        completed_reads = {}
 
         def current_target(mac, host):
             current = (self.data or {}) if detached else hosts
@@ -694,7 +695,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             if not attempted:
                 self._snmp_last_attempt = monotonic()
                 attempted = True
-            self.refresh_diagnostics.attempt("snmp", mac)
+            attempt_stamp = self.refresh_diagnostics.attempt("snmp", mac)
             self._topology_refresh.note_attempt(mac, monotonic())
             adapter = SnmpDiscoveryAdapter(configured)
             request = (monitoring_targets or {}).get(mac)
@@ -716,7 +717,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 "elapsed_seconds": round(monotonic()-started, 3),
                 "result": "success" if evidence is not None else
                           "timeout" if isinstance(error, TimeoutError) else "failed"})
-            return adapter, evidence, error, stamp, started
+            reading = (adapter, evidence, error, stamp, started, attempt_stamp)
+            completed_reads[mac] = reading
+            return reading
 
         for offset in range(0, len(targets), 2):
             batch = targets[offset:offset+2]
@@ -731,16 +734,29 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 due=now, budget=18, operation=read_group,
                 current=lambda group=batch: any(current_target(mac, host) for mac, host in group)))
             if outcome.status != Status.SUCCESS:
-                # A deferred/invalidated job is not a failed network attempt.
+                # The whole group may have overrun while draining a single
+                # slow worker. Do not report the healthy peer as an SNMP
+                # failure, and never manufacture a failure for queued work.
                 for mac, host in batch:
-                    if current_target(mac, host) and outcome.status in {Status.TIMEOUT, Status.FAILED}:
-                        self.refresh_diagnostics.finish("snmp", mac, result="failed",
+                    reading = completed_reads.get(mac)
+                    if reading is None:
+                        continue
+                    adapter, evidence, error, stamp, started, attempt_stamp = reading
+                    latest = self.refresh_diagnostics.records.get("snmp", {}).get(mac, {})
+                    if latest.get("last_attempt") != attempt_stamp:
+                        continue
+                    result = "failed" if error is not None else "discarded"
+                    self.refresh_diagnostics.finish("snmp", mac, result=result,
+                        phase="snmp_request", reason=outcome.status.value)
+                    if host.get("device_type") == "switch" or mac in self.fdb_observations:
+                        self.refresh_diagnostics.attempt("fdb", mac)
+                        self.refresh_diagnostics.finish("fdb", mac, result=result,
                             phase="snmp_request", reason=outcome.status.value)
                 continue
             for (mac, host), reading in zip(batch, outcome.value):
                 if reading is None:
                     continue
-                adapter, evidence, read_error, observed_at, observed_monotonic = reading
+                adapter, evidence, read_error, observed_at, observed_monotonic, attempt_stamp = reading
                 if not detached:
                     await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts,
                                                           activity_rows=activity_rows)
@@ -749,9 +765,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 # The host cycle may await an event/live-port job while it
                 # holds the lifecycle lock, so never await it in the pump.
                 async with self._device_lifecycle_lock:
+                    latest = self.refresh_diagnostics.records.get("snmp", {}).get(mac, {})
+                    superseded = latest.get("last_attempt") != attempt_stamp
                     if (not 0 <= monotonic() - observed_monotonic < 60
-                            or not current_target(mac, host)):
-                        self.refresh_diagnostics.finish("snmp", mac, result="discarded")
+                            or not current_target(mac, host) or superseded):
+                        if not superseded:
+                            self.refresh_diagnostics.finish("snmp", mac, result="discarded")
                         if host.get("device_type") == "switch" or mac in self.fdb_observations:
                             collect_fdb_activity(activity_rows, mac, host, adapter, "periodic",
                                 "discarded", {}, reason="target_or_snapshot_changed",
