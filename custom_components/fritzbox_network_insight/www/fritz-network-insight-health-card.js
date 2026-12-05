@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile","show_rmon_utilization_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details","show_rmon_utilization_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile","show_rmon_utilization_tile","show_history_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details","show_rmon_utilization_details","show_history_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -59,6 +59,15 @@
     EDITOR_TEXT[l].show_rmon_utilization_tile=RMON_HEALTH_TEXT[l].title;
     EDITOR_TEXT[l].show_rmon_utilization_details=RMON_HEALTH_TEXT[l].title;
     TEXT[l].rmon_utilization=RMON_HEALTH_TEXT[l].title;
+  }
+  const HISTORY_TEXT={
+    de:{title:"Gesundheitsverlauf",active:"Aktiv",unconfirmed:"Nicht überprüfbar",resolved:"Behoben",unknown:"Unbekannt",started:"Erkannt am",changed:"Letzte Zustandsänderung",duration:"Zeit zwischen Meldungen",gap:"Messunterbrechung · Dauer nicht sicher bestimmbar",details:"Was ist passiert?",scope:"Nur Zustandsänderungen bereits erkannter Warnungen · Zeitpunkte der Erkennung",none:"Noch keine erkannten Warnungsvorgänge",storage:"Verlauf wird derzeit nur im Arbeitsspeicher gehalten",capacity:"Speichergrenze für offene Vorgänge erreicht",limit:"Angezeigte Vorgänge",router_query:"FRITZ!Box-Abfrage fehlgeschlagen",component_offline:"Netzwerkkomponente offline",fdb_query:"FDB-Abfrage fehlgeschlagen",weak_wifi:"Schwaches WLAN-Signal",port_health:"Portfehler und Discards",freshness:"Veraltete Daten",link_stability:"Häufige Link-Wechsel",topology_conflicts:"Topologiekonflikte",rmon_utilization:"Anhaltend hohe RMON-Auslastung",router:"FRITZ!Box",result:"Abfrageergebnis",value:"Signal",source:"Datenquelle",last_success:"Letzter Erfolg",changes:"Beobachtete Link-Wechsel",warning:"Warnungen",devices:"Betroffene Geräte",parents:"Zugangspunkte",latest_percent:"Letztes Intervall",peak_percent:"Maximum",mean_percent:"Mittelwert",coverage_seconds:"Messdauer"},
+    en:{title:"Health history",active:"Active",unconfirmed:"Unconfirmed",resolved:"Resolved",unknown:"Unknown",started:"Detected at",changed:"Last state change",duration:"Time between detections",gap:"Observation gap · duration cannot be established reliably",details:"What happened?",scope:"State changes of detected warnings only · detection timestamps",none:"No warning episodes detected yet",storage:"History is currently held in memory only",capacity:"Open episode storage limit reached",limit:"Displayed episodes",router_query:"FRITZ!Box query failed",component_offline:"Network component offline",fdb_query:"FDB query failed",weak_wifi:"Weak Wi-Fi signal",port_health:"Port errors and discards",freshness:"Stale data",link_stability:"Frequent link changes",topology_conflicts:"Topology conflicts",rmon_utilization:"Sustained high RMON utilization",router:"FRITZ!Box",result:"Query result",value:"Signal",source:"Data source",last_success:"Last success",changes:"Observed link changes",warning:"Warnings",devices:"Affected devices",parents:"Access points",latest_percent:"Latest interval",peak_percent:"Maximum",mean_percent:"Mean",coverage_seconds:"Sample duration"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_history_tile=HISTORY_TEXT[l].title;
+    EDITOR_TEXT[l].show_history_details=HISTORY_TEXT[l].title;
+    TEXT[l].history=HISTORY_TEXT[l].title;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -119,7 +128,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts,rh=d.rmon_utilization;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts,rh=d.rmon_utilization,hh=d.history;
+        const ht=key=>esc(HISTORY_TEXT[l][key]||HISTORY_TEXT[l].unknown);
         const rt=key=>esc(RMON_HEALTH_TEXT[l][key]||RMON_HEALTH_TEXT[l].unknown);
         const tt=key=>esc(TOPO_TEXT[l][key]||TOPO_TEXT[l].unknown);
         const lt=key=>esc(LINK_TEXT[l][key]||key);
@@ -137,6 +147,7 @@
         if(show("show_link_stability_tile"))tiles.push(tile("link_stability",ls?ratio(ls.warning,ls.total):"—",ls?lt("warning")+" · "+lt("observing")+": "+esc(ls.observing)+" · "+lt("unknown")+": "+esc(ls.unknown)+" · "+lt("switches")+": "+esc(ls.unknown_switches):lt("unknown")));
         if(show("show_topology_conflicts_tile"))tiles.push(tile("topology_conflicts",tc?.status==="unknown"||!tc?"—":'<span class="result '+(tc.status==="warning"?"warn":tc.status==="ok"?"ok":"neutral")+'">'+esc(tc.warning)+'</span>',tc?tt(tc.status)+" · "+tt("info")+": "+esc(tc.info)+" · "+tt("unresolved")+": "+esc(tc.unresolved):tt("unknown")));
         if(show("show_rmon_utilization_tile"))tiles.push(tile("rmon_utilization",rh&&rh.total?'<span class="result '+(rh.status==="warning"?"warn":rh.status==="ok"?"ok":"neutral")+'">'+ratio(rh.warning,rh.total)+'</span>':"—",rh?rt("warning")+" · "+rt("unknown")+": "+esc(rh.unknown)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches):rt("unknown")));
+        if(show("show_history_tile"))tiles.push(tile("history",hh?'<span class="result '+(hh.active?"warn":hh.unconfirmed?"neutral":"ok")+'">'+esc(hh.active)+'</span>':"—",hh?ht("active")+" · "+ht("unconfirmed")+": "+esc(hh.unconfirmed)+" · "+ht("resolved")+": "+esc(hh.resolved):ht("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -199,13 +210,29 @@
             (rh?'<small>'+rt("threshold")+": "+esc(rh.threshold_percent)+" % · "+rt("window")+": "+esc(rh.window_seconds/60)+" min</small><small>"+rt("without_controls")+": "+esc(rh.without_controls)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches)+"</small>":"")+
             (items||rt("none"))+'</section>';
         }
+        if(show("show_history_details")){
+          const items=(hh?.items||[]).map(x=>{
+            const state='<span class="result '+(x.state==="active"?"warn":x.state==="resolved"?"ok":"neutral")+'">'+ht(x.state)+'</span>';
+            const target=x.target==="router"?ht("router"):esc(x.name);
+            const details=Object.entries(x.details||{}).filter(([key])=>key!=="unit").map(([key,v])=>{
+              const label=key.startsWith("if_")||key==="dot3_fcs_errors"?pt(key):ht(key);
+              const value=key==="result"?t(v):key==="source"?t(v==="wlan"?"wlan_source":v==="fdb"?"fdb":v):key==="last_success"?esc(this._date(v)):esc(v)+(key.endsWith("_percent")?" %":key==="coverage_seconds"?" s":key==="value"?" "+esc(x.details.unit||""):"");
+              return label+": "+value;
+            }).join(" · ");
+            const note=[ht("started")+": "+esc(this._date(x.started_at)),ht("changed")+": "+esc(this._date(x.changed_at)),x.duration_seconds!=null?ht("duration")+": "+esc(x.duration_seconds)+" s":"",x.gap?ht("gap"):""].filter(Boolean).join(" · ");
+            return '<div class="history-episode">'+row(target+(x.interface?" · "+esc(x.interface):"")+" · "+ht(x.category),state,note)+(details?'<small>'+ht("details")+" "+details+'</small>':"")+'</div>';
+          }).join("");
+          body+='<section><h3>'+ht("title")+'</h3><small>'+ht("scope")+'</small>'+
+            (hh?'<small>'+ht("limit")+": "+esc(hh.items.length)+" / "+esc(hh.total)+'</small>'+(!hh.persistent?'<p class="notice">'+ht("storage")+'</p>':"")+(hh.capacity_reached?'<p class="notice">'+ht("capacity")+'</p>':""):"")+
+            (items||ht(hh?"none":"unknown"))+'</section>';
+        }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
       }
       this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><h2>'+esc(this.config.title||TEXT[l].title)+'</h2>'+body+'</ha-card>';
     }
   }
-  const STYLE=`:host{display:block}ha-card{padding:16px;background:#091925;color:#e5f1fb;border:1px solid #245167;border-radius:16px;box-sizing:border-box}h2,h3{color:#00c4ef;margin:0 0 10px}h2{font-size:20px}h3{font-size:15px}small,.muted{color:#a0bdce;font-size:12px}small{display:block}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.tile,section{background:#102838;border:1px solid #245167;border-radius:10px;padding:12px;min-width:0}.tile strong{display:block;font-size:22px;margin:6px 0;overflow-wrap:anywhere}section{margin:12px 0}.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #245167;overflow-wrap:anywhere}.item:last-child{border-bottom:0}.item>div:last-child{text-align:right}.result{font-weight:600}.ok{color:#65df86}.warn,.notice{color:#e8bc5c}.neutral{color:#a0bdce}@media(max-width:600px){ha-card{padding:10px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:8px}.tile strong{font-size:18px}}`;
+  const STYLE=`:host{display:block}ha-card{padding:16px;background:#091925;color:#e5f1fb;border:1px solid #245167;border-radius:16px;box-sizing:border-box}h2,h3{color:#00c4ef;margin:0 0 10px}h2{font-size:20px}h3{font-size:15px}small,.muted{color:#a0bdce;font-size:12px}small{display:block}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.tile,section{background:#102838;border:1px solid #245167;border-radius:10px;padding:12px;min-width:0}.tile strong{display:block;font-size:22px;margin:6px 0;overflow-wrap:anywhere}section{margin:12px 0}.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #245167;overflow-wrap:anywhere}.item:last-child{border-bottom:0}.history-episode{padding:0 0 8px;border-bottom:1px solid #245167}.history-episode:last-child{border-bottom:0}.history-episode>.item{border-bottom:0}.item>div:last-child{text-align:right}.result{font-weight:600}.ok{color:#65df86}.warn,.notice{color:#e8bc5c}.neutral{color:#a0bdce}@media(max-width:600px){ha-card{padding:10px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:8px}.tile strong{font-size:18px}}`;
   class HealthCardEditor extends HTMLElement {
     setConfig(config){this._config={...config};this._render();this._loadEntries();}
     set hass(hass){

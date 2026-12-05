@@ -356,6 +356,86 @@ class NetworkHealthTests(unittest.TestCase):
         cache.generations["A"] = "old generation"
         self.assertEqual(project()["unknown_switches"], 2)
 
+    def test_history_transitions_restart_and_capacity(self):
+        from datetime import datetime, timedelta, timezone
+        from copy import deepcopy
+        spec = importlib.util.spec_from_file_location(
+            "health_history", COMP / "network_health_history.py")
+        history = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(history)
+        start = datetime(2026, 12, 5, 10, tzinfo=timezone.utc)
+        h = history.HealthHistory()
+        def obs(status, name="Switch A"):
+            return history.collect_observations({"host_scan_ok": True,
+                "port_health": {"items": [{"mac": "A", "name": name, "if_index": 1,
+                    "interface": "Port 1", "status": status, "counters": {
+                        "if_in_errors": {"delta": 3}}}]}}, {})
+        self.assertTrue(h.observe(obs("warning"), start))
+        self.assertFalse(h.observe(obs("warning", "Renamed"), start + timedelta(seconds=60)))
+        self.assertEqual(h.snapshot()["total"], 1)
+        self.assertEqual(h.snapshot()["items"][0]["details"], {"if_in_errors": 3})
+        self.assertTrue(h.observe({}, start + timedelta(seconds=120)))
+        self.assertEqual(h.snapshot()["unconfirmed"], 1)
+        self.assertFalse(h.observe(obs("unknown"), start + timedelta(seconds=180)))
+        self.assertTrue(h.observe(obs("warning"), start + timedelta(seconds=240)))
+        self.assertEqual(h.snapshot()["total"], 1)
+        self.assertTrue(h.observe(obs("ok"), start + timedelta(seconds=300)))
+        item = h.snapshot()["items"][0]
+        self.assertEqual(item["state"], "resolved")
+        self.assertTrue(item["gap"])
+        self.assertNotIn("duration_seconds", item)
+        self.assertTrue(h.observe(obs("warning"), start + timedelta(seconds=360)))
+        self.assertTrue(h.observe(obs("ok"), start + timedelta(seconds=420)))
+        self.assertEqual(h.snapshot()["items"][0]["duration_seconds"], 60)
+        h.observe(obs("warning"), start + timedelta(seconds=480))
+        restored = history.HealthHistory(deepcopy(h.records))
+        self.assertEqual(restored.snapshot()["unconfirmed"], 1)
+        self.assertTrue(restored.observe(obs("warning"), start + timedelta(seconds=540)))
+        self.assertEqual(restored.snapshot()["total"], 3)
+        restored.observe(obs("ok"), start + timedelta(seconds=600))
+        self.assertNotIn("duration_seconds", restored.snapshot()["items"][0])
+        self.assertEqual(history.sanitize_records([{"category": [], "state": {}}]), [])
+        history.MAX_EPISODES = 2
+        limited = history.HealthHistory()
+        for i in range(3):
+            limited.observe(obs("warning"), start + timedelta(seconds=i*120))
+            limited.observe(obs("ok"), start + timedelta(seconds=i*120+60))
+        self.assertEqual(limited.snapshot()["total"], 2)
+        self.assertEqual(limited.snapshot()["resolved"], 2)
+
+    def test_history_collects_explicit_evidence_only(self):
+        spec = importlib.util.spec_from_file_location(
+            "health_history", COMP / "network_health_history.py")
+        history = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(history)
+        health = {"host_scan_ok": True, "router": {"result": "failed"},
+                  "components": {"items": [{"mac": "A", "online": False}, {"mac": "B", "online": None}]},
+                  "fdb": {"items": [{"mac": "A", "result": "incomplete"}, {"mac": "B", "result": "pending"}]},
+                  "wlan": {"items": [{"mac": "W", "value": -85, "unit": "dBm"}]},
+                  "freshness": {"items": [{"source": "mesh", "target": "router", "status": "stale"},
+                                            {"source": "fdb", "target": "A", "status": "fresh", "result": "failed"}]},
+                  "link_stability": {"items": [{"mac": "A", "if_index": 2, "status": "observing"}]},
+                  "rmon_utilization": {"items": [{"mac": "A", "if_index": 3, "status": "warning",
+                                                  "latest_percent": 85, "coverage_seconds": 300}]},
+                  "topology_conflicts": {"status": "unknown"}}
+        signals = {"W": {"quality": "poor", "observation": {"value": -85}},
+                   "G": {"quality": "good", "observation": {"value": -55}},
+                   "M": {"quality": "good", "observation": {"value": None}}}
+        rows = history.collect_observations(health, signals)
+        self.assertEqual(rows["router_query", "router", ""]["status"], "warning")
+        self.assertEqual(rows["component_offline", "A", ""]["status"], "warning")
+        self.assertNotIn(("component_offline", "B", ""), rows)
+        self.assertNotIn(("fdb_query", "B", ""), rows)
+        self.assertEqual(rows["weak_wifi", "W", ""]["status"], "warning")
+        self.assertEqual(rows["weak_wifi", "G", ""]["status"], "ok")
+        self.assertNotIn(("weak_wifi", "M", ""), rows)
+        self.assertNotIn(("freshness", "A", "fdb"), rows)
+        self.assertNotIn(("link_stability", "A", "2"), rows)
+        self.assertEqual(rows["rmon_utilization", "A", "3"]["status"], "warning")
+        self.assertNotIn(("topology_conflicts", "router", ""), rows)
+        self.assertNotIn(("weak_wifi", "W", ""), history.collect_observations(
+            {**health, "host_scan_ok": False}, signals))
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -448,6 +528,18 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
   card.setConfig({entry_id:"one",...off,show_rmon_utilization_tile:true});
   assert.match(card.shadowRoot.innerHTML,/RMON port utilization/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
+  assert.equal(subs.length,1);
+  health.history={persistent:true,total:1,active:0,unconfirmed:0,resolved:1,items:[{category:"port_health",target:"A",name:"Switch A",interface:"Port 7",state:"resolved",started_at:"2026-12-05T10:00:00+00:00",changed_at:"2026-12-05T10:01:00+00:00",duration_seconds:60,gap:false,details:{if_in_errors:3}}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_history_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Switch A/);
+  assert.match(card.shadowRoot.innerHTML,/Time between detections: 60 s/);
+  assert.match(card.shadowRoot.innerHTML,/What happened\?/);
+  assert.match(card.shadowRoot.innerHTML,/RX errors: 3/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_history_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/Health history/);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
   assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});
