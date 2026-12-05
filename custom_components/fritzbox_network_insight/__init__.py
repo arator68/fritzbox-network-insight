@@ -26,7 +26,7 @@ from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
 from .network_center_publication import async_register_network_center
-from .network_health_publication import async_register_network_health
+from .network_health_publication import async_register_network_health, HEALTH_HUB
 from .rmon_publication import async_register_rmon, RMON_HUB
 
 _LOGGER = logging.getLogger(__name__)
@@ -354,7 +354,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
     async_register_network_center(hass, coordinator)
     async_register_rmon(hass, coordinator)
-    async_register_network_health(hass, coordinator)
+    await async_register_network_health(hass, coordinator)
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 
@@ -391,6 +391,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the configured integration entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        health_hub = hass.data.get(HEALTH_HUB)
+        if health_hub is not None:
+            await health_hub.async_remove(entry.entry_id)
         hub = hass.data.get("_fritzbox_network_insight_network_center_hub")
         if hub is not None:
             hub.remove(entry.entry_id)
@@ -430,6 +433,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.discovery_results.{entry.entry_id}",
         f"{DOMAIN}.switch_ports.{entry.entry_id}",
         f"{DOMAIN}.dns_identity.{entry.entry_id}",
+        f"{DOMAIN}.health_history.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()
