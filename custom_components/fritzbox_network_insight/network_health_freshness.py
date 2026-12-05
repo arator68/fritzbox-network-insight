@@ -57,6 +57,9 @@ def build_freshness(hosts, records, enabled_snmp, now):
             items.append({"source": source, "target": target,
                           "name": host.get("display_name") or host.get("name") or target,
                           "status": status, "pending": result == "pending",
+                          "result": result if isinstance(result, str) and result in {
+                              "success", "pending", "failed", "no_response", "no_observations",
+                              "discarded", "incomplete", "not_accepted", "mac_not_verified"} else "unknown",
                           "empty": empty, "last_success": last if age is not None else None,
                           "interval_seconds": period, "limit_seconds": limit})
     return {"total": len(items), **{status: sum(x["status"] == status for x in items)
