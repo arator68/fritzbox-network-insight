@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network
 spec = importlib.util.spec_from_file_location("switch_monitoring_model_coordinator", ROOT / "switch_monitoring_model.py")
 model = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(model)
+port_spec = importlib.util.spec_from_file_location("switch_port_devices_coordinator", ROOT / "switch_port_devices.py")
+port_devices = importlib.util.module_from_spec(port_spec)
+port_spec.loader.exec_module(port_devices)
 MAC = "00:11:22:33:44:55"
 OTHER = "00:11:22:33:44:66"
 THIRD = "00:11:22:33:44:77"
@@ -63,7 +66,8 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             return self.parent, host["ip_address"], dict(settings), None
 
         ns = {"DataUpdateCoordinator": FakeCoordinator, "callback": lambda f: f,
-              "CounterHistory": model.CounterHistory, "_LOGGER": logging.getLogger(__name__),
+              "CounterHistory": model.CounterHistory, "PortDeviceProjection": port_devices.PortDeviceProjection,
+              "interface_labels": model.interface_labels, "_LOGGER": logging.getLogger(__name__),
               "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
               "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
               "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,

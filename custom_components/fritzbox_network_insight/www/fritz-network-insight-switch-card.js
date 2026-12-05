@@ -9,6 +9,35 @@
     en: {title:"Switch Monitor", choose:"Choose a monitored switch", configure:"Choose the switch in the card editor and save the dashboard.", switchLabel:"Switch", titleLabel:"Title", columnsLabel:"Columns", historyLabel:"History period",animateLeds:"Animate port LEDs",ledHint:"Blinking indicates traffic in the last measurement, not live packets.", unavailableSwitch:"Configured switch (not currently available)", empty:"No current physical-port observations. Configure SNMP monitoring and check availability.", waiting:"Waiting for switch measurements…", active:"Active ports", rx:"RX", tx:"TX", activity:"Traffic per port", rate:"Rate", util:"Utilization", details:"Port details", history:"Traffic history", load:"Load history", loading:"Loading history…", noHistory:"No recorded rate observations for this period.", historyError:"History unavailable. Check Recorder and your permissions.", open:"Open entity", unknown:"Unknown", down:"Down", up:"Up", other:"Other / unknown", speed:"Speed", duplex:"Duplex", errors:"Errors RX / TX", discards:"Discards RX / TX", fcs:"FCS errors", observed:"Observed", scope:"Observed physical ports", logical:"Other interfaces", status:"Status", stale:"Deferred / no fresh sample",heldRate:"Monitoring deferred — last measured rates (not current)", select:"Select a port", noRate:"No measured rates", hour:"h", source:"SNMP observations · No inferred cabling", uptime:"Uptime", uptimeHint:"SNMP sysUpTime — time since the management subsystem was last initialized", missing:"Not reported",rmonWaiting:"Waiting for centrally collected RMON history…",rmonEntry:"No unique monitored switch found.",rmonConnection:"RMON cache subscription unavailable.",rmonCached:"Last RMON read",rmonCheck:"Check RMON",rmonLoad:"Reload RMON",rmonEmpty:"No readable RMON history for this port.",rmonNoControls:"No readable RMON recording configuration.",rmonNoPort:"No RMON recording configured for this port.",rmonInactive:"No active RMON recording for this port.",rmonRowLimit:"RMON recording exceeds the safe read limit.",rmonReadFailed:"RMON sample read incomplete or failed.",rmonBusy:"SNMP busy. Retrying in 5 seconds.",rmonLast:"Last successful RMON query",rmonRefreshing:"Refreshing RMON…",rmonUtilHint:"Utilization reported by the switch. No RX/TX split.",rmonError:"RMON history could not be read.",rmonMin:"Minimum rate",rmonUtil:"Reported utilization",rmonHint:"32-bit octet counters may wrap; minimum rate only. No RX/TX split.",rmonSamples:"Samples",rmonIndex:"Sample number",rmonControl:"Recording",rmonHA:"Home Assistant",rmonMissing:"No valid values for this metric.",rmonSeconds:"s",histMin:"Min.",histMean:"Mean",histMax:"Max.",histPeriod:"Period",histEstimated:"Estimated interval start (SNMP uptime)",histTime:"Time",histValid:"Valid samples",histUncertain:"Uncertain intervals",histIncomplete:"Completion unconfirmed",histGap:"Interval spacing uncertain"},
     de: {title:"Switch Monitor", choose:"Überwachten Switch auswählen", configure:"Switch im Karteneditor auswählen und Dashboard speichern.", switchLabel:"Switch", titleLabel:"Titel", columnsLabel:"Spalten", historyLabel:"Verlaufszeitraum",animateLeds:"Port-LEDs animieren",ledHint:"Blinken zeigt Datenverkehr der letzten Messung, keine Echtzeitpakete.", unavailableSwitch:"Konfigurierter Switch (derzeit nicht verfügbar)", empty:"Keine aktuellen Beobachtungen physischer Ports. SNMP-Überwachung und Verfügbarkeit prüfen.", waiting:"Switch-Daten werden erwartet …", active:"Aktive Ports", rx:"RX", tx:"TX", activity:"Verkehr pro Port", rate:"Datenrate", util:"Auslastung", details:"Portdetails", history:"Verkehrsverlauf", load:"Verlauf laden", loading:"Verlauf wird geladen …", noHistory:"Keine aufgezeichneten Datenraten in diesem Zeitraum.", historyError:"Verlauf nicht verfügbar. Recorder und Berechtigungen prüfen.", open:"Entität öffnen", unknown:"Unbekannt", down:"Inaktiv", up:"Aktiv", other:"Sonstige / unbekannt", speed:"Geschwindigkeit", duplex:"Duplex", errors:"Fehler RX / TX", discards:"Discards RX / TX", fcs:"FCS-Fehler", observed:"Beobachtet", scope:"Erkannte physische Ports", logical:"Weitere Schnittstellen", status:"Status", stale:"Zurückgestellt / keine frische Messung",heldRate:"Monitoring zurückgestellt – letzte gemessene Datenraten (nicht aktuell)", select:"Port auswählen", noRate:"Keine gemessenen Datenraten", hour:"Std.", source:"SNMP-Beobachtungen · Keine abgeleitete Verkabelung", uptime:"Betriebszeit", uptimeHint:"SNMP sysUpTime – Zeit seit der letzten Initialisierung des Managementsystems", missing:"Nicht gemeldet",rmonWaiting:"Zentral erfasster RMON-Verlauf wird erwartet …",rmonEntry:"Kein eindeutig überwachter Switch gefunden.",rmonConnection:"Verbindung zum RMON-Speicher nicht verfügbar.",rmonCached:"Letzte RMON-Abfrage",rmonCheck:"RMON prüfen",rmonLoad:"RMON neu laden",rmonEmpty:"Kein lesbarer RMON-Verlauf für diesen Port.",rmonNoControls:"Keine lesbare RMON-Aufzeichnungskonfiguration.",rmonNoPort:"Keine RMON-Aufzeichnung für diesen Port konfiguriert.",rmonInactive:"Keine aktive RMON-Aufzeichnung für diesen Port.",rmonRowLimit:"RMON-Aufzeichnung überschreitet die sichere Lesegrenze.",rmonReadFailed:"RMON-Messwerte unvollständig oder nicht lesbar.",rmonBusy:"SNMP belegt. Neuer Versuch in 5 Sekunden.",rmonLast:"Letzte erfolgreiche RMON-Abfrage",rmonRefreshing:"RMON wird aktualisiert …",rmonUtilHint:"Vom Switch gemeldete Auslastung. Keine RX/TX-Trennung.",rmonError:"RMON-Verlauf konnte nicht gelesen werden.",rmonMin:"Mindestdatenrate",rmonUtil:"Gemeldete Auslastung",rmonHint:"32-Bit-Octet-Zähler können überlaufen; nur Mindestdatenrate. Keine RX/TX-Trennung.",rmonSamples:"Messungen",rmonIndex:"Messungsnummer",rmonControl:"Aufzeichnung",rmonHA:"Home Assistant",rmonMissing:"Keine gültigen Werte für diese Messgröße.",rmonSeconds:"s",histMin:"Min.",histMean:"Mittelwert",histMax:"Max.",histPeriod:"Zeitraum",histEstimated:"Rekonstruierter Intervallbeginn (SNMP-Uptime)",histTime:"Uhrzeit",histValid:"Gültige Messungen",histUncertain:"Unsichere Intervalle",histIncomplete:"Intervallabschluss unbestätigt",histGap:"Intervallabstand unklar"}
   };
+  const PORT_DEVICE_TEXT={
+    de:{direct:"Zuletzt beobachteter LLDP-Nachbar",neighbors:"Zuletzt beobachtete LLDP-Nachbarn",reachable:"Über Port erreichbare Geräte (FDB)",additional:"Weitere über diesen Port erreichbare Geräte (FDB)",unknown:"Gerät unbekannt",down:"Kein aktiver Link",more:"weitere"},
+    en:{direct:"Last observed LLDP neighbor",neighbors:"Last observed LLDP neighbors",reachable:"Devices reachable via port (FDB)",additional:"Additional devices reachable via port (FDB)",unknown:"Device unknown",down:"No active link",more:"more"}
+  };
+  function portDeviceTooltip(s, language){
+    const t=PORT_DEVICE_TEXT[language]||PORT_DEVICE_TEXT.en;
+    if(!live(s))return t.unknown;
+    if(s.state==="down"||s.attributes.if_admin_status==="down")return t.down;
+    if(s.state!=="up")return t.unknown;
+    const data=s.attributes.port_devices;
+    const parts=[];
+    const append=(label,group)=>{
+      if(!group||!Number.isInteger(group.count)||group.count<1||!Array.isArray(group.devices))return;
+      const names=group.devices.map(d=>d.name||d.mac).filter(Boolean);
+      if(!names.length)return;
+      const more=group.count-names.length;
+      parts.push(label+": "+names.join(", ")+(more>0?" (+"+more+" "+t.more+")":""));
+    };
+    append(data?.lldp?.count===1?t.direct:t.neighbors,data?.lldp);
+    // The backend already separates LLDP neighbors from other FDB devices.
+    // With one named neighbor, show only the reported count of additional devices.
+    if(data?.lldp?.count===1&&parts.length===1){
+      if(Number.isInteger(data?.fdb?.count)&&data.fdb.count>0)
+        parts.push(t.additional+": "+data.fdb.count);
+    }else{
+      append(t.reachable,data?.fdb);
+    }
+    return parts.join("\n")||t.unknown;
+  }
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const numeric = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
   const mac = v => {
@@ -260,7 +289,7 @@
         // A visual indication of the last observed traffic, never packet timing.
         const animate=this.config.animate_leds&&["green","amber"].includes(color)&&
           ["rx_rate_mbps","tx_rate_mbps"].some(key=>(metric(s,key)??0)>0);
-        const title=String(label(s))+" · "+state+" · "+this._fmt(bps===null?null:bps/1e6,"Mbit/s")+(animate?" · "+this._t("ledHint"):"");
+        const title=String(label(s))+" · "+state+" · "+this._fmt(bps===null?null:bps/1e6,"Mbit/s")+"\n"+portDeviceTooltip(s,lang(this._hass))+(animate?"\n"+this._t("ledHint"):"");
         return '<button class="port '+color+(isSelected(s)?" selected":"")+(animate?" led-activity":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" aria-pressed="'+isSelected(s)+'"><span class="portlabel">'+esc(label(s))+'</span><span class="socket"><i></i><span></span></span><small>'+f(bps===null?null:bps/1e6,"M")+'</small></button>';
       };
       const portRows=orderPorts(ports,this.config.port_rows).map(row=>'<div class="ports" style="--columns:'+Math.min(this.config.columns,Math.max(1,row.explicit?row.ports.length:this.config.columns))+'">'+row.ports.map(portMarkup).join("")+'</div>').join("");
@@ -481,5 +510,5 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Switch Monitor",description:"Read-only SNMP port monitoring",preview:false});
   // Expose pure helpers only to the dependency-free Node regression harness.
-  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime,historyScale};
+  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime,historyScale,portDeviceTooltip};
 })();
