@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 DOMAIN = "fritzbox_network_insight"
 RMON_HUB = "_fritzbox_network_insight_rmon_hub"
+HEALTH_HUB = "_fritzbox_network_insight_health_hub"
 
 
 def load_function(name, namespace, *, drop_imports=False):
@@ -18,7 +19,7 @@ def load_function(name, namespace, *, drop_imports=False):
         node.body = [n for n in node.body if not isinstance(n, ast.ImportFrom)]
     module = ast.Module(body=[node], type_ignores=[])
     namespace.update({"HomeAssistant": object, "ConfigEntry": object,
-                      "DOMAIN": DOMAIN, "RMON_HUB": RMON_HUB,
+                      "DOMAIN": DOMAIN, "RMON_HUB": RMON_HUB, "HEALTH_HUB": HEALTH_HUB,
                       "_LOGGER": Mock(), "PLATFORMS": ["sensor", "button"]})
     exec(compile(ast.fix_missing_locations(module), "<lifecycle>", "exec"), namespace)
     return namespace[name]
@@ -33,8 +34,8 @@ class ReleaseLifecycleTests(unittest.TestCase):
         remove = load_function("async_remove_entry", {"Store": store}, drop_imports=True)
         asyncio.run(remove(object(), SimpleNamespace(entry_id="current")))
         self.assertEqual(set(keys), {f"{DOMAIN}.{kind}.current" for kind in (
-            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity")})
-        self.assertEqual(len(keys), 7)
+            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity", "health_history")})
+        self.assertEqual(len(keys), 8)
 
     def test_last_unload_removes_all_registered_services(self):
         hass = SimpleNamespace(data={DOMAIN: {"current": object()}},
@@ -52,8 +53,9 @@ class ReleaseLifecycleTests(unittest.TestCase):
 
     def test_unload_preserves_other_entry_services(self):
         rmon_hub = Mock()
+        health_hub = SimpleNamespace(async_remove=AsyncMock())
         hass = SimpleNamespace(data={DOMAIN: {"current": object(), "other": object()},
-                                     RMON_HUB: rmon_hub},
+                                     RMON_HUB: rmon_hub, HEALTH_HUB: health_hub},
                                config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
                                services=SimpleNamespace(async_remove=Mock()))
         unload = load_function("async_unload_entry", {})
@@ -61,6 +63,7 @@ class ReleaseLifecycleTests(unittest.TestCase):
         self.assertEqual(set(hass.data[DOMAIN]), {"other"})
         hass.services.async_remove.assert_not_called()
         rmon_hub.remove.assert_called_once_with("current")
+        health_hub.async_remove.assert_awaited_once_with("current")
 
     def test_initial_password_uses_password_selector(self):
         tree = ast.parse((ROOT / "config_flow.py").read_text())
