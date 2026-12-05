@@ -2,6 +2,8 @@
 
 ## 0.4.0 – development
 
+- Add an administrator-only Clear history button to Network Health with confirmation, entry-scoped deletion of resolved episodes, immediate verified persistence, and retention of active/unconfirmed episodes.
+
 - Development resumed from the published stable 0.3.0 baseline.
 - Planned: investigate the upstream PySNMP AES-CFB CryptographyDeprecationWarning separately; no dependency or monitoring change yet.
 
