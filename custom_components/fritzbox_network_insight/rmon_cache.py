@@ -78,10 +78,9 @@ class RmonCache:
                     candidates.append((last if last is not None else -1, mac, index, key))
         return min(candidates)[-1] if candidates else None
 
-    def schedule(self, hass, entry, monitoring):
-        # Refresh subscribers' cache validity even on cycles without RMON I/O.
+    async def async_periodic_refresh(self, monitoring):
+        """One centrally scheduled batch; a listener never starts transport I/O."""
         self.notify()
-        # Called by the monitoring publication, never by a browser.
         if self.closed or not monitoring._startup_finished:
             return
         if not any(row.get("monitoring_refresh_status") == "observed"
@@ -90,23 +89,15 @@ class RmonCache:
         now = monotonic()
         if self.task is not None and not self.task.done():
             return
-        if self.last_job is not None and now - self.last_job < MIN_JOB_INTERVAL:
+        if self.last_job is not None and now-self.last_job < MIN_JOB_INTERVAL:
             return
-        key = self.next_job(now)
-        if key is not None:
-            self.task = entry.async_create_background_task(
-                hass, self.read_batch(), "fritzbox_network_insight_rmon_cache", eager_start=False)
-
-    async def async_periodic_refresh(self, monitoring):
-        """Called only by the central cadence, never by a card or listener."""
-        self.notify()
-        if self.closed or not monitoring._startup_finished:
+        if self.next_job(now) is None:
             return
-        if not any(row.get("monitoring_refresh_status") == "observed"
-                   for row in (monitoring.data or {}).values()):
-            return
-        if self.next_job(monotonic()) is not None:
+        self.task = asyncio.current_task()
+        try:
             await self.read_batch()
+        finally:
+            self.task = None
 
     async def read_batch(self):
         """Read every due job at most once per pass, including newly discovered controls."""
