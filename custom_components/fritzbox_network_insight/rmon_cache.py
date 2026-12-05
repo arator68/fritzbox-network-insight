@@ -97,6 +97,17 @@ class RmonCache:
             self.task = entry.async_create_background_task(
                 hass, self.read_batch(), "fritzbox_network_insight_rmon_cache", eager_start=False)
 
+    async def async_periodic_refresh(self, monitoring):
+        """Called only by the central cadence, never by a card or listener."""
+        self.notify()
+        if self.closed or not monitoring._startup_finished:
+            return
+        if not any(row.get("monitoring_refresh_status") == "observed"
+                   for row in (monitoring.data or {}).values()):
+            return
+        if self.next_job(monotonic()) is not None:
+            await self.read_batch()
+
     async def read_batch(self):
         """Read every due job at most once per pass, including newly discovered controls."""
         started = monotonic()
