@@ -63,7 +63,27 @@ Known devices identified as switches with configured SNMPv3 access can be monito
 
 Physical ports are named compactly only when the evidence is sufficient; logical interfaces remain separate. Port measurements describe the interface, not necessarily an individual connected device. Missing or invalid rate inputs do not produce invented rates. A locally deferred poll may retain the last valid measurement for a bounded time with its original timestamp.
 
-The TP-Link TL-SG3428 has been tested in practice. Other compatible managed switches may work without manufacturer-specific code, but have not yet been individually verified. Availability of measurements depends on the device and supported MIBs.
+The TP-Link SG3428 and SG3210 have been tested in practice in the current development line. Other compatible managed switches may work without manufacturer-specific code, but are not individually verified. Availability of measurements depends on the device and supported MIBs.
+
+## Development preview – Switch Monitor and Network Health
+
+The following cards are included in the tested development line; they are not part of stable 0.2.0.
+
+### Switch Monitor
+
+![Switch Monitor with port grid, traffic, port details and RMON history](docs/images/switch-monitor-sg3428.png)
+
+View physical ports, last observed LLDP neighbors and FDB reachability, RX/TX rates, port details and Recorder or RMON history. Deferred SNMP polls retain bounded last-valid port observations with a visible notice.
+
+[Switch Monitor setup and practical examples (SG3428 and SG3210)](docs/SWITCH_MONITOR_CARD.md)
+
+### Network Health
+
+![Network Health summary tiles](docs/images/health-overview.png)
+
+A read-only overview of infrastructure reachability, data-source results, Wi-Fi signal quality, port errors, data freshness, link stability, reported topology conflicts, sustained RMON utilization and persistent warning history. Configure overview tiles and details independently.
+
+[Network Health setup, interpretation and illustrated details](docs/NETWORK_HEALTH_CARD.md)
 
 ## What you get in Home Assistant
 
@@ -79,7 +99,7 @@ Use entities and attributes in dashboards, templates and automations. Individual
 
 A locally reachable FRITZ!Box with enabled TR-064 access and an authorized user is required. Additional sources are optional. Switch monitoring requires a compatible switch with a local read-only SNMPv3 user using authentication and encryption (authPriv). SNMPv1/v2c is not configured by the current integration.
 
-The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics and a dedicated graphical switch view are planned, not current features.
+The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics are not available. The separate graphical Switch Monitor is available in the development line described above.
 
 ## Installation and updates
 

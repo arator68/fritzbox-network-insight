@@ -1,10 +1,18 @@
 # Network Health Card / Netzwerk-Gesundheitsübersicht (development preview)
 
 Read-only summary of already published observations; no new entities, scans,
-timers, polling, history storage, or topology changes. Independent cache per
+timers, polling, or topology changes. Warning episodes are stored locally as described below. Independent cache per
 config entry, updated on existing coordinator publications. The card receives
 the backend projection through an authenticated passive WebSocket subscription.
 It does not calculate health assessments.
+
+## Overview / Übersicht
+
+![Network Health overview with ten summary tiles / Gesundheitsübersicht mit zehn Kacheln](images/health-overview.png)
+
+**DE:** Die Kacheln fassen den letzten beobachteten Zustand zusammen. Unbekannte oder noch nicht bewertbare Messungen werden separat ausgewiesen. Eine Null bei Warnungen ist kein Nachweis für ein störungsfreies Netzwerk.
+
+**EN:** Summary tiles show the last observed state. Unknown and not-yet-assessable observations are distinguished. Zero warnings does not prove a fault-free network.
 
 ## Setup / Einrichtung
 
@@ -77,6 +85,36 @@ missing-data messages remain visible irrespective of these settings.
   successful timestamp. Optional sources without observations are neutral;
   ICMP no-response alone does not establish an outage.
 
+### Components / Netzwerkkomponenten
+
+![Online infrastructure components / Erreichbare Netzwerkkomponenten](images/health-components.png)
+
+**DE:** Beobachtete Erreichbarkeit von Routern, Repeatern und Switches. **EN:** Observed reachability of routers, repeaters and switches.
+
+### FDB results / FDB-Ergebnisse
+
+![Last FDB results for managed switches / Letzte FDB-Ergebnisse](images/health-fdb.png)
+
+**DE:** Letztes Ergebnis je Ziel, keine historische Erfolgsquote. **EN:** Latest result per target, not a historical success rate.
+
+### Weak Wi-Fi / Schwaches WLAN
+
+![Weak Wi-Fi section with no weak signals among measured devices / Keine schwachen gemessenen WLAN-Signale](images/health-wlan.png)
+
+**DE:** Nur gemessene Geräte werden bewertet. **EN:** Only devices with valid measurements are assessed.
+
+### Refresh diagnostics / Abfragediagnose
+
+![Results by data source / Ergebnisse je Datenquelle](images/health-diagnostics.png)
+
+**DE:** Fehlende ICMP-Antworten allein belegen keinen Ausfall. **EN:** ICMP no-response alone does not establish an outage.
+
+### Port errors and discards / Portfehler und Discards
+
+![Measured error and discard increments / Gemessene Zählerzuwächse](images/health-port-errors.png)
+
+**DE:** Fehlerzuwächse je gültigem Messintervall, FCS separat. **EN:** Counter increments per valid measurement interval, FCS shown separately.
+
 Port errors / Portfehler: the existing periodic SNMP monitoring provides Counter32
 increments for RX/TX errors, RX/TX discards and optional FCS errors. Only continuous,
 verified physical interfaces with valid sampling intervals are assessed. The first
@@ -88,27 +126,50 @@ IF-MIB counters must be measured to report no new errors; FCS is optional when
 not reported. Unknown or partially measured ports and switches without current
 samples are explicitly counted. Administratively down or operationally down
 ports and non-verified physical interfaces are not assessed. No new SNMP requests,
-interval changes, entities or persisted baselines. No aggregate health score or
-persistent health history.
+interval changes, entities or persisted baselines. No aggregate health score. Port counter baselines are not persisted; the separate warning-episode history is described below.
 
 ## Data freshness / Datenaktualität
+
+![Last successful observations by source and target / Datenaktualität je Quelle und Ziel](images/health-freshness.png)
+
+**DE:** Letzten Erfolg, Warnschwelle und letztes Abfrageergebnis getrennt betrachten. **EN:** Last success, age threshold and latest query result are separate observations.
 
 The backend assesses the age of the last successful observation independently per periodic source and target. The warning limit is twice the existing scheduled interval plus 60 seconds: TR-064 180 s; Mesh and TP-Link 1860 s; SNMP, FDB and WLAN 660 s. These are health-only thresholds; scheduling remains unchanged. A successful result becomes stale only after exceeding the limit. The latest query outcome is displayed separately from the age of the last success. A pending query does not renew the observation. Missing, invalid and future timestamps remain unknown; empty WLAN/TP-Link observations are neutral. Disabled SNMP targets and targets no longer present are excluded. FDB is scoped to known switches. ICMP and live-port are excluded from this first policy because their scheduling depends on target selection. Evaluation takes place on existing coordinator publications, not on a new timer; a fully stopped coordinator cannot independently publish a freshness change. No extra scans, entities, persistent state or frontend health calculation.
 
 ## Link stability / Verbindungsstabilität
 
+![Observed physical-port transitions during the observation window / Beobachtete Link-Wechsel](images/health-link-stability.png)
+
+**DE:** „Beobachtung läuft“ ist nach dem Start normal, solange das Beobachtungsfenster noch nicht vollständig ist. **EN:** Observing is normal after startup until the observation window is complete.
+
 The existing periodic switch monitoring supplies observed up/down transitions on verified physical ports with administrative status up. A warning means at least three observed transitions within the previous 600 seconds. A single observed transition is not a warning. A port without a full observation window is shown as observing, unless the threshold has already been reached. Unknown or invalid port measurements and unavailable switch snapshots are not classified as stable. A constant down state is not itself a link stability warning. The backend tracks a bounded, runtime-only window per switch MAC and interface index; invalid epochs, target changes, missing measurements, interface identity changes and sample gaps over 180 seconds reset the affected baseline. No transition is inferred between samples, including from an unchanged state with a different last-change timestamp. Detection times are observation times, not precise event times. Administratively down ports and unverified physical interfaces are excluded. Normal host presence changes, WLAN roaming and FDB port moves are outside this first policy. A sleeping device can still cause real physical link changes; a warning is not evidence of a fault. No extra SNMP queries, timers, persisted history, entities or topology changes.
 
 ## Topology conflicts / Topologiekonflikte
+
+![Reported topology conflicts and unresolved Mesh links / Gemeldete Topologiekonflikte](images/health-topology-conflicts.png)
+
+**DE:** Anzeige vorhandener Konfliktmeldungen, keine neue Topologieberechnung. **EN:** Existing conflict diagnostics, no additional topology inference.
 
 Read-only projection of the existing central graph's conflict categories. Multiple WLAN parents reported for one client produce a warning; unknown connection types on explicitly connected Mesh links produce informational notices. Unresolved Mesh link count is a separate informational coverage indicator, not a count of physical faults. A failed, pending, stale or missing Mesh observation, or a failed host scan, yields unknown. Zero warnings means no reported conflicts of these supported categories, not proof of a fault-free topology. FDB reachability, multiple learned MAC addresses on one port and WLAN traffic traversing Ethernet are not conflicts. No new LLDP/FDB conflict inference, port reassignment, topology rules, network requests, entities or timers. The central conflict projection is cached per integration entry until the combined topology evidence changes. No change to existing card layout or other sections.
 
 ## RMON port utilization / RMON-Portauslastung
 
+![Sustained RMON utilization assessment / Bewertung anhaltender RMON-Auslastung](images/health-rmon-utilization.png)
+
+**DE:** Messintervallwerte, Maximum, Mittelwert und ausgewertete Dauer; keine Momentanlast. **EN:** Interval measurements, maximum, mean and evaluated duration; not instantaneous utilization.
+
 The existing central RMON cache is read only on the already established coordinator publications. No new SNMP requests, cache jobs, timers, storage or entities are created, and RMON cache scheduling/publication remains unchanged. Consequently a newly read RMON history becomes visible on the next existing coordinator publication. Only active, explicitly mapped RMON history controls for the current target generation are eligible. A warning requires at least two consecutive confirmed buckets covering at least 300 seconds, with every bucket's reported utilization at or above 80%. A bucket is an interval average, not instantaneous link occupancy. An isolated high bucket does not establish sustained high utilization. Missing values and gaps are not filled; incomplete trailing buckets are ignored; unconfirmed time axes, stale history (older than 660 seconds), newer unsuccessful cache attempts and changed target generations yield unknown. No IF-MIB rates are substituted. Where several controls exist, prefer an assessable recording, then the latest completed interval and finer resolution; never merge controls. The denominator contains only interfaces with active RMON controls; switches without active controls or usable control data are counted separately. Unconfigured interfaces are not assessed. The warning threshold and minimum observation window are initial fixed diagnostic policy values, not card-specific thresholds. Both display options default to enabled and are independently configurable. An okay result means no sustained high utilization was observed in the evaluated interval, not that no transient congestion occurred.
 
 ## Health history / Gesundheitsverlauf
 
+![Resolved weak Wi-Fi warning with original diagnostic details / Behobene WLAN-Warnung](images/health-history.png)
+
+**DE:** Der behobene Vorgang bleibt nach dem Neustart mit ursprünglichen Zeitpunkten, Signalwert und Messunterbrechung erhalten (Praxistest 05.12.2026). **EN:** The resolved warning retained its original timestamps, signal measurement and interruption flag after a Home Assistant restart (practical test 5 Dec 2026).
+
 The health publication records warning episodes, not periodic samples. The stable identity is category, target MAC (or router), and source or interface index where applicable. Supported warnings include failed router/FDB queries, offline infrastructure, weak WLAN, port errors/discards, stale data, frequent link changes, reported Mesh conflicts (aggregate), and sustained RMON utilization. Existing backend health assessments are the only evidence. A valid normal observation resolves an episode; missing, pending, disabled or otherwise unassessable evidence makes an existing episode unconfirmed, never resolved. Repeated warnings update no stored record. Initial diagnostic details are retained under What happened? / Was ist passiert? Detection timestamps are not precise physical event timestamps. A resolved episode reports elapsed time between detections only if there was no observed measurement interruption; a restart marks open episodes unconfirmed and duration uncertain. No historical warnings are fabricated before installation.
 
 The entry-scoped HA Store retains at most 500 episodes, preserving open episodes and the newest resolved episodes. The newest 50 state changes are displayed. When all slots contain open episodes, new episodes cannot be recorded until capacity becomes available; the card reports this condition. Local persistence uses deferred writes on transitions (10 seconds) and flushes on normal entry unload. The store is removed only when its owning configuration entry is deleted. Unreadable stored history is not overwritten; runtime-only fallback is indicated. A sudden process/power failure before the deferred write can lose recent transitions. No new SNMP requests, polling, Recorder entities or topology changes. Both history display options are independently configurable and default to enabled.
+
+## Screenshots / Bildschirmfotos
+
+Practical development-build examples from Home Assistant, 5 December 2026. Local hostnames have been anonymized; the interface is German. / Praxisbeispiele aus dem Entwicklungsstand vom 05.12.2026. Lokale Gerätenamen wurden anonymisiert; die Oberfläche ist deutsch.
