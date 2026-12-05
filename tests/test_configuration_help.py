@@ -83,7 +83,7 @@ class ConfigurationHelpTests(unittest.TestCase):
         manifest = read(ROOT / "manifest.json")
         self.assertEqual(
             manifest["documentation"],
-            "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
+            "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
         )
         help_page = (REPO / "docs" / "HELP.md").read_text(encoding="utf-8")
         for heading, filename in (("Deutsch", "CONFIGURATION.de.md"),
