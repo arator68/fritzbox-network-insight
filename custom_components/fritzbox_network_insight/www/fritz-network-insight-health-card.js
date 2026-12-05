@@ -2,9 +2,18 @@
 (() => {
   "use strict";
   const TAG="fritz-network-insight-health-card";
+  const EDITOR=TAG+"-editor";
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints"];
+  const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
+  const visible=(config,key)=>config[key]!==false;
   const TEXT={
-    de:{title:"Network Health",router:"FRITZ!Box · TR-064",components:"Netzwerkkomponenten",fdb:"FDB-Ergebnisse",wlan:"Schwaches WLAN",online:"Online",offline:"Offline",unknown:"Unbekannt",success:"Erfolgreich",pending:"Ausstehend",failed:"Fehlgeschlagen",no_response:"Keine Antwort",no_observations:"Keine Beobachtungen",discarded:"Verworfen",incomplete:"Unvollständig",not_accepted:"Nicht übernommen",mac_not_verified:"MAC nicht bestätigt",last:"Letzter Erfolg",observed:"Beobachtet",measured:"Mit Messwert",scope:"Letzte gemeldete Werte · keine Echtzeitmessung",sources:"Abfragediagnose",tr064:"TR-064",mesh:"Mesh",snmp:"SNMP",live_port:"Live-Port",icmp:"ICMP",tplink:"TP-Link",wlan_source:"WLAN",none:"Keine Daten",waiting:"Warte auf Gesundheitsdaten …",entry_multiple:"Bitte Integrationseintrag über entry_id auswählen.",missing_data:"Keine Gesundheitsdaten verfügbar.",connection_error:"Verbindung nicht verfügbar.",host_failed:"Hostabfrage nicht erfolgreich; Erreichbarkeit und WLAN derzeit unbekannt.",poor_hint:"Schwach gemäß bestehender WLAN-Qualitätsbewertung",no_weak:"Keine schwachen Signale unter den gemessenen Geräten.",no_fdb:"Keine bekannten SNMP-überwachten Switches.",last_results:"Letzte Ergebnisse je Ziel, keine historische Erfolgsquote"},
+    de:{title:"Netzwerkgesundheit",router:"FRITZ!Box · TR-064",components:"Netzwerkkomponenten",fdb:"FDB-Ergebnisse",wlan:"Schwaches WLAN",online:"Online",offline:"Offline",unknown:"Unbekannt",success:"Erfolgreich",pending:"Ausstehend",failed:"Fehlgeschlagen",no_response:"Keine Antwort",no_observations:"Keine Beobachtungen",discarded:"Verworfen",incomplete:"Unvollständig",not_accepted:"Nicht übernommen",mac_not_verified:"MAC nicht bestätigt",last:"Letzter Erfolg",observed:"Beobachtet",measured:"Mit Messwert",scope:"Letzte gemeldete Werte · keine Echtzeitmessung",sources:"Abfragediagnose",tr064:"TR-064",mesh:"Mesh",snmp:"SNMP",live_port:"Live-Port",icmp:"ICMP",tplink:"TP-Link",wlan_source:"WLAN",none:"Keine Daten",waiting:"Warte auf Gesundheitsdaten …",entry_multiple:"Bitte Integrationseintrag über entry_id auswählen.",missing_data:"Keine Gesundheitsdaten verfügbar.",connection_error:"Verbindung nicht verfügbar.",host_failed:"Hostabfrage nicht erfolgreich; Erreichbarkeit und WLAN derzeit unbekannt.",poor_hint:"Schwach gemäß bestehender WLAN-Qualitätsbewertung",no_weak:"Keine schwachen Signale unter den gemessenen Geräten.",no_fdb:"Keine bekannten SNMP-überwachten Switches.",last_results:"Letzte Ergebnisse je Ziel, keine historische Erfolgsquote"},
     en:{title:"Network Health",router:"FRITZ!Box · TR-064",components:"Network components",fdb:"FDB results",wlan:"Weak Wi-Fi",online:"Online",offline:"Offline",unknown:"Unknown",success:"Successful",pending:"Pending",failed:"Failed",no_response:"No response",no_observations:"No observations",discarded:"Discarded",incomplete:"Incomplete",not_accepted:"Not accepted",mac_not_verified:"MAC not verified",last:"Last success",observed:"Observed",measured:"Measured",scope:"Last reported values · not real-time",sources:"Refresh diagnostics",tr064:"TR-064",mesh:"Mesh",snmp:"SNMP",live_port:"Live port",icmp:"ICMP",tplink:"TP-Link",wlan_source:"Wi-Fi",none:"No data",waiting:"Waiting for health data…",entry_multiple:"Select an integration entry using entry_id.",missing_data:"No health data available.",connection_error:"Connection unavailable.",host_failed:"Host scan unsuccessful; reachability and Wi-Fi currently unknown.",poor_hint:"Weak according to existing Wi-Fi quality classification",no_weak:"No weak signals among measured devices.",no_fdb:"No known SNMP-monitored switches.",last_results:"Latest results per target, not a historical success rate"}
+  };
+  const EDITOR_TEXT={
+    de:{entry:"Integrationseintrag",automatic:"Automatische Auswahl",loading:"Integrationseinträge werden geladen …",error:"Integrationseinträge konnten nicht geladen werden.",retry:"Erneut versuchen",empty:"Keine Integrationseinträge verfügbar.",multiple:"Bitte einen Integrationseintrag auswählen.",missing:"Gespeicherter Eintrag",title:"Kartentitel",tiles:"Übersichtskacheln",details:"Detailinformationen",show_router_tile:"FRITZ!Box-Status",show_components_tile:"Netzwerkkomponenten",show_fdb_tile:"FDB-Ergebnisse",show_wlan_tile:"WLAN-Signalqualität",show_components_details:"Netzwerkkomponenten",show_fdb_details:"FDB-Diagnose",show_wlan_details:"Schwache WLAN-Signale",show_source_details:"Abfragediagnose",show_status_hints:"Allgemeine Statushinweise",no_sections:"Keine Anzeigebereiche ausgewählt."},
+    en:{entry:"Integration entry",automatic:"Automatic selection",loading:"Loading integration entries…",error:"Could not load integration entries.",retry:"Retry",empty:"No integration entries available.",multiple:"Please select an integration entry.",missing:"Saved entry",title:"Card title",tiles:"Overview tiles",details:"Detail information",show_router_tile:"FRITZ!Box status",show_components_tile:"Network components",show_fdb_tile:"FDB results",show_wlan_tile:"Wi-Fi signal quality",show_components_details:"Network components",show_fdb_details:"FDB diagnostics",show_wlan_details:"Weak Wi-Fi signals",show_source_details:"Refresh diagnostics",show_status_hints:"General status hints",no_sections:"No display sections selected."}
   };
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -15,6 +24,7 @@
       if(this.config?.entry_id!==config.entry_id){this._stop();this._data=null;this._error=null;}
       this.config={...config};this._render();this._subscribe();
     }
+    static getConfigElement(){return document.createElement(EDITOR);}
     static getStubConfig(){return {};}
     getCardSize(){return 6;}
     getGridOptions(){return {columns:"full",rows:"auto"};}
@@ -57,7 +67,7 @@
     _render(){
       if(!this.config)return;
       const l=language(this._hass),d=this._data,t=k=>esc(TEXT[l][k]||TEXT[l].unknown);
-      const signature=JSON.stringify([l,this._hass?.config?.time_zone,this.config.title,d,this._error]);
+      const signature=JSON.stringify([l,this._hass?.config?.time_zone,this.config.title,DISPLAY_OPTIONS.map(k=>visible(this.config,k)),d,this._error]);
       if(this._signature===signature)return;this._signature=signature;
       const status=k=>'<span class="result '+(k==="success"?"ok":["failed","incomplete","not_accepted"].includes(k)?"warn":"neutral")+'">'+t(k)+'</span>';
       const tile=(key,value,note)=>'<div class="tile"><small>'+t(key)+'</small><strong>'+value+'</strong><small>'+note+'</small></div>';
@@ -66,26 +76,104 @@
       if(d){
         const c=d.components,f=d.fdb,w=d.wlan,r=d.router;
         const ratio=(n,total)=>total==null||total===0?"—":esc(n)+" / "+esc(total);
-        body=(!d.host_scan_ok?'<p class="notice">'+t("host_failed")+'</p>':"")+
-          '<div class="tiles">'+tile("router",status(r.result),t("last")+": "+esc(this._date(r.last_success)))+
-          tile("components",ratio(c.online,c.total),t("offline")+": "+esc(c.offline)+" · "+t("unknown")+": "+esc(c.unknown))+
-          tile("fdb",ratio(f.successful,f.total),t("last_results"))+
-          tile("wlan",ratio(w.poor,w.measured),t("measured")+": "+ratio(w.measured,w.online))+'</div>'+
-          '<section><h3>'+t("components")+'</h3>'+ (c.items.map(x=>row(esc(x.name),'<span class="result '+(x.online===true?"ok":x.online===false?"warn":"neutral")+'">'+t(x.online===true?"online":x.online===false?"offline":"unknown")+'</span>')).join("")||t("none"))+'</section>'+
-          '<section><h3>'+t("fdb")+'</h3>'+ (f.items.map(x=>row(esc(x.name),status(x.result),t("last")+": "+esc(this._date(x.last_success)))).join("")||t("no_fdb"))+'</section>'+
-          '<section><h3>'+t("wlan")+'</h3><small>'+t("poor_hint")+'</small>'+
-          (w.items.map(x=>row(esc(x.name),esc(x.value)+" "+esc(x.unit),t("observed")+": "+esc(this._date(x.observed_at)))).join("")||(w.measured>0?t("no_weak"):t("none")))+'</section>'+
-          '<section><h3>'+t("sources")+'</h3><small>'+t("last_results")+'</small>'+
+        const show=key=>visible(this.config,key);
+        const tiles=[];
+        if(show("show_router_tile"))tiles.push(tile("router",status(r.result),t("last")+": "+esc(this._date(r.last_success))));
+        if(show("show_components_tile"))tiles.push(tile("components",ratio(c.online,c.total),t("offline")+": "+esc(c.offline)+" · "+t("unknown")+": "+esc(c.unknown)));
+        if(show("show_fdb_tile"))tiles.push(tile("fdb",ratio(f.successful,f.total),t("last_results")));
+        if(show("show_wlan_tile"))tiles.push(tile("wlan",ratio(w.poor,w.measured),t("measured")+": "+ratio(w.measured,w.online)));
+        body="";
+        if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
+        if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
+        if(show("show_components_details"))body+='<section><h3>'+t("components")+'</h3>'+ (c.items.map(x=>row(esc(x.name),'<span class="result '+(x.online===true?"ok":x.online===false?"warn":"neutral")+'">'+t(x.online===true?"online":x.online===false?"offline":"unknown")+'</span>')).join("")||t("none"))+'</section>';
+        if(show("show_fdb_details"))body+='<section><h3>'+t("fdb")+'</h3>'+ (f.items.map(x=>row(esc(x.name),status(x.result),t("last")+": "+esc(this._date(x.last_success)))).join("")||t("no_fdb"))+'</section>';
+        if(show("show_wlan_details"))body+='<section><h3>'+t("wlan")+'</h3><small>'+t("poor_hint")+'</small>'+
+          (w.items.map(x=>row(esc(x.name),esc(x.value)+" "+esc(x.unit),t("observed")+": "+esc(this._date(x.observed_at)))).join("")||(w.measured>0?t("no_weak"):t("none")))+'</section>';
+        if(show("show_source_details"))body+='<section><h3>'+t("sources")+'</h3><small>'+t("last_results")+'</small>'+
           d.sources.map(x=>row(t(x.source==="wlan"?"wlan_source":x.source==="fdb"?"fdb":x.source),
-            Object.entries(x.results).map(([k,n])=>esc(n)+" × "+t(k)).join(" · ")||t("none"),t("last")+": "+esc(this._date(x.last_success)))).join("")+'</section>'+
-          '<small>'+t("scope")+'</small>';
+            Object.entries(x.results).map(([k,n])=>esc(n)+" × "+t(k)).join(" · ")||t("none"),t("last")+": "+esc(this._date(x.last_success)))).join("")+'</section>';
+        if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
+        if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
       }
       this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><h2>'+esc(this.config.title||TEXT[l].title)+'</h2>'+body+'</ha-card>';
     }
   }
   const STYLE=`:host{display:block}ha-card{padding:16px;background:#091925;color:#e5f1fb;border:1px solid #245167;border-radius:16px;box-sizing:border-box}h2,h3{color:#00c4ef;margin:0 0 10px}h2{font-size:20px}h3{font-size:15px}small,.muted{color:#a0bdce;font-size:12px}small{display:block}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.tile,section{background:#102838;border:1px solid #245167;border-radius:10px;padding:12px;min-width:0}.tile strong{display:block;font-size:22px;margin:6px 0;overflow-wrap:anywhere}section{margin:12px 0}.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #245167;overflow-wrap:anywhere}.item:last-child{border-bottom:0}.item>div:last-child{text-align:right}.result{font-weight:600}.ok{color:#65df86}.warn,.notice{color:#e8bc5c}.neutral{color:#a0bdce}@media(max-width:600px){ha-card{padding:10px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:8px}.tile strong{font-size:18px}}`;
+  class HealthCardEditor extends HTMLElement {
+    setConfig(config){this._config={...config};this._render();this._loadEntries();}
+    set hass(hass){
+      if(this._hass?.connection!==hass?.connection){this._entries=null;this._entryError=false;this._entryRequest=null;}
+      this._hass=hass;this._render();this._loadEntries();
+    }
+    connectedCallback(){this._render();this._loadEntries();}
+    async _loadEntries(){
+      if(!this.isConnected||!this._hass||!this._config||this._entryRequest||this._entries||this._entryError)return;
+      const token={};this._entryRequest=token;
+      try{
+        const response=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"network_center_entries",service_data:{},return_response:true});
+        if(this._entryRequest!==token)return;
+        const data=response?.response??response?.service_response??response;
+        if(!Array.isArray(data?.entries))throw Error("Invalid integration entry list");
+        this._entries=data.entries.filter(e=>typeof e?.entry_id==="string"&&e.entry_id&&typeof e.label==="string");
+      }catch(error){if(this._entryRequest===token)this._entryError=true;}
+      finally{if(this._entryRequest===token){this._entryRequest=null;this._render();}}
+    }
+    _entryOptions(t){
+      const options=[{value:"__automatic__",label:t.automatic},...(this._entries||[]).map(e=>({value:e.entry_id,label:e.label}))];
+      const id=this._config.entry_id;
+      if(id&&!options.some(e=>e.value===id))options.push({value:id,label:t.missing+": "+id});
+      return options;
+    }
+    _applyValues(values,keys){
+      const config={...this._config};
+      for(const key of keys){
+        if(!Object.prototype.hasOwnProperty.call(values,key))continue;
+        if(key==="entry_id"){
+          if(values[key]==="__automatic__"||values[key]===""||values[key]==null)delete config.entry_id;
+          else if(typeof values[key]==="string"&&values[key].trim())config.entry_id=values[key];
+        }else if(key==="title"){
+          if(typeof values[key]==="string")config.title=values[key];
+        }else if(typeof values[key]==="boolean")config[key]=values[key];
+      }
+      if(JSON.stringify(config)===JSON.stringify(this._config))return;
+      this._config=config;
+      this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
+      this._render();
+    }
+    _render(){
+      if(!this._hass||!this._config)return;
+      const l=language(this._hass),t=EDITOR_TEXT[l];
+      if(!this._forms){
+        this.innerHTML='<style>.health-editor-group{display:block;margin:16px 0 8px;font-weight:600}.health-editor-note{font-size:12px;opacity:.8}</style><ha-form data-group="general"></ha-form><p class="health-editor-note" role="status"></p><button type="button" class="health-editor-retry" hidden></button><div class="health-editor-group" data-heading="tiles"></div><ha-form data-group="tiles"></ha-form><div class="health-editor-group" data-heading="details"></div><ha-form data-group="details"></ha-form>';
+        const groups=[["general",["entry_id","title"]],["tiles",TILE_OPTIONS],["details",DETAIL_OPTIONS]];
+        this._forms=groups.map(([group,keys])=>{
+          const form=this.querySelector('ha-form[data-group="'+group+'"]');
+          form.addEventListener("value-changed",ev=>{ev.stopPropagation();this._applyValues(ev.detail?.value||{},keys);});
+          return {group,keys,form};
+        });
+        this.querySelector(".health-editor-retry").addEventListener("click",()=>{this._entries=null;this._entryError=false;this._render();this._loadEntries();});
+      }
+      this.querySelector('[data-heading="tiles"]').textContent=t.tiles;
+      this.querySelector('[data-heading="details"]').textContent=t.details;
+      const note=this.querySelector(".health-editor-note");
+      note.textContent=this._entryError?t.error:!this._entries?t.loading:this._entries.length===0?t.empty:this._entries.length>1&&!this._config.entry_id?t.multiple:"";
+      const retry=this.querySelector(".health-editor-retry");retry.hidden=!this._entryError;retry.textContent=t.retry;
+      for(const {group,keys,form} of this._forms){
+        form.hass=this._hass;
+        const data=group==="general"?{entry_id:this._config.entry_id||"__automatic__",title:this._config.title??TEXT[l].title}:Object.fromEntries(keys.map(key=>[key,visible(this._config,key)]));
+        const options=group==="general"?this._entryOptions(t):null;
+        const signature=JSON.stringify([l,data,options]);
+        if(form._healthSignature===signature)continue;
+        form._healthSignature=signature;
+        form.computeLabel=schema=>t[schema.name]||schema.name;
+        form.schema=group==="general"?[{name:"entry_id",selector:{select:{mode:"dropdown",options}}},{name:"title",selector:{text:{}}}]:keys.map(name=>({name,selector:{boolean:{}}}));
+        form.data=data;
+      }
+    }
+  }
+  if(!customElements.get(EDITOR))customElements.define(EDITOR,HealthCardEditor);
   if(!customElements.get(TAG))customElements.define(TAG,HealthCard);
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Network Health",description:"Read-only health observations",preview:false});
-  if(typeof module!=="undefined"&&module.exports)module.exports={HealthCard};
+  if(typeof module!=="undefined"&&module.exports)module.exports={HealthCard,HealthCardEditor,DISPLAY_OPTIONS};
 })();
