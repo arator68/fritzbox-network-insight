@@ -96,6 +96,8 @@
 
 - 05.12.2026: Nutzer bestätigt LED-Animation. Auf Wunsch Mindesthöhe 2 CSS-Pixel für positive RX-/TX-Balken in Verkehr pro Port (Datenrate und Auslastung), damit geringe gemessene Werte bei gemeinsamer Skalierung sichtbar bleiben. Nullwerte bleiben 0, fehlende Werte Strich, vorhandene gemeinsame lineare Skalierung, Tooltips und Backend unverändert. Rein optische Mindesthöhe, keine Änderung der Messwerte. Frontend-Regressionstests und Karten-Doku ergänzt. CI/Praxis offen.
 
+- **Abnahme und Sicherung 05.12.2026:** Validate #1778 erfolgreich; Nutzer bestätigt LED-Animation und positive Mindestbalkenhöhe im installierten Stand. Nachtbetrieb ohne neue Integrationsfehler laut Nutzer; sichtbare FDB-Zyklen 6/6 mit jeweils beiden Switches erfolgreich; zentrale RMON-Erfassung und passive Portwechsel praktisch bestätigt. Getesteter Code `ea47bef4f21a1e10cae8617404cfd2bcbab622c5` im Backup-Branch `backup/switch-monitor-stable-2026-12-05` gesichert. Nutzer hat Übernahme nach develop freigegeben. Fast-forward ohne Codeänderungen oder History-Rewrite (develop war 67 Commits zurück und nicht divergiert). Main, stabile Tags und Stable-Release bleiben unverändert. Separate Validierung auf develop nach Übernahme erforderlich. Nächste Arbeit: Entitätenoptimierung getrennt vom gesicherten Stand, mit Regressionstests und Kontrolle der FDB-/RMON-Stabilität. Weiter offen: kompakter FDB-Aktivitätstext, ICMP-Zeitstempel nach Neustart, PySNMP-Cryptography-DeprecationWarning, Langzeittests und Tablet-Darstellung, vollständige RMON-Befüllungsdauer nicht gemessen. Keine Behauptung einer vollständigen Release-Abnahme.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
