@@ -17,7 +17,37 @@ title: Network Health
 # entry_id: <existing integration entry ID>  # required if several entries
 ```
 
-German/English follows HA frontend language. Manual YAML in this first stage.
+German/English follows HA frontend language. Use the visual Lovelace card editor
+to change the title, select a loaded integration entry and independently toggle
+overview tiles and detail sections. The entry selector uses the existing
+read-only integration entry list; it does not scan the network. All display
+options default to true, including for previously saved cards.
+
+In Home Assistant: edit dashboard → add card → FRITZ!Box Network Insight –
+Network Health → select the desired sections. YAML remains optional.
+
+In Home Assistant: Dashboard bearbeiten → Karte hinzufügen → FRITZ!Box Network
+Insight – Network Health → gewünschte Bereiche auswählen. Übersichtskacheln
+und Detailinformationen sind unabhängig schaltbar. Alle Bereiche sind zunächst
+aktiviert. Ausgeblendete Bereiche ändern keine Backend-Auswertung und keine
+bestehenden Diagnoseentitäten.
+
+Optional YAML configuration keys:
+
+| Option | Anzeige / Display |
+| --- | --- |
+| `show_router_tile` | FRITZ!Box-Status / FRITZ!Box status |
+| `show_components_tile` | Netzwerkkomponenten / Network components |
+| `show_fdb_tile` | FDB-Ergebnisse / FDB results |
+| `show_wlan_tile` | WLAN-Signalqualität / Wi-Fi signal quality |
+| `show_components_details` | Komponentendetails / Component details |
+| `show_fdb_details` | FDB-Diagnose / FDB diagnostics |
+| `show_wlan_details` | Schwache WLAN-Signale / Weak Wi-Fi signals |
+| `show_source_details` | Abfragediagnose / Refresh diagnostics |
+| `show_status_hints` | Statushinweise / Status hints |
+
+Set any option to `false` to hide only that display area. Connection and
+missing-data messages remain visible irrespective of these settings.
 
 ## Meaning / Bedeutung
 
