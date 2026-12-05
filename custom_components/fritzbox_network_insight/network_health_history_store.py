@@ -6,7 +6,7 @@ import logging
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .network_health_history import HealthHistory
+from .network_health_history import HealthHistory, MAX_EPISODES, _stamp
 
 _LOGGER = logging.getLogger(__name__)
 SAVE_DELAY = 10
@@ -51,14 +51,25 @@ class HealthHistoryStore:
         async with self._write_lock:
             if not self.persistent:
                 raise RuntimeError("Health history storage unavailable")
-            before = len(self.history.records)
+            removed = [row for row in self.history.records if row["state"] == "resolved"]
             self.history.records = [row for row in self.history.records
                                     if row["state"] != "resolved"]
-            removed = before - len(self.history.records)
             if removed or self._pending:
                 self._pending = True
-                await self._async_save_pending()
-            return removed
+                try:
+                    await self._async_save_pending()
+                except Exception:
+                    # Restore completed episodes without undoing new observations
+                    # that arrived during storage I/O. Respect the existing bound.
+                    opened = [row for row in self.history.records if row["state"] != "resolved"]
+                    resolved = sorted(
+                        [row for row in self.history.records if row["state"] == "resolved"] + removed,
+                        key=lambda row: _stamp(row["changed_at"]), reverse=True)
+                    self.history.records = opened + resolved[:MAX_EPISODES - len(opened)]
+                    self._pending = True
+                    self._store.async_delay_save(self._data, SAVE_DELAY)
+                    raise
+            return len(removed)
 
     async def _async_save_pending(self):
         data = self._data()
