@@ -25,8 +25,8 @@ from .discovery.port_status import PortStatusMonitor
 from .discovery.port_telemetry import merge_port_telemetry
 from .topology_refresh import TopologyRefresh
 from .refresh_diagnostics import RefreshDiagnostics
-from .snmp_dispatch import SnmpDispatch
-from .snmp_scheduler import EndpointOwners
+from .snmp_dispatch import SnmpDispatch, async_drained_read
+from .snmp_scheduler import EndpointOwners, Job, Kind, Status
 from .fdb_activity import collect_fdb_activity, async_log_fdb_cycle
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
@@ -133,7 +133,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._snmp_scan_lock = asyncio.Lock()
         owners = hass.data.setdefault(f"_{DOMAIN}_snmp_endpoint_owners", EndpointOwners())
         self.snmp_dispatch = SnmpDispatch(owners, create_task=lambda coro: entry.async_create_background_task(
-            hass, coro, f"{DOMAIN}_snmp_dispatch_{entry.entry_id}", eager_start=False))
+            hass, coro, f"{DOMAIN}_snmp_dispatch_{entry.entry_id}", eager_start=False),
+            guard=self._snmp_scan_lock)
         self.refresh_diagnostics.snmp_scheduler_snapshot = self.snmp_dispatch.snapshot
         self._optional_tasks = {}
         self._optional_slots = asyncio.Semaphore(2)
@@ -657,106 +658,115 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         return bool(eligible.intersection(self._topology_refresh.due_switches(now)))
 
     async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False, monitoring_targets=None):
-        """Periodically refresh configured switches; never invent physical links.
-
-        Failed or incomplete walks preserve the last saved observations. The
-        configured SNMPv3 credentials are never logged or copied to diagnostics.
-        """
+        """Schedule bounded transport groups; apply results outside the dispatcher."""
         configured = self.entry.options.get("snmp_devices", {})
         if not isinstance(configured, dict) or not configured:
             return
         now = monotonic()
         if self._snmp_last_attempt and now - self._snmp_last_attempt < 300:
             return
-        if self._snmp_scan_lock.locked():
-            return
+        configured = {mac: dict(settings) for mac, settings in configured.items()
+                      if isinstance(settings, dict) and settings.get("enabled", True)}
+        targets = [(mac, host) for mac, host in sorted(hosts.items())
+                   if mac in configured and host.get("ip_address")
+                   and sum(row.get("ip_address") == host["ip_address"] for row in hosts.values()) == 1]
+        generations = {mac: (self.discovery_results.get(mac, {}).get("last_run"),
+                             self.discovery_results.get(mac, {}).get("fdb_observed_at"))
+                       for mac, _ in targets}
         monitoring_samples = {}
         activity_rows = []
-        async with self._snmp_scan_lock:
-            self._snmp_last_attempt = monotonic()
-            # Read at most two different targets concurrently, with separate
-            # worker adapters. All state application and persistence stays serial.
-            targets = [(mac, hosts[mac]) for mac in sorted(configured)
-                       if isinstance(configured[mac], dict) and configured[mac].get("enabled", True)
-                       and mac in hosts]
-            # Capture target settings and manual-record generations before the reads.
-            if detached:
-                configured = {mac: dict(settings) for mac, settings in configured.items()
-                              if isinstance(settings, dict)}
-                targets = [(mac, host) for mac, host in targets if host.get("ip_address")
-                           and sum(row.get("ip_address") == host["ip_address"] for row in hosts.values()) == 1]
-                generations = {mac: self.discovery_results.get(mac, {}).get("last_run")
-                               for mac, _ in targets}
-            async def read_target(mac, host):
-                adapter = SnmpDiscoveryAdapter(configured)
-                request = (monitoring_targets or {}).get(mac)
-                if (detached and request is not None and str(request[0]) == host.get("ip_address")
-                        and request[1] == configured.get(mac)):
-                    adapter.monitoring_requested = True
-                started = monotonic()
-                evidence, error = None, None
-                try:
-                    evidence = await asyncio.wait_for(adapter.async_discover(host), timeout=15)
-                except Exception as err:
-                    error = err
-                # Publish only a completed worker's diagnostic copy. A timeout
-                # can leave the private worker running; never read partial data.
-                mode = "joint" if getattr(adapter, "monitoring_requested", False) else "topology"
-                details = (getattr(adapter, "scan_diagnostics", {}).get(mac, {})
-                           if error is None else {})
-                self.refresh_diagnostics.record_snmp_activity(
-                    mode, mac, **{**details, "mode": mode,
-                    "elapsed_seconds": round(monotonic()-started, 3),
-                    "result": "success" if evidence is not None else
-                              "timeout" if isinstance(error, TimeoutError) else "failed"})
-                return adapter, evidence, error
+        attempted = False
 
-            for offset in range(0, len(targets), 2):
-                batch = targets[offset:offset+2]
+        def current_target(mac, host):
+            current = (self.data or {}) if detached else hosts
+            row = current.get(mac, {})
+            return ((not detached or self.last_update_success)
+                    and row.get("mac") == mac and row.get("ip_address") == host.get("ip_address")
+                    and sum(item.get("ip_address") == host["ip_address"] for item in current.values()) == 1
+                    and self.entry.options.get("snmp_devices", {}).get(mac) == configured.get(mac)
+                    and (self.discovery_results.get(mac, {}).get("last_run"),
+                         self.discovery_results.get(mac, {}).get("fdb_observed_at")) == generations[mac])
+
+        async def read_target(mac, host):
+            nonlocal attempted
+            if not current_target(mac, host):
+                return None
+            if not attempted:
+                self._snmp_last_attempt = monotonic()
+                attempted = True
+            self.refresh_diagnostics.attempt("snmp", mac)
+            self._topology_refresh.note_attempt(mac, monotonic())
+            adapter = SnmpDiscoveryAdapter(configured)
+            request = (monitoring_targets or {}).get(mac)
+            if (detached and request is not None and str(request[0]) == host.get("ip_address")
+                    and request[1] == configured.get(mac)):
+                adapter.monitoring_requested = True
+            started = monotonic()
+            stamp = datetime.now(timezone.utc).isoformat()
+            evidence, error = None, None
+            try:
+                evidence = await async_drained_read(adapter.async_discover(host), 15)
+            except Exception as err:
+                error = err
+            mode = "joint" if getattr(adapter, "monitoring_requested", False) else "topology"
+            details = (getattr(adapter, "scan_diagnostics", {}).get(mac, {})
+                       if error is None else {})
+            self.refresh_diagnostics.record_snmp_activity(
+                mode, mac, **{**details, "mode": mode,
+                "elapsed_seconds": round(monotonic()-started, 3),
+                "result": "success" if evidence is not None else
+                          "timeout" if isinstance(error, TimeoutError) else "failed"})
+            return adapter, evidence, error, stamp, started
+
+        for offset in range(0, len(targets), 2):
+            batch = targets[offset:offset+2]
+            # Jobs use distinct per-cycle keys. Currentness is checked per
+            # target so one changed target does not suppress its healthy peer.
+            async def read_group(group=batch):
+                return await asyncio.gather(*(read_target(mac, host) for mac, host in group))
+
+            outcome = await self.snmp_dispatch.submit(Job(
+                key=(Kind.TOPOLOGY, now, offset), kind=Kind.TOPOLOGY,
+                endpoints=tuple(str(host["ip_address"]) for _, host in batch),
+                due=now, budget=18, operation=read_group,
+                current=lambda group=batch: any(current_target(mac, host) for mac, host in group)))
+            if outcome.status != Status.SUCCESS:
+                # A deferred/invalidated job is not a failed network attempt.
                 for mac, host in batch:
-                    self.refresh_diagnostics.attempt("snmp", mac)
-                    self._topology_refresh.note_attempt(mac, monotonic())
-                if detached:
-                    # Conservative start time: no measurement can be newer than
-                    # the completion, or older than the start of this batch.
-                    observed_monotonic = monotonic()
-                    observed_at = datetime.now(timezone.utc).isoformat()
-                readings = await asyncio.gather(*(read_target(mac, host) for mac, host in batch))
-                for (mac, host), (adapter, evidence, read_error) in zip(batch, readings):
-                    if not detached:
-                        await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts,
-                                                              activity_rows=activity_rows)
+                    if current_target(mac, host) and outcome.status in {Status.TIMEOUT, Status.FAILED}:
+                        self.refresh_diagnostics.finish("snmp", mac, result="failed",
+                            phase="snmp_request", reason=outcome.status.value)
+                continue
+            for (mac, host), reading in zip(batch, outcome.value):
+                if reading is None:
+                    continue
+                adapter, evidence, read_error, observed_at, observed_monotonic = reading
+                if not detached:
+                    await self._async_apply_automatic_snmp(mac, host, adapter, evidence, read_error, hosts,
+                                                          activity_rows=activity_rows)
+                    continue
+                # Crucial: the dispatcher has released its transport slot.
+                # The host cycle may await an event/live-port job while it
+                # holds the lifecycle lock, so never await it in the pump.
+                async with self._device_lifecycle_lock:
+                    if (not 0 <= monotonic() - observed_monotonic < 60
+                            or not current_target(mac, host)):
+                        self.refresh_diagnostics.finish("snmp", mac, result="discarded")
+                        if host.get("device_type") == "switch" or mac in self.fdb_observations:
+                            collect_fdb_activity(activity_rows, mac, host, adapter, "periodic",
+                                "discarded", {}, reason="target_or_snapshot_changed",
+                                worker_completed=read_error is None)
                         continue
-                    async with self._device_lifecycle_lock:
-                        current = self.data or {}
-                        current_host = current.get(mac, {})
-                        settings = self.entry.options.get("snmp_devices", {}).get(mac)
-                        # No stale result may resurrect a removed or re-addressed
-                        # device, overwrite a newer manual scan or use changed credentials.
-                        if (not 0 <= monotonic() - observed_monotonic < 60
-                                or not self.last_update_success or current_host.get("mac") != mac
-                                or current_host.get("ip_address") != host.get("ip_address")
-                                or sum(row.get("ip_address") == host.get("ip_address") for row in current.values()) != 1
-                                or settings != configured.get(mac)
-                                or self.discovery_results.get(mac, {}).get("last_run") != generations[mac]):
-                            self.refresh_diagnostics.finish("snmp", mac, result="discarded")
-                            if (host.get("device_type") == "switch"
-                                    or mac in self.fdb_observations):
-                                collect_fdb_activity(
-                                    activity_rows, mac, host, adapter, "periodic", "discarded", {},
-                                    reason="target_or_snapshot_changed",
-                                    worker_completed=read_error is None,
-                                )
-                            continue
-                        await self._async_apply_automatic_snmp(
-                            mac, current_host, adapter, evidence, read_error, current,
-                            observed_at=observed_at, observed_monotonic=observed_monotonic,
-                            activity_rows=activity_rows)
-                        snapshot = getattr(adapter, "monitoring_snapshot", None)
-                        if (monitoring_targets and mac in monitoring_targets and evidence is not None
-                                and read_error is None and snapshot is not None
-                                and mac not in self.retired_macs):
-                            monitoring_samples[mac] = snapshot
+                    current = self.data or {}
+                    await self._async_apply_automatic_snmp(
+                        mac, current[mac], adapter, evidence, read_error, current,
+                        observed_at=observed_at, observed_monotonic=observed_monotonic,
+                        activity_rows=activity_rows)
+                    snapshot = getattr(adapter, "monitoring_snapshot", None)
+                    if (monitoring_targets and mac in monitoring_targets and evidence is not None
+                            and read_error is None and snapshot is not None
+                            and mac not in self.retired_macs):
+                        monitoring_samples[mac] = snapshot
         await async_log_fdb_cycle(self, activity_rows)
         return monitoring_samples
 
@@ -1043,8 +1053,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._async_optional_repeaters),
             ("tplink", self._tplink_last_attempt is None or now-self._tplink_last_attempt >= 900,
                 self._async_optional_tplink),
-            ("snmp_topology", bool(configured) and due(self._snmp_last_attempt, 300)
-                and not self._snmp_scan_lock.locked(), self._async_optional_snmp),
+            ("snmp_topology", bool(configured) and due(self._snmp_last_attempt, 300),
+                self._async_optional_snmp),
         ]
         for name, needed, worker in jobs:
             task = self._optional_tasks.get(name)
