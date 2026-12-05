@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 – development
+
+- Development resumed from the published stable 0.3.0 baseline.
+- Planned: investigate the upstream PySNMP AES-CFB CryptographyDeprecationWarning separately; no dependency or monitoring change yet.
+
 ## 0.3.0 – Switch Monitor and Network Health
 
 ### Added
