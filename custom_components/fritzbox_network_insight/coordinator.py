@@ -25,6 +25,8 @@ from .discovery.port_status import PortStatusMonitor
 from .discovery.port_telemetry import merge_port_telemetry
 from .topology_refresh import TopologyRefresh
 from .refresh_diagnostics import RefreshDiagnostics
+from .snmp_dispatch import SnmpDispatch
+from .snmp_scheduler import EndpointOwners
 from .fdb_activity import collect_fdb_activity, async_log_fdb_cycle
 from .device_classifier import classify_device
 from .discovery import DiscoveryManager
@@ -129,6 +131,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
         self._snmp_scan_lock = asyncio.Lock()
+        owners = hass.data.setdefault(f"_{DOMAIN}_snmp_endpoint_owners", EndpointOwners())
+        self.snmp_dispatch = SnmpDispatch(owners, create_task=lambda coro: entry.async_create_background_task(
+            hass, coro, f"{DOMAIN}_snmp_dispatch_{entry.entry_id}", eager_start=False))
+        self.refresh_diagnostics.snmp_scheduler_snapshot = self.snmp_dispatch.snapshot
         self._optional_tasks = {}
         self._optional_slots = asyncio.Semaphore(2)
         self._dns_resolver = DnsIdentityResolver(
