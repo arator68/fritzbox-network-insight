@@ -1,4 +1,4 @@
-# Switch Monitor Card / Switch-Monitor-Karte (development preview)
+# Switch Monitor Card / Switch-Monitor-Karte
 
 Independent read-only Lovelace card for the existing SNMP monitoring entities.
 No new SNMP requests, no additional entities, no topology inference, no
@@ -34,7 +34,7 @@ Both screenshots are from the development build tested on 5 December 2026; local
 
 ## Installation / Einrichtung
 
-Development branch only, not the stable 0.2.0 release. After installation of a current development build and restart, add a JavaScript module dashboard resource:
+Included from version 0.3.0. / Ab Version 0.3.0 enthalten. After installation and restart, add a JavaScript module dashboard resource:
 `/fritzbox_network_insight/fritz-network-insight-switch-card.js`.
 
 ```yaml
@@ -109,7 +109,7 @@ EN: During an explicitly deferred poll, backend-retained port status and speed r
 
 ## Test status / Teststand
 
-The development card was tested in Home Assistant with the SG3428 and SG3210, including desktop/tablet rendering, Recorder and RMON history, device tooltips (PR #89) and deferred port display (PR #90). The changes are merged into develop and the practical test screenshots show the installed development release. Stable 0.2.0 remains unchanged.
+The development card was tested in Home Assistant with the SG3428 and SG3210, including desktop/tablet rendering, Recorder and RMON history, device tooltips (PR #89) and deferred port display (PR #90). The screenshots show the tested development build of 0.3.0. Deferred uptime (PR #94) passed automated tests; direct visual confirmation during a naturally deferred poll remains outstanding.
 
 ### Startup
 

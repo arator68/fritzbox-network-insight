@@ -1,42 +1,53 @@
-# Release checklist – 0.2.0
+# Release checklist – 0.3.0
 
-Status: 0.2.0 published on 2026-12-03 at 15:34:37 UTC after maintainer approval; GitHub latest confirmed. Tag and validated main commit 5a475a88cf4de0754d61d82c5b1c08f0c2c625a9. Validate #1658/#1659 successful. Marketplace offered 0.2.0 and reported it installed after update. Post-Marketplace restart/log check, independent clean install and all unchecked items below remain unverified.
+Status: 0.3.0 published on 2026-12-05 following maintainer approval. Main merge and release tag point to commit `95f31faa5bf730e099139709787ee3d320166d53`. Marketplace offered the regular release; update and restart confirmed by the maintainer. The previous checklist is preserved at [the 0.2.0 release commit](https://github.com/arator68/fritzbox-network-insight/blob/5a475a88cf4de0754d61d82c5b1c08f0c2c625a9/docs/RELEASE_CHECKLIST.md).
 
-Latest evidence (2026-12-03): Validate #1654 passed all 556 tests, Hassfest and candidate packaging. Installed candidate and restarted HA: setup 25.114 s, 71 devices, 1022 entities (1018 before restart; exact additional IDs not identified), 65 online / 6 offline, 64 connections, all six network components and expected map topology visible. Filtered integration log showed no problems after restart. Previous candidate #1647 ran for several hours: only four intentional redundant LAN deletions remained in the deleted registry since 08:00 UTC; one 2.037 s connection_type update warning prompted the shared connection-view optimization. Its long-term effect has not yet been measured. Earlier #1645 passed native reauth/reconfigure. The maintainer agreed to proceed without another multi-hour run; the full 24-hour observation and separate clean installation remain unperformed.
+## Frozen baseline
 
-## Verified baseline
+- Release branch `release/0.3.0` from develop merge commit `dfe2e3b2c61442913c304ba6b3c4edc994e61269` (PR #95).
+- Main is an ancestor of the frozen develop baseline. No main-only changes were found in the initial comparison.
+- Release preparation changes only documentation, manifest version, documentation URLs and their test expectations; no integration runtime logic changes.
+- No new feature work during candidate testing.
 
-- Develop #1627: 519 tests, Hassfest and pre-release publication successful.
-- Practical tests on one Home Assistant installation, including SG3428 SNMP monitoring and conservative absent-device cleanup.
-- Main/develop divergence reviewed: metadata and both icons identical; retain newer develop README. Both histories preserved.
-- No new feature work during this release preparation.
+## Development evidence
 
-## Pre-merge evidence and outstanding checks
+- [x] Development PRs #82–94 merged; automated Validate and HACS checks successful on the final tested changes.
+- [x] Practical Switch Monitor testing on SG3428 and SG3210; Recorder/RMON history, device tooltips, desktop/tablet rendering and retained port display during deferred polling.
+- [x] Network Health and its diagnostic sections tested on the existing HA installation.
+- [x] Persistent history: naturally occurring resolved WLAN warning retained its original information and timestamps after HA restart.
+- [x] Full localized Network Health timestamps verified in German and English.
+- [x] Deferred uptime automated regression tests passed.
+- [ ] Direct HA visual confirmation of deferred uptime; not reproduced by a manual diagnostic. Maintainer approved proceeding without forcing contention.
+- [x] HACS validation passed all ten checks without warnings on PR #93, including both Marketplace categories.
+- [x] PR #95 updates actions/upload-artifact from v4 to v7; development CI passed. The stable artifact step itself still needs execution on the release candidate.
 
-Unchecked items are not claimed as passed. Maintainer approval to prepare a draft is not approval to publish. The remaining limitations must be disclosed before public release.
+## Candidate gates before merging to main
 
-- [x] Functional release candidate CI green (#1654; 556 tests).
-- [ ] Validate final documentation commit, inspect candidate ZIP and manifest version 0.2.0.
-- [ ] Review the complete PR diff and all main-only changes. Both main and develop are ancestors of #1654; previous main-only metadata/icons were reviewed. Final comparison: 156 files against main, 46 against develop; full independent line-by-line review not completed.
-- [ ] Clean installation in a separate HA test instance: FRITZ!Box credentials, first discovery, card, optional SNMP/repeater configuration, reload/restart.
-- [x] Update and restart existing development installation using candidate ZIPs; map, switch data and configuration retention observed across release tests; #1654 map and Network Center verified, registry count 1022.
-- [ ] Confirm backup/rollback readiness and complete existing-ID/configuration comparison. Do not remove the existing config entry to test an update.
-- [x] Practical native reauth/reconfigure tests on #1645: invalid credentials rejected, automatic reauth offered after password change, valid credentials restored the existing entry and the 71-device network after follow-up; unchanged and changed credentials accepted by reconfigure. Full historical entity-ID comparison not performed. Router address is deliberately fixed.
-- [x] WLAN entity lifecycle regression: #1647 restart preserved the registry count (1018), no recent deleted entries; no warnings/errors reported. Retired device and redundant LAN cleanup policies unchanged.
-- [ ] Check automatic device cleanup with a disposable test device and offline control; inspect registry ownership and restoration.
-- [x] Retest corrected candidate logs: no integration problems shown after #1654 restart. Expected authentication errors during the deliberate #1645 failure test resolved after reauth.
-- [ ] Complete inspection of logs and service responses for credentials; raw network identifiers are sensitive and must be redacted before public sharing.
-- [ ] Observe a representative 24-hour run, including lost/recovered links, polling and restart. Shorter several-hour observation accepted for draft preparation; not a completed 24-hour test.
-- [ ] Verify desktop and tablet UI and language switching; check rendered public README screenshots.
-- [x] Prepare stable installation and update documentation; review final rendered version before publication.
+- [ ] Review candidate diff against frozen develop; ensure only approved version/documentation changes and matching help URL tests.
+- [x] Validate exact final candidate commit: compilation, JavaScript checks, all regression tests, Hassfest and independent HACS validation.
+- [ ] Confirm stable package build and artifact upload succeed without the Node.js 20 upload-action warning; inspect inner integration ZIP and manifest version 0.3.0.
+- [ ] Back up the existing HA installation and confirm rollback readiness.
+- [x] Install the exact candidate ZIP manually (not a public release); restart HA without removing its config entry, devices or entities.
+- [ ] Check existing Network Center/map, switch monitoring and RMON/Recorder history, Network Health/history persistence, and integration logs after restart.
+- [ ] Confirm candidate documentation and screenshot links.
+- [ ] Separate clean installation, exhaustive existing entity-ID comparison and dedicated 24-hour final-candidate observation are not documented. Record any limitations and maintainer acceptance before main merge; do not mark unperformed tests as passed.
+- [x] Maintainer approval to merge release candidate into main.
 
-## Stable publication (historical procedure; completed steps 1–3 and public publication in step 4, Marketplace update shown installed; remaining verification as noted)
+Initial candidate CI: 698 tests ran; one failed because the manifest documentation test required the development URL even with a stable manifest. Corrected stable manifest and contextual help links to main and made both URL test expectations version-aware. No functional tests disabled. Final candidate `6262be14`: 698/698 tests, Hassfest and HACS passed; stable artifact built/uploaded successfully. No Node.js 20 artifact warning in the reviewed logs. The candidate was installed and restarted; version 0.3.0 and main cards verified. The filtered log contained two upstream PySNMP AES-CFB deprecation warnings (Cryptography 49.0.0 removal), no errors shown. Maintainer accepted the known warning. Independent archive inspection, exhaustive entity-ID comparison, clean install, 24-hour test and deferred-uptime visual check remain unconfirmed.
+
+## Stable publication
 
 1. Merge the reviewed release branch into main; do not force-push or rewrite history.
-2. Check the exact main commit and its successful validation.
-3. On main, run Actions → Validate → Run workflow with stable_version = 0.2.0. The stable job validates the exact requested manifest version and creates an immutable tag and an unpublished draft release. A regular push does not publish a stable release.
-4. Review the release notes, tag, asset and manifest. Publish the draft as a regular latest release, not a pre-release. Verify Marketplace discovery of 0.2.0 with pre-releases disabled, plus manual asset installation. Marketplace discovery of a published stable release cannot be proven by an unpublished candidate.
-5. Preserve rollback assets and backup; if necessary publish a corrected higher version, never move an existing tag.
-6. Merge the stable changes back into develop together with the next development manifest base (0.3.0-dev.1), restoring development documentation links and ensuring pre-release CI is compatible. Do not merge a stable manifest into develop without a coordinated version bump.
+2. Confirm successful Validate and HACS runs on the exact main commit.
+3. On main, manually run Validate with stable_version = 0.3.0. Review the unpublished draft, immutable tag and exact integration ZIP.
+4. Publish as the regular latest release only after maintainer approval. Verify Marketplace discovery with pre-releases disabled and installation/restart.
+5. Preserve rollback assets. Never move a published tag.
+6. Back-merge stable changes into develop with the next development manifest base and development documentation URLs in the same ref update. Never feed a stable manifest to the develop pre-release workflow.
 
-Do not claim stable publication or a new installation test before they actually occurred.
+Catalog inclusion is a separate application and is not claimed before acceptance.
+
+## Publication evidence
+
+- Main push Validate and HACS successful (47524211519, 47524211360); manual stable Validate/draft creation successful (47524396669).
+- Maintainer reviewed tag, latest release label, and ZIP asset, then confirmed publication. Marketplace offered 0.3.0 and maintainer confirmed update/restart. Separate Marketplace-installed screenshot and post-update log check remain unconfirmed.
+- Back-merge prepared with next development version 0.4.0-dev.1; CI and merge pending.

@@ -1,10 +1,12 @@
-# Network Health Card / Netzwerk-Gesundheitsübersicht (development preview)
+# Network Health Card / Netzwerk-Gesundheitsübersicht
 
 Read-only summary of already published observations; no new entities, scans,
 timers, polling, or topology changes. Warning episodes are stored locally as described below. Independent cache per
 config entry, updated on existing coordinator publications. The card receives
 the backend projection through an authenticated passive WebSocket subscription.
 It does not calculate health assessments.
+
+Included from version 0.3.0. / Ab Version 0.3.0 enthalten.
 
 ## Overview / Übersicht
 

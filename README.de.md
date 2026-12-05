@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Version 0.2.0 ist die erste veröffentlichte reguläre Version. Die Entwicklung von 0.3.0 erfolgt getrennt. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.3.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -64,11 +64,11 @@ Konfigurierte, als Switch erkannte SNMPv3-Geräte können zusätzlich überwacht
 
 Physische Ports werden bei ausreichendem Nachweis kompakt benannt; logische Schnittstellen bleiben separat. Die Portdaten beziehen sich auf die Schnittstelle, nicht zwangsläufig auf ein einzelnes angeschlossenes Gerät. Datenraten werden bei fehlender oder ungültiger Berechnungsgrundlage nicht angezeigt. Eine kurzfristig verschobene Abfrage kann die letzte gültige Messung begrenzt beibehalten; der ursprüngliche Messzeitpunkt bleibt nachvollziehbar.
 
-Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SNMPv3). Die TP-Link SG3428 und SG3210 sind im aktuellen Entwicklungsstand praktisch getestet. Andere kompatible Switches können grundsätzlich unterstützt werden, sind aber noch nicht individuell verifiziert. Nicht alle Geräte liefern alle Messwerte.
+Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SNMPv3). Die TP-Link SG3428 und SG3210 sind mit Entwicklungsbuilds von 0.3.0 praktisch getestet. Andere kompatible Switches können grundsätzlich unterstützt werden, sind aber noch nicht individuell verifiziert. Nicht alle Geräte liefern alle Messwerte.
 
-## Entwicklungsvorschau – Switch Monitor und Gesundheitsübersicht
+## Switch Monitor und Gesundheitsübersicht
 
-Die folgenden Karten sind im getesteten Entwicklungsstand enthalten, nicht in der stabilen Version 0.2.0.
+Beide Karten sind in Version 0.3.0 enthalten und unabhängig zum Dashboard hinzufügbar.
 
 ### Switch Monitor
 
@@ -100,7 +100,7 @@ Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboa
 
 Eine erreichbare FRITZ!Box mit aktiviertem TR-064-Zugriff und entsprechend berechtigtem Benutzer ist die Grundlage. Weitere Datenquellen sind optional. Für SNMP benötigt der Switch einen lokalen SNMPv3-Benutzer mit Lesezugriff, Authentifizierung und Verschlüsselung (authPriv). SNMPv1/v2c wird derzeit nicht konfiguriert.
 
-Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sind noch nicht verfügbar. Die separate grafische Switch-Monitor-Karte ist im oben beschriebenen Entwicklungsstand enthalten.
+Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sind noch nicht verfügbar. Der Switch Monitor zeigt nur beobachtete physische Schnittstellen.
 
 ## Installation und Updates
 
@@ -130,7 +130,7 @@ Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es han
 
 Das Release enthält Integration, Karte, Übersetzungen und Herstellerdaten. Die Version im Paketmanifest entspricht dem Release-Tag. Veröffentliche keine Zugangsdaten oder unbereinigten Diagnosedaten.
 
-Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.2.0 ist neuer als 0.2.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
+Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.3.0 ist neuer als 0.3.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
 
 ## Konfigurationshilfe
 
@@ -152,6 +152,8 @@ type: custom:fritz-network-insight-map-card
 
 Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte stellt die Topologiedaten der Integration dar, ohne selbst eine Topologie zu berechnen.
 
+Die Anleitungen für [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) und [Gesundheitsübersicht](docs/NETWORK_HEALTH_CARD.md) erklären die zusätzlichen Dashboard-Ressourcen und visuellen Karteneditoren.
+
 ## Entwicklung und Qualitätssicherung
 
 - `develop`: aktueller Entwicklungszweig; erfolgreiche Validierung des aktuellen Stands veröffentlicht ein versioniertes GitHub-Vorabrelease.
@@ -159,7 +161,7 @@ Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte s
 - `release/*`: eingefrorene Release-Kandidaten mit vollständiger Validierung und installierbaren CI-Artefakten; keine automatische öffentliche Veröffentlichung.
 - `main`: geschützter Standardzweig für stabile Releases und öffentliche Projektinformationen. Reguläre Release-Entwürfe entstehen nur durch ausdrücklich gestartete, validierte Workflows und werden erst nach Freigabe veröffentlicht.
 
-Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) prüft Python, JavaScript, die vollständigen Regressionstests und Hassfest. Neue Tests werden automatisch erkannt. Der [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md) dokumentiert geprüfte Funktionen, Praxistests, Grenzen und offene Aufgaben.
+Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) prüft Python, JavaScript, die vollständigen Regressionstests und Hassfest. Neue Tests werden automatisch erkannt. Der unabhängige HACS-Validierungsworkflow prüft die Marketplace-Metadaten ohne übersprungene Prüfungen. Der [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md) dokumentiert geprüfte Funktionen, Praxistests, Grenzen und offene Aufgaben.
 
 ## Sprachunterstützung und bestehende Entitätsnamen
 

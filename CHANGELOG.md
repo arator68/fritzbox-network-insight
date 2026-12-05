@@ -1,8 +1,32 @@
 # Changelog
 
-## 0.3.0 – development
+## 0.4.0 – development
 
-- Development resumed from the published stable 0.2.0 baseline. New features remain isolated until validated.
+- Development resumed from the published stable 0.3.0 baseline.
+- Planned: investigate the upstream PySNMP AES-CFB CryptographyDeprecationWarning separately; no dependency or monitoring change yet.
+
+## 0.3.0 – Switch Monitor and Network Health
+
+### Added
+- Dedicated read-only Switch Monitor Lovelace card with visual configuration, switch selection by MAC, observed physical port grid, link speed and status, traffic and utilization bars, port details and optional traffic LED animation.
+- Home Assistant Recorder history with separate RX/TX rates, plus centrally collected RMON history where active controls and valid samples are available. RMON minimum rates are not exact throughput or separate RX/TX measurements; missing intervals remain gaps.
+- Port tooltips with last observed LLDP neighbors and separately identified FDB-reachable devices. Compact count for additional reachable devices behind a single LLDP neighbor; no inferred direct cabling.
+- Read-only Network Health card with independent overview/detail options for infrastructure reachability, query results, weak WLAN signals, port errors/discards, data freshness, link stability, reported topology conflicts and sustained RMON utilization.
+- Entry-scoped persistent warning history with detected, unconfirmed and resolved states, original details and interruption-aware duration. At most 500 retained episodes, newest 50 displayed.
+- Full localized timestamps in both new cards, including year, profile date/clock format and local/server time zone.
+
+### Improved
+- Retain bounded last valid port observations and SNMP-agent uptime during explicitly deferred monitoring; display original measurement time and a non-current notice, suppress animated activity for deferred samples. Failed or expired measurements do not show retained values as current.
+- Responsive desktop/tablet card rendering, stable history tabs and visual configuration; passive subscriptions reuse existing backend data.
+- Updated German/English documentation, help links and 13 anonymized practical screenshots.
+- Marketplace metadata and independent HACS validation with no ignored checks. Stable candidate artifact upload uses the Node.js 24 action.
+
+### Updating and limitations
+- Back up Home Assistant before updating. Keep the existing integration entry, devices, entities and dashboard resources. Restart after installing the integration ZIP; refresh the browser if old card assets remain cached. 0.3.0 supersedes 0.3.0-dev.*.
+- Add the optional new cards using their documented JavaScript resources and visual editors. Existing Network Center remains available.
+- Practical development tests used one Home Assistant installation, including TP-Link SG3428 and SG3210. Independent clean installation and a dedicated 24-hour final-candidate run are not documented. Deferred uptime is regression-tested; direct HA visual confirmation of that specific deferred state remains outstanding.
+- Hardware-dependent data availability, conservative topology evidence rules and SNMPv3-only configuration remain. No vendor-specific CPU/RAM/temperature metrics, no guaranteed complete topology and no fabricated measurements.
+- Public Marketplace catalog listing is not yet established; installation via the custom repository remains supported.
 
 ## 0.2.0 – first regular release
 
