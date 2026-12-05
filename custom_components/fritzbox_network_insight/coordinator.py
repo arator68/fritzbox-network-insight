@@ -130,11 +130,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._tplink_last_attempt: float | None = None
         self._tplink_identities = {}
         self._snmp_last_attempt: float = 0.0
-        self._snmp_scan_lock = asyncio.Lock()
         owners = hass.data.setdefault(f"_{DOMAIN}_snmp_endpoint_owners", EndpointOwners())
         self.snmp_dispatch = SnmpDispatch(owners, create_task=lambda coro: entry.async_create_background_task(
-            hass, coro, f"{DOMAIN}_snmp_dispatch_{entry.entry_id}", eager_start=False),
-            guard=self._snmp_scan_lock)
+            hass, coro, f"{DOMAIN}_snmp_dispatch_{entry.entry_id}", eager_start=False))
         self.refresh_diagnostics.snmp_scheduler_snapshot = self.snmp_dispatch.snapshot
         self._optional_tasks = {}
         self._optional_slots = asyncio.Semaphore(2)
@@ -626,37 +624,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 except Exception:
                     _LOGGER.exception("Could not persist switch port telemetry")
 
-    def snmp_topology_pending(self):
-        """Reserve the next SNMP slot for due topology work, without starting I/O.
-
-        Existing reads finish normally. A lower-priority caller must check
-        again after acquiring the shared lock. Only eligible, uniquely
-        addressed targets can reserve a slot.
-        """
-        if not self.last_update_success:
-            return False
-        hosts = self.data or {}
-        configured = self.entry.options.get("snmp_devices", {})
-        if not isinstance(configured, dict):
-            return False
-        eligible = set()
-        for mac, settings in configured.items():
-            if not isinstance(settings, dict) or not settings.get("enabled", True):
-                continue
-            host = hosts.get(mac, {})
-            ip = host.get("ip_address")
-            if ip and sum(row.get("ip_address") == ip for row in hosts.values()) == 1:
-                eligible.add(mac)
-        if not eligible:
-            return False
-        now = monotonic()
-        if not self._snmp_last_attempt or now - self._snmp_last_attempt >= 300:
-            return True
-        task = self._optional_tasks.get("snmp_topology")
-        if task is not None and not task.done():
-            return True
-        return bool(eligible.intersection(self._topology_refresh.due_switches(now)))
-
     async def _async_refresh_snmp_topology(self, hosts: dict[str, dict[str, Any]], *, detached=False, monitoring_targets=None):
         """Schedule bounded transport groups; apply results outside the dispatcher."""
         configured = self.entry.options.get("snmp_devices", {})
@@ -788,32 +755,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         monitoring_samples[mac] = snapshot
         await async_log_fdb_cycle(self, activity_rows)
         return monitoring_samples
-
-    async def async_join_due_snmp_monitoring(self, targets):
-        """Join only a due, not-yet-started periodic topology scan."""
-        if not self.last_update_success or self._snmp_scan_lock.locked():
-            return {}
-        task = self._optional_tasks.get("snmp_topology")
-        if task is not None and not task.done():
-            # The regular scheduler already owns this due scan.
-            return {}
-        now = monotonic()
-        if self._snmp_last_attempt and now - self._snmp_last_attempt < 300:
-            return {}
-        current = {mac: dict(host) for mac, host in (self.data or {}).items()}
-        self.refresh_diagnostics.optional_begin("snmp_topology")
-        try:
-            samples = await self._async_refresh_snmp_topology(
-                current, detached=True, monitoring_targets=targets)
-        except asyncio.CancelledError:
-            self.refresh_diagnostics.optional_finish("snmp_topology", "cancelled")
-            raise
-        except Exception:
-            self.refresh_diagnostics.optional_finish("snmp_topology", "failed")
-            _LOGGER.exception("Joint periodic SNMP scan failed")
-            return {}
-        self.refresh_diagnostics.optional_finish("snmp_topology", "completed")
-        return samples or {}
 
     async def _async_apply_automatic_snmp(self, mac, host, adapter, evidence, read_error, hosts,
                                           *, observed_at=None, observed_monotonic=None,
