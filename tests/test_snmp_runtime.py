@@ -4,6 +4,21 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
+from datetime import datetime, timezone
+import importlib
+from test_snmp_scheduler import s as scheduler, PKG as SCHEDULER_PKG
+
+dispatch = importlib.import_module(SCHEDULER_PKG + ".snmp_dispatch")
+
+def attach_dispatch(test, coordinator):
+    coordinator.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+        clock=lambda: 1000, guard=coordinator._snmp_scan_lock)
+    test.addAsyncCleanup(coordinator.snmp_dispatch.close)
+
+def dispatch_namespace(ns):
+    ns.update(Job=scheduler.Job, Kind=scheduler.Kind, Status=scheduler.Status,
+              async_drained_read=dispatch.async_drained_read, datetime=datetime, timezone=timezone)
+    return ns
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 
@@ -78,12 +93,13 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "async_log_fdb_cycle": AsyncMock()}
         apply = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
                      and n.name == "_async_apply_automatic_snmp")
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn, apply], type_ignores=[])),
                      "<automatic identity>", "exec"), ns)
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(), data={},
+            refresh_diagnostics=Mock(), data={}, discovery_results={},
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
             _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
@@ -93,16 +109,18 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             async_record_manual_discovery=AsyncMock(return_value=False),
             fdb_observations={mac: [{"existing": "observation"}]})
         c._async_apply_automatic_snmp = ns["_async_apply_automatic_snmp"].__get__(c)
-        await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
+        attach_dispatch(self, c)
+        hosts = {mac: {"mac": mac, "ip_address": "192.168.1.2"}}
+        await ns["_async_refresh_snmp_topology"](c, hosts)
         c._device_status.record_snmp.assert_called_once_with(mac, response)
         c.async_record_manual_discovery.assert_awaited_once_with(
             mac, status="responded", requested=1, checked=1,
             protocols=("snmp",), details=details, publish=False,
-            scan_hosts={mac: {"mac": mac}})
+            scan_hosts=hosts)
         c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
         ns["collect_fdb_activity"].assert_called_once_with(
-            [], mac, {"mac": mac}, adapter, "periodic", "not_accepted", details,
+            [], mac, hosts[mac], adapter, "periodic", "not_accepted", details,
             reason="unavailable", worker_completed=True)
         ns["async_log_fdb_cycle"].assert_awaited_once_with(c, [])
 
@@ -153,6 +171,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
 
         ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
               "SnmpDiscoveryAdapter": factory, "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<parallel automatic discovery>", "exec"), ns)
         c = SimpleNamespace(
@@ -160,8 +179,10 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             refresh_diagnostics=Mock(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
-            _async_apply_automatic_snmp=apply)
-        await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac} for mac in macs})
+            _async_apply_automatic_snmp=apply, discovery_results={})
+        attach_dispatch(self, c)
+        hosts = {mac: {"mac": mac, "ip_address": f"192.168.1.{i+10}"} for i, mac in enumerate(macs)}
+        await ns["_async_refresh_snmp_topology"](c, hosts)
         self.assertEqual(peak, 2)
         self.assertEqual(applied, macs)
         self.assertEqual(len(adapters), 4)
@@ -198,6 +219,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "datetime": datetime, "timezone": timezone,
               "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read),
               "collect_fdb_activity": Mock(), "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<detached discovery>", "exec"), ns)
         c = SimpleNamespace(
@@ -207,6 +229,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             data=current, discovery_results=records, fdb_observations={}, refresh_diagnostics=Mock(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
             _async_apply_automatic_snmp=applied)
+        attach_dispatch(self, c)
         await ns["_async_refresh_snmp_topology"](c, hosts, detached=True)
         applied.assert_awaited_once()
         self.assertEqual(applied.await_args.args[0], macs[3])
@@ -318,10 +341,12 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
               "_LOGGER":logging.getLogger(__name__),
               "collect_fdb_activity": Mock(),
               "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),
                      "<event refresh>","exec"),ns)
         c = SimpleNamespace(
             _snmp_scan_lock=asyncio.Lock(),_topology_save_lock=asyncio.Lock(),
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {}}}), retired_macs=set(),
             refresh_diagnostics=Mock(),
             _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[mac]),
                                              note_attempt=Mock(),resolve_switch=Mock()),
@@ -333,6 +358,7 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
             fdb_topology_store=SimpleNamespace(async_save=AsyncMock()),
             switch_port_telemetry_store=SimpleNamespace(sanitize=Mock(return_value={})),
             _async_save_port_telemetry=AsyncMock(), _snmp_last_attempt=900)
+        attach_dispatch(self, c)
         hosts={mac:{"mac":mac,"ip_address":"192.168.1.2"}}
         await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
         adapter.async_discover_topology.assert_awaited_once_with(hosts[mac])
