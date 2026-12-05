@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -41,6 +41,15 @@
     EDITOR_TEXT[l].show_link_stability_tile=LINK_TEXT[l].title;
     EDITOR_TEXT[l].show_link_stability_details=LINK_TEXT[l].title;
     TEXT[l].link_stability=LINK_TEXT[l].title;
+  }
+  const TOPO_TEXT={
+    de:{title:"Topologiekonflikte",warning:"Warnung",info:"Hinweis",ok:"Keine gemeldeten Konflikte",unknown:"Unbekannt",multiple_wlan_parents:"Mehrere WLAN-Zugangspunkte gemeldet",unknown_mesh_medium:"Unbekannter Mesh-Verbindungstyp",parents:"Gemeldete Zugangspunkte",medium:"Gemeldeter Verbindungstyp",unresolved:"Nicht aufgelöste Mesh-Verbindungen",scope:"Vorhandene Konfliktmeldungen des zentralen Topologiemodells · keine neue Gerätezuordnung"},
+    en:{title:"Topology conflicts",warning:"Warning",info:"Information",ok:"No reported conflicts",unknown:"Unknown",multiple_wlan_parents:"Multiple Wi-Fi access points reported",unknown_mesh_medium:"Unknown mesh connection type",parents:"Reported access points",medium:"Reported connection type",unresolved:"Unresolved mesh links",scope:"Existing central topology conflict diagnostics · no new device assignment"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_topology_conflicts_tile=TOPO_TEXT[l].title;
+    EDITOR_TEXT[l].show_topology_conflicts_details=TOPO_TEXT[l].title;
+    TEXT[l].topology_conflicts=TOPO_TEXT[l].title;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -101,7 +110,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts;
+        const tt=key=>esc(TOPO_TEXT[l][key]||TOPO_TEXT[l].unknown);
         const lt=key=>esc(LINK_TEXT[l][key]||key);
         const ft=key=>esc(FRESH_TEXT[l][key]||key);
         const pt=key=>esc(PORT_TEXT[l][key]||key);
@@ -115,6 +125,7 @@
         if(show("show_port_errors_tile"))tiles.push(tile("port_errors",p?ratio(p.warning,p.total):"—",p?pt("unknown")+": "+esc(p.unknown)+" · "+pt("partial")+": "+esc(p.partial)+" · "+pt("switches")+": "+esc(p.unknown_switches):pt("unknown")));
         if(show("show_freshness_tile"))tiles.push(tile("freshness",fr?ratio(fr.stale,fr.total):"—",fr?ft("stale")+" · "+ft("fresh")+": "+esc(fr.fresh)+" · "+ft("pending")+": "+esc(fr.pending)+" · "+ft("unknown")+": "+esc(fr.unknown):ft("unknown")));
         if(show("show_link_stability_tile"))tiles.push(tile("link_stability",ls?ratio(ls.warning,ls.total):"—",ls?lt("warning")+" · "+lt("observing")+": "+esc(ls.observing)+" · "+lt("unknown")+": "+esc(ls.unknown)+" · "+lt("switches")+": "+esc(ls.unknown_switches):lt("unknown")));
+        if(show("show_topology_conflicts_tile"))tiles.push(tile("topology_conflicts",tc?.status==="unknown"||!tc?"—":'<span class="result '+(tc.status==="warning"?"warn":tc.status==="ok"?"ok":"neutral")+'">'+esc(tc.warning)+'</span>',tc?tt(tc.status)+" · "+tt("info")+": "+esc(tc.info)+" · "+tt("unresolved")+": "+esc(tc.unresolved):tt("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -155,6 +166,16 @@
           body+='<section><h3>'+lt("title")+'</h3><small>'+lt("scope")+'</small>'+
             (ls?'<small>'+lt("threshold")+": "+esc(ls.warning_changes)+" · "+lt("window")+": "+esc(ls.window_seconds/60)+" min · "+lt("switches")+": "+esc(ls.unknown_switches)+'</small>':"")+
             (items||lt("none"))+'</section>';
+        }
+        if(show("show_topology_conflicts_details")){
+          const items=(tc?.items||[]).map(x=>{
+            const state='<span class="result '+(x.severity==="warning"?"warn":"neutral")+'">'+tt(x.severity)+'</span>';
+            const note=x.reason==="multiple_wlan_parents"?tt("parents")+": "+(x.parents||[]).map(p=>esc(p.name)).join(", "):esc(x.peer_name)+" · "+tt("medium")+": "+esc(x.reported_medium);
+            return row(esc(x.name)+" · "+tt(x.reason),state,note);
+          }).join("");
+          body+='<section><h3>'+tt("title")+'</h3><small>'+tt("scope")+'</small>'+
+            (tc&&tc.status!=="unknown"?'<small>'+tt("unresolved")+": "+esc(tc.unresolved)+'</small>':"")+
+            (items||tt(tc?.status||"unknown"))+'</section>';
         }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
