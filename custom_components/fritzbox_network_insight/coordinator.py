@@ -876,115 +876,147 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     async def _async_refresh_event_switches(self, hosts, configured) -> None:
         """Refresh only affected switch FDB/IF-MIB; preserve independent identity data."""
-        if self._snmp_scan_lock.locked():
-            return
         activity_rows = []
-        async with self._snmp_scan_lock:
-            adapter = SnmpDiscoveryAdapter(configured)
-            for mac in self._topology_refresh.due_switches(monotonic()):
-                host = hosts.get(mac)
-                settings = configured.get(mac)
-                if not host or not isinstance(settings, dict) or not settings.get("enabled", True):
-                    continue
-                # A unique current address is required before contacting a switch.
-                ip = host.get("ip_address")
-                if not ip or sum(other.get("ip_address") == ip for other in hosts.values()) != 1:
-                    continue
+        configured = {mac: dict(settings) for mac, settings in configured.items()
+                      if isinstance(settings, dict) and settings.get("enabled", True)}
+        adapter = SnmpDiscoveryAdapter(configured)
+        for mac in self._topology_refresh.due_switches(monotonic()):
+            host = hosts.get(mac)
+            settings = configured.get(mac)
+            if not host or not isinstance(settings, dict) or not settings.get("enabled", True):
+                continue
+            # A unique current address is required before contacting a switch.
+            ip = host.get("ip_address")
+            if not ip or sum(other.get("ip_address") == ip for other in hosts.values()) != 1:
+                continue
+            due = monotonic()
+            attempted = False
+
+            def current():
+                return (self.entry.options.get("snmp_devices", {}).get(mac) == settings
+                        and mac not in self.retired_macs
+                        and host.get("mac") == mac and host.get("ip_address") == ip
+                        and sum(row.get("ip_address") == ip for row in hosts.values()) == 1)
+
+            async def read():
+                nonlocal attempted
+                attempted = True
                 self._topology_refresh.note_attempt(mac, monotonic())
                 self.refresh_diagnostics.attempt("snmp", mac)
                 self.refresh_diagnostics.attempt("fdb", mac)
-                switch = True
-                phase = "snmp_request"
-                snmp_succeeded = False
-                details = {}
-                activity_result = None
-                activity_reason = None
-                worker_completed = False
                 try:
-                    evidence = await asyncio.wait_for(adapter.async_discover_topology(host), timeout=12)
-                    worker_completed = True
-                    if evidence is None:
-                        progress = getattr(adapter, "progress", {}).get(mac, {})
-                        diagnostic = {"phase": phase, "worker_phase": progress.get("phase"),
-                                      "error_type": progress.get("error_type"), "reason": progress.get("reason")}
-                        self.refresh_diagnostics.finish("snmp", mac, result="no_response", **diagnostic)
-                        if switch:
-                            self.refresh_diagnostics.finish("fdb", mac, result="no_response", **diagnostic)
-                            activity_result, activity_reason = "no_response", diagnostic.get("reason")
-                        continue
-                    phase = "response_processing"
-                    details = adapter.results.get(mac, {})
-                    response = adapter.responses.get(mac)
-                    if response is not None:
-                        self._device_status.record_snmp(mac, response)
-                    snmp_succeeded = response is not None
-                    self.refresh_diagnostics.finish("snmp", mac, result="success" if snmp_succeeded else "no_response", phase="snmp_request")
-                    if not switch and details.get("fdb_status") == "ok":
-                        switch = True
-                        self.refresh_diagnostics.attempt("fdb", mac)
-                    if switch:
-                        # Only a valid accepted FDB snapshot counts as success below.
-                        activity_result = "incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"
-                        activity_reason = str(details.get("fdb_status") or "missing_status")
-                        self.refresh_diagnostics.finish("fdb", mac, result=activity_result, phase="fdb_validation", reason=activity_reason)
-                    # IF-MIB is independent of the FDB read. Preserve identity
-                    # timestamps and never present a retained snapshot as fresh.
-                    stamp = datetime.now(timezone.utc).isoformat()
-                    record = self.discovery_results.setdefault(mac, {"protocols": ["snmp"]})
-                    fresh_ports = merge_port_telemetry(dict(record), record, details, stamp)
-                    if fresh_ports:
-                        await self._async_save_port_telemetry(mac, record)
-                    if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
-                        continue
-                    rows = json.loads(details.get("fdb_entries", "null"))
-                    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-                        activity_reason = "invalid_snapshot"
-                        continue
-                    # Preserve the established empty-walk safeguard.
-                    if not rows and self.fdb_observations.get(mac):
-                        activity_reason = "empty_snapshot_retained"
-                        continue
-                    phase = "apply_fdb"
-                    observations = build_fdb_observations(mac, rows, hosts, observed_at=stamp)
-                    if rows and not observations:
-                        activity_reason = "snapshot_rejected"
-                        continue
-                    if fresh_ports:
-                        try:
-                            self._port_status_monitor.record_snapshot(mac, details, hosts, timestamp=stamp)
-                        except Exception:
-                            _LOGGER.debug("Optional event port status snapshot rejected", exc_info=True)
-                    self.fdb_observations[mac] = observations
-                    record.update({key: value for key, value in details.items() if key.startswith("fdb_")})
-                    record["fdb_observed_at"] = stamp
-                    self._topology_refresh.resolve_switch(mac, observations)
-                    self.refresh_diagnostics.finish("fdb", mac)
-                    phase = "persist_fdb"
-                    async with self._topology_save_lock:
-                        self.port_history = merge_port_history(self.port_history, observations, observed_at=stamp)
-                        await self.port_history_store.async_save(self.port_history)
-                        await self.fdb_topology_store.async_save(self.fdb_observations)
-                    activity_result, activity_reason = "success", None
-                except asyncio.CancelledError:
-                    activity_result = None
-                    raise
+                    return await async_drained_read(adapter.async_discover_topology(host), 12), None
                 except Exception as err:
+                    return None, err
+
+            switch = True
+            phase = "snmp_request"
+            snmp_succeeded = False
+            details = {}
+            activity_result = None
+            activity_reason = None
+            worker_completed = False
+            try:
+                outcome = await self.snmp_dispatch.submit(Job(
+                    key=(Kind.EVENT_TOPOLOGY, due, mac), kind=Kind.EVENT_TOPOLOGY,
+                    endpoints=(str(ip),), due=due, budget=15, operation=read,
+                    current=current, latest_start=due+15))
+                if outcome.status != Status.SUCCESS:
+                    if attempted:
+                        result = "failed" if outcome.status in {Status.TIMEOUT, Status.FAILED} else "discarded"
+                        self.refresh_diagnostics.finish("snmp", mac, result=result)
+                        self.refresh_diagnostics.finish("fdb", mac, result=result)
+                    continue
+                evidence, error = outcome.value
+                if error is not None:
+                    raise error
+                worker_completed = True
+                if not current():
+                    self.refresh_diagnostics.finish("snmp", mac, result="discarded")
+                    self.refresh_diagnostics.finish("fdb", mac, result="discarded")
+                    continue
+                if evidence is None:
                     progress = getattr(adapter, "progress", {}).get(mac, {})
-                    diagnostic = {"phase": phase, "error_type": type(err).__name__,
-                                  "worker_phase": progress.get("phase")}
-                    if not snmp_succeeded:
-                        self.refresh_diagnostics.finish("snmp", mac, result="failed", **diagnostic)
-                    self.refresh_diagnostics.finish("fdb", mac, result="failed", **diagnostic)
-                    activity_result = "failed"
-                    activity_reason = "timeout" if isinstance(err, TimeoutError) else type(err).__name__
-                    _LOGGER.warning("Event-driven switch topology refresh failed for %s: phase=%s type=%s worker=%s",
-                                    mac, phase, type(err).__name__, progress.get("phase"))
-                finally:
-                    if activity_result is not None:
-                        collect_fdb_activity(
-                            activity_rows, mac, host, adapter, "event", activity_result, details,
-                            reason=activity_reason, worker_completed=worker_completed,
-                        )
+                    diagnostic = {"phase": phase, "worker_phase": progress.get("phase"),
+                                  "error_type": progress.get("error_type"), "reason": progress.get("reason")}
+                    self.refresh_diagnostics.finish("snmp", mac, result="no_response", **diagnostic)
+                    if switch:
+                        self.refresh_diagnostics.finish("fdb", mac, result="no_response", **diagnostic)
+                        activity_result, activity_reason = "no_response", diagnostic.get("reason")
+                    continue
+                phase = "response_processing"
+                details = adapter.results.get(mac, {})
+                response = adapter.responses.get(mac)
+                if response is not None:
+                    self._device_status.record_snmp(mac, response)
+                snmp_succeeded = response is not None
+                self.refresh_diagnostics.finish("snmp", mac, result="success" if snmp_succeeded else "no_response", phase="snmp_request")
+                if not switch and details.get("fdb_status") == "ok":
+                    switch = True
+                    self.refresh_diagnostics.attempt("fdb", mac)
+                if switch:
+                    # Only a valid accepted FDB snapshot counts as success below.
+                    activity_result = "incomplete" if details.get("fdb_truncated") == "true" else "not_accepted"
+                    activity_reason = str(details.get("fdb_status") or "missing_status")
+                    self.refresh_diagnostics.finish("fdb", mac, result=activity_result, phase="fdb_validation", reason=activity_reason)
+                # IF-MIB is independent of the FDB read. Preserve identity
+                # timestamps and never present a retained snapshot as fresh.
+                stamp = datetime.now(timezone.utc).isoformat()
+                record = self.discovery_results.setdefault(mac, {"protocols": ["snmp"]})
+                fresh_ports = merge_port_telemetry(dict(record), record, details, stamp)
+                if fresh_ports:
+                    await self._async_save_port_telemetry(mac, record)
+                if details.get("fdb_status") != "ok" or details.get("fdb_truncated") != "false":
+                    continue
+                rows = json.loads(details.get("fdb_entries", "null"))
+                if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                    activity_reason = "invalid_snapshot"
+                    continue
+                # Preserve the established empty-walk safeguard.
+                if not rows and self.fdb_observations.get(mac):
+                    activity_reason = "empty_snapshot_retained"
+                    continue
+                phase = "apply_fdb"
+                observations = build_fdb_observations(mac, rows, hosts, observed_at=stamp)
+                if rows and not observations:
+                    activity_reason = "snapshot_rejected"
+                    continue
+                if fresh_ports:
+                    try:
+                        self._port_status_monitor.record_snapshot(mac, details, hosts, timestamp=stamp)
+                    except Exception:
+                        _LOGGER.debug("Optional event port status snapshot rejected", exc_info=True)
+                self.fdb_observations[mac] = observations
+                record.update({key: value for key, value in details.items() if key.startswith("fdb_")})
+                record["fdb_observed_at"] = stamp
+                self._topology_refresh.resolve_switch(mac, observations)
+                self.refresh_diagnostics.finish("fdb", mac)
+                phase = "persist_fdb"
+                async with self._topology_save_lock:
+                    self.port_history = merge_port_history(self.port_history, observations, observed_at=stamp)
+                    await self.port_history_store.async_save(self.port_history)
+                    await self.fdb_topology_store.async_save(self.fdb_observations)
+                activity_result, activity_reason = "success", None
+            except asyncio.CancelledError:
+                activity_result = None
+                raise
+            except Exception as err:
+                progress = getattr(adapter, "progress", {}).get(mac, {})
+                diagnostic = {"phase": phase, "error_type": type(err).__name__,
+                              "worker_phase": progress.get("phase")}
+                if not snmp_succeeded:
+                    self.refresh_diagnostics.finish("snmp", mac, result="failed", **diagnostic)
+                self.refresh_diagnostics.finish("fdb", mac, result="failed", **diagnostic)
+                activity_result = "failed"
+                activity_reason = "timeout" if isinstance(err, TimeoutError) else type(err).__name__
+                _LOGGER.warning("Event-driven switch topology refresh failed for %s: phase=%s type=%s worker=%s",
+                                mac, phase, type(err).__name__, progress.get("phase"))
+            finally:
+                if activity_result is not None:
+                    collect_fdb_activity(
+                        activity_rows, mac, host, adapter, "event", activity_result, details,
+                        reason=activity_reason, worker_completed=worker_completed,
+                    )
         await async_log_fdb_cycle(self, activity_rows)
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
