@@ -62,6 +62,70 @@ class NetworkHealthTests(unittest.TestCase):
                                        "last_success": "bad", "password": "private"}),
                          {"result": "unknown"})
 
+    def test_port_counter_continuity_and_projection(self):
+        from copy import deepcopy
+        model_spec = importlib.util.spec_from_file_location(
+            "monitor_model", COMP / "switch_monitoring_model.py")
+        model = importlib.util.module_from_spec(model_spec)
+        model_spec.loader.exec_module(model)
+        fields = model.ERROR_COUNTERS
+        def sample(t, values):
+            return {"result": "ok", "completed_at": "2026-12-05T08:00:00+00:00",
+                    "snmp_agent_uptime_ticks": 100000 + t * 100,
+                    "_uptime_sample": t, "_uptime_end_sample": t + 1,
+                    "_uptime_end_ticks": 100100 + t * 100,
+                    "_sample_times": {field: t + .5 for field in fields},
+                    "columns": {field: "ok" for field in fields},
+                    "interfaces": [{"if_index": 1, "if_name": "Port 1", "if_type": 6,
+                                    "if_connector_present": True, "if_high_speed_mbps": 1000,
+                                    "if_admin_status": "up", "if_oper_status": "up",
+                                    "if_counter_discontinuity_ticks": 0, "if_last_change_ticks": 1,
+                                    **dict(zip(fields, values))}]}
+        first = sample(10, [100, 8, 20, 0, 100])
+        second = sample(70, [103, 8, 22, 0, 103])
+        h = model.CounterHistory()
+        self.assertEqual(h.observe("A", "generation", first)["port_error_intervals"], {})
+        observed = h.observe("A", "generation", second)
+        self.assertEqual(observed["port_error_intervals"][1]["if_in_errors"],
+                         {"delta": 3, "sample_seconds": 60.0})
+        self.assertEqual(observed["port_error_intervals"][1]["if_out_errors"]["delta"], 0)
+        self.assertEqual(observed["port_error_intervals"][1]["dot3_fcs_errors"]["delta"], 3)
+        hosts = {"A": {"device_type": "switch", "name": "Switch A"},
+                 "B": {"device_type": "switch"}}
+        def project(snap):
+            return view.build_port_health(hosts, {"A": {
+                **snap, "monitoring_refresh_status": "observed"}}, {"A", "B"}, True)
+        result = project(observed)
+        self.assertEqual((result["warning"], result["unknown_switches"]), (1, 1))
+        self.assertEqual(result["items"][0]["counters"]["if_in_discards"]["delta"], 2)
+        self.assertTrue(result["items"][0]["complete"])
+        unchanged = sample(130, [103, 8, 22, 0, 103])
+        self.assertEqual(project(h.observe("A", "generation", unchanged))["ok"], 1)
+        reset = sample(190, [0, 8, 22, 0, 103])
+        reset["interfaces"][0]["if_counter_discontinuity_ticks"] = 50
+        self.assertEqual(project(h.observe("A", "generation", reset))["unknown"], 1)
+        for modify in (
+            lambda s: s["interfaces"][0].update(if_oper_status="down"),
+            lambda s: s["interfaces"][0].update(if_last_change_ticks=99),
+            lambda s: s["interfaces"][0].pop("if_counter_discontinuity_ticks"),
+            lambda s: s.update(snmp_agent_uptime_ticks=20, _uptime_end_ticks=120),
+            lambda s: s["interfaces"][0].update(if_connector_present=False),
+        ):
+            changed = deepcopy(second)
+            modify(changed)
+            self.assertEqual(model.derive_snapshot(first, changed)["port_error_intervals"], {})
+        decreased = deepcopy(second)
+        decreased["interfaces"][0]["if_in_errors"] = 1
+        self.assertNotIn("if_in_errors", model.derive_snapshot(first, decreased)["port_error_intervals"][1])
+        missing = deepcopy(second)
+        missing["columns"]["if_in_errors"] = "timeout"
+        partial = model.derive_snapshot(first, missing)
+        self.assertFalse(project(partial)["items"][0]["complete"])
+        self.assertEqual(h.observe("A", "new-generation", second)["port_error_intervals"], {})
+        deferred = {**observed, "monitoring_refresh_status": "deferred_snmp_busy"}
+        self.assertEqual(view.build_port_health(hosts, {"A": deferred}, {"A"}, True)["unknown_switches"], 1)
+        self.assertEqual(view.build_port_health(hosts, {"A": observed}, {"A"}, False)["warning"], 0)
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -101,6 +165,16 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
     assert.doesNotMatch(card.shadowRoot.innerHTML,/No display sections selected/);
     assert.equal(subs.length,1);
   }
+  health.port_health={total:1,warning:1,unknown:0,partial:0,unknown_switches:0,items:[{name:"Switch A",interface:"Port 1",status:"warning",complete:true,counters:{if_in_errors:{delta:3,sample_seconds:60}}}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_port_errors_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Switch A/);
+  assert.match(card.shadowRoot.innerHTML,/RX errors: \+3 \/ 60 s/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_port_errors_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/Port errors and discards/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
+  assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});
   assert.match(card.shadowRoot.innerHTML,/Last reported values/);
   global.CustomEvent=class{constructor(type,options){this.type=type;Object.assign(this,options);}};
