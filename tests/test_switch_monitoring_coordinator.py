@@ -108,7 +108,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.read.return_value = snapshot(10, 100)
         first = await self.poll()
         self.assertNotIn("rx_rate_mbps", first[MAC]["interfaces"][1])
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
         self.clock = 20
         self.read.return_value = snapshot(20, 1350)
         second = await self.poll()
@@ -116,29 +116,29 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(second[mac]["interfaces"][1]["rx_sample_seconds"], 10)
             self.assertEqual(second[mac]["interfaces"][1]["rx_rate_mbps"], .001)
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
         self.parent.snmp_topology_pending.return_value = True
         self.clock = 80
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_deferrals_do_not_consume_measurement_budget(self):
         async with self.parent._snmp_scan_lock:
             for now in (10, 15, 20, 25, 30):
                 self.clock = now
                 self.assertEqual(await self.poll(), {})
-                self.assertEqual(self.coordinator.update_interval, timedelta(seconds=5))
+                self.assertEqual(self.coordinator._startup_delay, 5)
         self.read.assert_not_awaited()
         self.assertEqual(self.coordinator._startup_attempts, 0)
         self.parent.snmp_topology_pending.return_value = False
         self.clock = 35
         self.read.return_value = snapshot(35, 100)
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
         self.clock = 45
         self.read.return_value = snapshot(45, 1350)
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_bounds_failed_reads_and_busy_wait(self):
         self.read.return_value = {"result": "timeout"}
@@ -146,7 +146,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             self.clock = now
             await self.poll()
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_busy_deadline_restores_normal_interval(self):
         async with self.parent._snmp_scan_lock:
@@ -155,19 +155,19 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             await self.poll()
         self.read.assert_not_awaited()
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_no_targets_does_not_consume_budget(self):
         self.parent.last_update_success = False
         await self.poll()
         self.assertIsNone(self.coordinator._startup_started)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
         self.parent.last_update_success = True
         self.clock = 200
         self.read.return_value = snapshot(200, 100)
         await self.poll()
         self.assertEqual(self.coordinator._startup_started, 200)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
 
     async def test_only_switches_and_separate_mac_baselines(self):
         async def read(ip, settings):
@@ -182,7 +182,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         second = await self.poll()
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
-        self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
+        self.assertEqual(self.coordinator.init_kwargs["update_interval"], None)
 
     async def test_monitoring_never_joins_topology_session(self):
         self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 999)})
@@ -340,14 +340,14 @@ class InitialMonitoringTests(unittest.TestCase):
         ns = {"DOMAIN": "test"}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<initial>", "exec"), ns)
         schedule = ns[node.name]
+        driver = Mock()
         coordinator = SimpleNamespace(_initial_refresh_requested=False,
-            targets=Mock(return_value={}), async_request_refresh=Mock(return_value="refresh"))
+            targets=Mock(return_value={}), parent=SimpleNamespace(snmp_dispatch=driver))
         entry = SimpleNamespace(async_create_background_task=Mock())
         schedule(None, entry, coordinator)
-        entry.async_create_background_task.assert_not_called()
+        driver.request_periodic.assert_not_called()
         coordinator.targets.return_value = {MAC: ("192.168.1.1", {})}
         schedule(None, entry, coordinator)
         schedule(None, entry, coordinator)
-        coordinator.async_request_refresh.assert_called_once_with()
-        entry.async_create_background_task.assert_called_once_with(
-            None, "refresh", "test_switch_monitoring_initial", eager_start=False)
+        driver.request_periodic.assert_called_once_with("monitoring")
+        entry.async_create_background_task.assert_not_called()
