@@ -248,10 +248,17 @@ const check=(n,id,hours)=>{
   card._rmon=[{history_index:1,points:[{sample_index:1,minimum_rate_mbps:1}]}];
   card._rmonControl=1;card._render(true);
   card.shadowRoot.tabs[1].onclick();await flush();assert.equal(requests.length,1);
-  card.shadowRoot.tabs[0].onclick();await flush();check(2,a.entity_id,24);
+  const firstHistory=card._history;
+  card.shadowRoot.tabs[0].onclick();await flush();assert.equal(requests.length,1);
+  assert.equal(card._history,firstHistory);
+  assert.match(card.shadowRoot.innerHTML,/history-section/);
+  card.shadowRoot.getElementById("history-refresh").onclick();await flush();check(2,a.entity_id,24);
+  // A request already in flight can finish while the other tab is visible.
+  card.shadowRoot.tabs[1].onclick();await flush();
+  requests[1].resolve([[]]);await flush();assert.ok(card._history);
+  card.shadowRoot.tabs[0].onclick();await flush();assert.equal(requests.length,2);
   const hours=card.shadowRoot.getElementById("hours");hours.value="6";hours.onchange();
-  await flush();assert.equal(requests.length,2);
-  requests[1].resolve([[]]);await flush();check(3,a.entity_id,6);
+  await flush();check(3,a.entity_id,6);
   requests[2].resolve([[]]);await flush();assert.ok(card._history);
   card._selected=b.entity_id;card._resetHistory();card._render(true);
   await flush();check(4,b.entity_id,6);
@@ -359,12 +366,22 @@ const data=(index,value)=>({result:"history_observed",if_index:index,observed_at
   subscriptions[1].receive({result:"waiting_for_history"});await flush();
   assert.equal(card._rmon,null);
   assert.match(card.shadowRoot.innerHTML,/Waiting for centrally collected/);
-  card.shadowRoot.tabs[0].onclick();await flush();assert.equal(subscriptions[1].stop,1);
+  subscriptions[1].receive(data(2,9));await flush();
+  card.shadowRoot.tabs[0].onclick();await flush();assert.equal(subscriptions[1].stop,0);
+  const hiddenMarkup=card.shadowRoot.innerHTML;
+  subscriptions[1].receive(data(2,10));await flush();
+  assert.equal(card.shadowRoot.innerHTML,hiddenMarkup);
+  card.shadowRoot.tabs[1].onclick();await flush();assert.equal(subscriptions.length,2);
+  assert.equal(card._rmon[0].points[0].minimum_rate_mbps,10);
+  card.shadowRoot.tabs[0].onclick();await flush();
+  card._selected=a.entity_id;card._resetHistory();card._render(true);await flush();
+  assert.equal(subscriptions[1].stop,1);assert.equal(subscriptions.length,2);
+  subscriptions[1].receive(data(2,99));await flush();assert.equal(card._rmon,null);
   card.shadowRoot.tabs[1].onclick();await flush();assert.equal(subscriptions.length,3);
   subscriptions[2].resolve();await flush();
   card.isConnected=false;card.disconnectedCallback();await flush();
   assert.equal(subscriptions[2].stop,1);
-  subscriptions[2].receive(data(2,99));await flush();assert.equal(card._rmon,null);
+  subscriptions[2].receive(data(1,99));await flush();assert.equal(card._rmon,null);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """
         subprocess.run(["node", "-e", script, str(CARD)], check=True)

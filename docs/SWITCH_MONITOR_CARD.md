@@ -63,7 +63,13 @@ front-panel placement.
 - Select 1/6/24 hours and load the selected port's history through the HA
   history endpoint with attributes. Recorder must retain these attributes;
   history may be absent. Missing readings and gaps are not interpolated.
-  No polling of historical data in the background. The graph uses a compact responsive height,
+  No polling of historical data in the background. Switching history tabs
+  keeps the selected port/period Recorder result; refresh explicitly to load
+  a newer window. Once opened, the passive RMON cache subscription remains
+  active for the selected port until port/configuration/connection changes
+  or card disconnection. Hidden updates do not redraw the card or start device
+  requests. The history section reserves minimum height while data loads.
+  The graph uses a compact responsive height,
   rounded linear scale, separate RX/TX peak labels and actual sampled gaps.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.

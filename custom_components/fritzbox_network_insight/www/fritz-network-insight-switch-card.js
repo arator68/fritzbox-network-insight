@@ -165,7 +165,7 @@
       this._stopRmon();
     }
     set hass(value){
-      if(this._hass?.connection!==value?.connection)this._stopRmon();
+      if(this._hass?.connection!==value?.connection)this._resetHistory();
       this._hass=value;this._schedule();
     }
     _t(k){return TEXT[lang(this._hass)][k]||k;}
@@ -183,16 +183,19 @@
     }
     _ensureRmon(current,chosen){
       const connection=this._hass?.connection,index=current?.attributes?.if_index;
-      if(this._historySource!=="rmon"||!this.isConnected||!chosen||!Number.isInteger(index)||index<1){
+      if(!this.isConnected||!chosen||!Number.isInteger(index)||index<1){
         if(this._rmonSubscription)this._stopRmon();
         return;
       }
+      const key=JSON.stringify([this.config.entry_id||null,chosen,index]);
+      // Keep exactly one passive subscription for the selected port once the
+      // RMON tab has been opened. Switching tabs does not discard its data.
+      if(this._rmonSubscription?.key===key)return;
+      this._stopRmon();
+      if(this._historySource!=="rmon")return;
       if(typeof connection?.subscribeMessage!=="function"){
         this._rmonStatus="connection_error";return;
       }
-      const key=JSON.stringify([this.config.entry_id||null,chosen,index]);
-      if(this._rmonSubscription?.key===key)return;
-      this._stopRmon();
       const token={key,unsubscribe:null};this._rmonSubscription=token;
       this._rmonStatus="waiting_for_history";
       const msg={type:"fritzbox_network_insight/subscribe_rmon_history",mac:formatMac(chosen),if_index:index};
@@ -209,7 +212,7 @@
               data.history_controls.filter(row=>Array.isArray(row.points)&&row.points.length):null;
             if(!this._rmon?.some(row=>row.history_index===this._rmonControl))
               this._rmonControl=this._rmon?.[0]?.history_index??null;
-            this._schedule();
+            if(this._historySource==="rmon")this._schedule();
           },msg);
           if(this._rmonSubscription!==token||!this.isConnected){
             await unsubscribe();return;
@@ -218,7 +221,7 @@
         }catch(e){
           if(this._rmonSubscription!==token)return;
           this._rmon=null;this._rmonControl=null;this._rmonLast=null;
-          this._rmonStatus="connection_error";this._schedule();
+          this._rmonStatus="connection_error";if(this._historySource==="rmon")this._schedule();
         }
       })();
     }
@@ -247,7 +250,7 @@
       const current=ports.find(s=>s.entity_id===this._selected);
       this._ensureHistory();
       this._ensureRmon(current,chosen);
-      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._loading,this._historyError,this._history,this._rmon,this._rmonStatus,this._historySource,this._rmonControl,this._rmonMetric,this._rmonLast,this._historyPending]);
+      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),choices,chosen,ports,other,group?.uptime,this._selected,this._mode,this._hours,this._historySource,this._historySource==="ha"?[this._loading,this._historyError,this._history,this._historyPending]:[this._rmon,this._rmonStatus,this._rmonControl,this._rmonMetric,this._rmonLast]]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -286,7 +289,7 @@
       '<div class="stats"><div><small>'+t("active")+'</small><strong>'+count+" / "+ports.length+'</strong></div><div title="'+t("uptimeHint")+'"><small>'+t("uptime")+'</small><strong>'+esc(formatUptime(uptimeValue,lang(this._hass)))+'</strong></div><div><small>'+t("logical")+'</small><strong>'+other.length+'</strong></div></div>'+
       '<div class="section"><div class="subheading"><span>'+t("activity")+'</span><div class="controls"><button data-mode="rate" aria-pressed="'+(this._mode==="rate")+'">'+t("rate")+'</button><button data-mode="util" aria-pressed="'+(this._mode==="util")+'">'+t("util")+'</button></div></div><small class="muted">'+f(maximum,unit)+' · '+(haveRate?"":t("noRate"))+'</small>'+(haveHeld?'<p class="held-note" role="status">'+t("heldRate")+'</p>':"")+'<div class="bar-scroll"><div class="bars">'+bars+'</div></div><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>— '+t("missing")+'</span></div></div>'+
       '<div class="section"><div class="subheading"><span>'+t("details")+(current?" · "+esc(label(current)):"")+'</span>'+(current?'<button id="more">'+t("open")+'</button>':"")+'</div>'+details+'</div>'+
-      '<div class="section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span></div>'+this._historyControls()+ (this._historySource==="rmon"?this._rmonMarkup():this._historyMarkup())+'</div>':'<p class="empty">'+t(!chosen&&choices.length>1?"configure":chosen&&!group?"waiting":"empty")+'</p>')+
+      '<div class="section history-section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span></div>'+this._historyControls()+ (this._historySource==="rmon"?this._rmonMarkup():this._historyMarkup())+'</div>':'<p class="empty">'+t(!chosen&&choices.length>1?"configure":chosen&&!group?"waiting":"empty")+'</p>')+
       '<small class="muted footer">'+t("source")+'</small></ha-card>';
       this.shadowRoot.querySelectorAll("[data-port]").forEach(b=>b.onclick=()=>{if(this._selected!==b.dataset.port){this._selected=b.dataset.port;this._resetHistory();this._render(true);}});
       this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
@@ -295,8 +298,8 @@
       if(refresh)refresh.onclick=()=>{if(this._historySource==="ha")this._loadHistory();};
       this.shadowRoot.querySelectorAll("[data-history-source]").forEach(b=>b.onclick=()=>{if(this._historySource!==b.dataset.historySource){
         this._historySource=b.dataset.historySource;
-        this._token++;this._loading=false;
-        if(this._historySource==="ha"){this._history=null;this._historyError=false;}
+        // A tab change is not a new port or period. Retain the current
+        // Recorder result and allow an in-flight request to finish safely.
         this._render(true);
       }});
       const control=this.shadowRoot.getElementById("rmon-control");if(control)control.onchange=()=>{this._rmonControl=Number(control.value);this._render(true);};
@@ -372,7 +375,7 @@
         if(!Array.isArray(data)||data.some(r=>!Array.isArray(r)))throw Error("Invalid history");
         this._history={start,end,points:historyPoints(data[0]||[],start,end)};
       }catch(e){if(token===this._token)this._historyError=true;}
-      finally{this._historyPending=false;if(token===this._token)this._loading=false;if(this.isConnected)this._render(true);}
+      finally{this._historyPending=false;if(token===this._token)this._loading=false;if(this.isConnected&&this._historySource==="ha")this._render();}
     }
     _historyMarkup(){
       const t=k=>esc(this._t(k)), h=this._history;
@@ -450,6 +453,7 @@ h2{font-size:20px;margin:0;color:var(--sm-cyan)}small,.muted{color:var(--sm-mute
 .heading,.subheading,.controls,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .heading,.subheading{justify-content:space-between}.subheading{font-weight:600;margin-bottom:10px;color:var(--sm-cyan)}
 .section{border:1px solid var(--sm-line);border-radius:12px;padding:12px;margin:12px 0;background:var(--sm-panel);min-width:0}
+.history-section{box-sizing:border-box;min-height:360px}
 .ports{display:grid;grid-template-columns:repeat(var(--columns),minmax(44px,1fr));gap:7px;overflow-x:auto;padding:3px 1px 5px}
 button,select{font:inherit;color:var(--sm-text);background:#102b3c;border:1px solid var(--sm-line);border-radius:7px;padding:6px 9px;cursor:pointer}
 button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outline-offset:2px}button[aria-pressed=true],button.selected{border-color:var(--sm-cyan);background:#12384b}button:disabled{opacity:.5;cursor:default}
