@@ -190,6 +190,14 @@ class SnmpScheduler:
         if not future.done():
             future.set_result(outcome)
 
+    def expire_pending(self, key: Hashable) -> bool:
+        """Expire only queued admission, never an active network worker."""
+        ticket = self._pending.pop(key, None)
+        if ticket is None:
+            return False
+        self._finish_receipt(ticket.future, Outcome(Status.EXPIRED))
+        return True
+
     def invalidate(self, key: Hashable):
         ticket = self._pending.pop(key, None)
         if ticket is not None:
