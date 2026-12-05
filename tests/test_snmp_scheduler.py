@@ -307,3 +307,49 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         for budget in (0, 46, float("nan")):
             with self.assertRaises(ValueError):
                 self.job("a", budget=budget)
+
+
+    async def test_cycle_diagnostics_count_busy_time_across_frame_boundary(self):
+        async def operation():
+            self.clock.now = 75
+            return "late"
+        receipt = self.core.offer(self.job("monitor", s.Kind.MONITORING, budget=30, operation=operation))
+        await self.core.run_one()
+        self.assertEqual((await receipt).status, s.Status.TIMEOUT)
+        metrics = self.core.snapshot()
+        self.assertEqual(metrics["cycle_index"], 1)
+        self.assertEqual(metrics["current_cycle_busy_seconds"], 15)
+        self.assertEqual(metrics["last_completed_cycle_busy_seconds"], 60)
+        self.assertEqual(metrics["max_completed_cycle_busy_seconds"], 60)
+        self.clock.now = 120
+        self.assertEqual(self.core.snapshot()["last_completed_cycle_busy_seconds"], 15)
+        self.clock.now = 180
+        self.assertEqual(self.core.snapshot()["last_completed_cycle_busy_seconds"], 0)
+        self.assertEqual(self.core.snapshot()["max_completed_cycle_busy_seconds"], 60)
+
+    async def test_idle_time_is_not_counted_as_snmp_work(self):
+        self.clock.now = 20
+        async def operation():
+            self.clock.now += 3
+            return "observed"
+        for key in ("one", "two"):
+            receipt = self.core.offer(self.job(key, s.Kind.MONITORING, operation=operation))
+            await self.core.run_one()
+            self.assertEqual((await receipt).status, s.Status.SUCCESS)
+        self.clock.now = 60
+        metrics = self.core.snapshot()
+        self.assertEqual(metrics["last_completed_cycle_busy_seconds"], 6)
+        self.assertEqual(metrics["max_completed_cycle_busy_seconds"], 6)
+        self.assertEqual(metrics["current_cycle_busy_seconds"], 0)
+        self.clock.now = 300
+        self.assertEqual(self.core.snapshot()["last_completed_cycle_busy_seconds"], 0)
+        self.assertEqual(self.core.snapshot()["max_completed_cycle_busy_seconds"], 6)
+
+    async def test_long_manual_read_waits_for_next_complete_window(self):
+        self.clock.now = 14
+        receipt = self.core.offer(self.job("manual", s.Kind.MANUAL, due=14, budget=32, latest=89))
+        self.assertIsNone(await self.core.run_one())
+        self.clock.now = 60
+        self.assertEqual((await self.core.run_one()).status, s.Status.SUCCESS)
+        self.assertEqual((await receipt).value, "manual")
+        self.assertEqual(self.core.snapshot()["last_by_kind"]["manual"]["queue_seconds"], 46)
