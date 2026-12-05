@@ -55,6 +55,9 @@ front-panel placement.
   hours, minutes; seconds for short durations). sysUpTime measures the SNMP
   management subsystem, not necessarily the device boot time. No fabricated
   zero, no stale rates marked live.
+- Positive RX/TX bars have a minimum visual height of 2 CSS pixels in rate
+  and utilization mode. The shared linear scale and measured values remain
+  unchanged; zero values have no bar and missing values retain a dash.
 - Click a port or bar to select it; **Open entity / Entität öffnen** opens
   HA's standard more-info dialog. No switch control.
 - Select 1/6/24 hours and load the selected port's history through the HA

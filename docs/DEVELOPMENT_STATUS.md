@@ -94,6 +94,8 @@
 
 - 05.12.2026: Nutzer bestätigt nach Nachtbetrieb keine neuen Integrationsfehler; sichtbare sechs FDB-Zyklen jeweils 2/2 erfolgreich, RMON-Cache SG3428 10 Ports/letzter Read 0,493 s, SG3210 4 Ports/letzter Read 0,839 s, letzter Durchlauf ein Job 0,841 s. Vollständige Dauer einer Cache-Befüllung damit nicht gemessen. Nutzer wünscht optionale Port-LED-Animation. Nur Switch-Karte: animate_leds (Standard true, abschaltbar im DE/EN-Editor), CSS-Blinken ausschließlich für frische positive RX/TX-Messwerte aktiver Ports mit gemeldeter Geschwindigkeit, kein vorgetäuschter Echtzeitverkehr; Hinweis, prefers-reduced-motion, unveränderte Linkfarben, keine weiteren Abfragen/Timer. Tests und Karten-Doku ergänzt, Backend unverändert. CI/Praxis offen.
 
+- 05.12.2026: Nutzer bestätigt LED-Animation. Auf Wunsch Mindesthöhe 2 CSS-Pixel für positive RX-/TX-Balken in Verkehr pro Port (Datenrate und Auslastung), damit geringe gemessene Werte bei gemeinsamer Skalierung sichtbar bleiben. Nullwerte bleiben 0, fehlende Werte Strich, vorhandene gemeinsame lineare Skalierung, Tooltips und Backend unverändert. Rein optische Mindesthöhe, keine Änderung der Messwerte. Frontend-Regressionstests und Karten-Doku ergänzt. CI/Praxis offen.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)

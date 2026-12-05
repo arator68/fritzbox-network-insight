@@ -96,6 +96,22 @@ assert.equal(editor.lastEvent.detail.config.animate_leds,false);
 assert.doesNotMatch(editor.shadowRoot.innerHTML,/id="animate-leds" type="checkbox" checked/);
 assert.equal(editor.lastEvent.detail.config.switch_mac,m);
 assert.deepEqual(editor.lastEvent.detail.config.port_rows,[[99]]);
+// A small positive value remains visible on the common linear scale.
+const barCard=new h.SwitchCard();
+const slow=port("sensor.slow",1,"1","up",{rx_rate_mbps:0.02,tx_rate_mbps:0.03,rx_utilization_percent:0.002,tx_utilization_percent:0.003});
+const fast=port("sensor.fast",2,"2","up",{rx_rate_mbps:51.24,tx_rate_mbps:0,rx_utilization_percent:5.124,tx_utilization_percent:0});
+const missingBar=port("sensor.missing_bar",3,"3","up",{rx_rate_mbps:null,tx_rate_mbps:0,rx_utilization_percent:null,tx_utilization_percent:0});
+barCard.setConfig({switch_mac:m});
+barCard.hass={language:"en",states:Object.fromEntries([slow,fast,missingBar].map(s=>[s.entity_id,s]))};
+const barPair=id=>barCard.shadowRoot.innerHTML.match(new RegExp('<button class="bar-item[^"]*" data-port="'+id+'"[^>]*><span class="bar-pair">([^]*?)</span>'))[1];
+for(const mode of ["rate","util"]){
+  barCard._mode=mode;barCard._render(true);
+  assert.equal((barPair("sensor.slow").match(/min-height:2px/g)||[]).length,2);
+  assert.match(barPair("sensor.fast"),/<i class="tx" style="height:0%"><\/i>/);
+  assert.match(barPair("sensor.missing_bar"),/<i class="missing-bar">—<\/i>/);
+  assert.doesNotMatch(barPair("sensor.missing_bar"),/min-height/);
+  if(mode==="rate")assert.match(barPair("sensor.fast"),/height:100%;min-height:2px/);
+}
 const newEditor=new h.SwitchCardEditor();
 newEditor.setConfig(saved);
 newEditor.hass={language:"de",states};

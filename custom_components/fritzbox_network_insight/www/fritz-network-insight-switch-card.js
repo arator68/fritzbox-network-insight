@@ -265,11 +265,13 @@
       let maximum=this._mode==="util"?100:1, haveRate=false;
       const haveHeld=ports.some(s=>held(s)&&keys.some(k=>metric(s,k)!==null));
       for(const s of ports)for(const k of keys){const v=metric(s,k);if(v!==null){maximum=Math.max(maximum,v);haveRate=true;}}
+      // Keep subpixel positive measurements visible without changing the scale,
+      // zero values, missing data or the actual measurements in the tooltip.
       const bars=ports.map(s=>{
         const values=keys.map(k=>metric(s,k));
         const retained=held(s)&&values.some(v=>v!==null);
         const description=label(s)+" · RX "+this._fmt(values[0],unit)+" / TX "+this._fmt(values[1],unit)+(retained?" · "+this._t("heldRate")+" · "+(s.attributes.observed_at||"—"):"");
-        return '<button class="bar-item'+(isSelected(s)?" selected":"")+(retained?" held":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'"><span class="bar-pair">'+values.map((v,i)=>v===null?'<i class="missing-bar">—</i>':'<i class="'+(i?"tx":"rx")+'" style="height:'+Math.max(0,Math.min(100,v/maximum*100))+'%"></i>').join("")+'</span><span class="barlabel">'+esc(label(s))+'</span></button>';
+        return '<button class="bar-item'+(isSelected(s)?" selected":"")+(retained?" held":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'"><span class="bar-pair">'+values.map((v,i)=>v===null?'<i class="missing-bar">—</i>':'<i class="'+(i?"tx":"rx")+'" style="height:'+Math.max(0,Math.min(100,v/maximum*100))+'%'+(v>0?";min-height:2px":"")+'"></i>').join("")+'</span><span class="barlabel">'+esc(label(s))+'</span></button>';
       }).join("");
       const attr=current?.attributes||{}, read=k=>live(current)?attr[k]:null, nums=(a,b)=>f(numeric(read(a)))+" / "+f(numeric(read(b)));
       const details=current?'<div class="detail-grid">'+[
