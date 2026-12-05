@@ -68,7 +68,7 @@ global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
 global.customElements={get:()=>undefined,define:()=>{}};
 global.window={};
 const assert=require("node:assert/strict");
-const {HealthCard}=require(process.argv[1]);
+const {HealthCard,HealthCardEditor,DISPLAY_OPTIONS}=require(process.argv[1]);
 const subs=[];
 const connection={subscribeMessage:(receive,msg)=>new Promise(resolve=>{
   const sub={receive,msg,stop:0};sub.resolve=()=>resolve(()=>sub.stop++);subs.push(sub);
@@ -85,6 +85,39 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.match(card.shadowRoot.innerHTML,/&lt;router&gt;/);
   card.hass={connection,language:"en"};
   assert.equal(subs.length,1);assert.match(card.shadowRoot.innerHTML,/Network components/);
+  const off=Object.fromEntries(DISPLAY_OPTIONS.map(key=>[key,false]));
+  card.setConfig({entry_id:"one",...off});
+  assert.equal(subs.length,1);
+  assert.match(card.shadowRoot.innerHTML,/No display sections selected/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<section>|class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_components_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/class="tiles">/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<section>|&lt;router&gt;/);
+  card.setConfig({entry_id:"one",...off,show_components_details:true});
+  assert.match(card.shadowRoot.innerHTML,/&lt;router&gt;/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/class="tiles">/);
+  for(const key of DISPLAY_OPTIONS){
+    card.setConfig({entry_id:"one",...off,[key]:true});
+    assert.doesNotMatch(card.shadowRoot.innerHTML,/No display sections selected/);
+    assert.equal(subs.length,1);
+  }
+  card.setConfig({entry_id:"one",...off,show_status_hints:true});
+  assert.match(card.shadowRoot.innerHTML,/Last reported values/);
+  global.CustomEvent=class{constructor(type,options){this.type=type;Object.assign(this,options);}};
+  const editor=new HealthCardEditor();
+  editor._render=()=>{};
+  editor._config={type:"custom:fritz-network-insight-health-card",entry_id:"one",other:"keep"};
+  editor.dispatchEvent=event=>{editor.event=event;};
+  editor._applyValues({show_router_tile:false},["show_router_tile"]);
+  assert.deepEqual(editor.event.detail.config,{type:"custom:fritz-network-insight-health-card",entry_id:"one",other:"keep",show_router_tile:false});
+  assert.equal(editor.event.type,"config-changed");
+  editor._applyValues({title:"My health"},["title","entry_id"]);
+  assert.equal(editor._config.entry_id,"one");
+  assert.equal(editor._config.show_router_tile,false);
+  editor._applyValues({entry_id:"__automatic__"},["entry_id"]);
+  assert.equal("entry_id" in editor._config,false);
+  global.document={createElement:tag=>({tag})};
+  assert.equal(HealthCard.getConfigElement().tag,"fritz-network-insight-health-card-editor");
   card.setConfig({entry_id:"two"});assert.equal(subs.length,2);
   subs[0].receive({network_health:health});assert.equal(card._data,null);
   subs[0].resolve();subs[1].resolve();await flush();assert.equal(subs[0].stop,1);
@@ -95,7 +128,13 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 """
         path = COMP / "www/fritz-network-insight-health-card.js"
         subprocess.run(["node", "-e", script, str(path)], check=True)
+        source = path.read_text()
+        card_source, editor_source = source.split("class HealthCardEditor extends HTMLElement", 1)
         for forbidden in ("callWS", "callService", "callApi", "setTimeout", "setInterval"):
-            self.assertNotIn(forbidden, path.read_text())
+            self.assertNotIn(forbidden, card_source)
+        self.assertEqual(editor_source.count("callWS("), 1)
+        self.assertIn('service:"network_center_entries"', editor_source)
+        for forbidden in ("callService", "callApi", "setTimeout", "setInterval"):
+            self.assertNotIn(forbidden, editor_source)
         self.assertIn(path.name, (COMP / "__init__.py").read_text())
         self.assertIn("www/" + path.name, (ROOT / "scripts/build_development_release.py").read_text())
