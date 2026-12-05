@@ -64,7 +64,27 @@ Konfigurierte, als Switch erkannte SNMPv3-Geräte können zusätzlich überwacht
 
 Physische Ports werden bei ausreichendem Nachweis kompakt benannt; logische Schnittstellen bleiben separat. Die Portdaten beziehen sich auf die Schnittstelle, nicht zwangsläufig auf ein einzelnes angeschlossenes Gerät. Datenraten werden bei fehlender oder ungültiger Berechnungsgrundlage nicht angezeigt. Eine kurzfristig verschobene Abfrage kann die letzte gültige Messung begrenzt beibehalten; der ursprüngliche Messzeitpunkt bleibt nachvollziehbar.
 
-Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SNMPv3). Der TP-Link TL-SG3428 ist praktisch getestet; andere kompatible Switches können grundsätzlich unterstützt werden, sind aber noch nicht individuell verifiziert. Nicht alle Geräte liefern alle Messwerte.
+Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SNMPv3). Die TP-Link SG3428 und SG3210 sind im aktuellen Entwicklungsstand praktisch getestet. Andere kompatible Switches können grundsätzlich unterstützt werden, sind aber noch nicht individuell verifiziert. Nicht alle Geräte liefern alle Messwerte.
+
+## Entwicklungsvorschau – Switch Monitor und Gesundheitsübersicht
+
+Die folgenden Karten sind im getesteten Entwicklungsstand enthalten, nicht in der stabilen Version 0.2.0.
+
+### Switch Monitor
+
+![Switch Monitor mit Portübersicht, Verkehr, Portdetails und RMON-Verlauf](docs/images/switch-monitor-sg3428.png)
+
+Physische Ports, zuletzt beobachtete LLDP-Nachbarn und FDB-Erreichbarkeit, RX-/TX-Datenraten, Portdetails sowie Recorder- oder RMON-Verlauf. Bei zurückgestellten SNMP-Abfragen bleiben begrenzt gültige letzte Portmesswerte mit Hinweis sichtbar.
+
+[Einrichtung und Praxisbeispiele für SG3428 und SG3210](docs/SWITCH_MONITOR_CARD.md)
+
+### Gesundheitsübersicht
+
+![Übersichtskacheln der Netzwerk-Gesundheit](docs/images/health-overview.png)
+
+Lesende Übersicht über Netzwerkkomponenten, Abfrageergebnisse, WLAN-Signalqualität, Portfehler, Datenaktualität, Verbindungsstabilität, gemeldete Topologiekonflikte, anhaltende RMON-Portauslastung und persistenten Gesundheitsverlauf. Übersichtskacheln und Detailbereiche sind unabhängig einstellbar.
+
+[Einrichtung, Bedeutung und bebilderte Details der Gesundheitsübersicht](docs/NETWORK_HEALTH_CARD.md)
 
 ## Was du für Home Assistant bekommst
 
@@ -80,7 +100,7 @@ Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboa
 
 Eine erreichbare FRITZ!Box mit aktiviertem TR-064-Zugriff und entsprechend berechtigtem Benutzer ist die Grundlage. Weitere Datenquellen sind optional. Für SNMP benötigt der Switch einen lokalen SNMPv3-Benutzer mit Lesezugriff, Authentifizierung und Verschlüsselung (authPriv). SNMPv1/v2c wird derzeit nicht konfiguriert.
 
-Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sowie eine eigene grafische Switch-Ansicht sind geplante Erweiterungen und noch nicht Bestandteil dieses Funktionsumfangs.
+Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sind noch nicht verfügbar. Die separate grafische Switch-Monitor-Karte ist im oben beschriebenen Entwicklungsstand enthalten.
 
 ## Installation und Updates
 
