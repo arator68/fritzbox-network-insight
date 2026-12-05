@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from time import monotonic
 
-from ..snmp_scheduler import Job, Kind, Status
+from ..snmp_scheduler import CYCLE_SECONDS, Job, Kind, Status
 
-LOCK_WAIT = 15
+# Allow one full scheduling frame plus contention reserve for explicit reads.
+# This is an admission deadline, not a network timeout.
+LOCK_WAIT = CYCLE_SECONDS + 15
 
 
 class SnmpDeferred(Exception):
