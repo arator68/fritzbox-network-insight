@@ -8,6 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
+from test_snmp_scheduler import s as scheduler, PKG as SCHEDULER_PKG
+import importlib
+
+dispatch = importlib.import_module(SCHEDULER_PKG + ".snmp_dispatch")
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 spec = importlib.util.spec_from_file_location("switch_monitoring_model_coordinator", ROOT / "switch_monitoring_model.py")
@@ -58,6 +62,9 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True,
             snmp_topology_pending=Mock(return_value=False))
 
+        self.parent.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+                                                        clock=lambda: self.clock)
+
         def select(entries, entry_id, mac):
             host = self.parent.data.get(mac)
             settings = self.entry.options["snmp_devices"].get(mac)
@@ -70,6 +77,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "interface_labels": model.interface_labels, "_LOGGER": logging.getLogger(__name__),
               "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
               "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
+              "Job": scheduler.Job, "Kind": scheduler.Kind, "Status": scheduler.Status,
               "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
               "STARTUP_SAMPLE_INTERVAL": timedelta(seconds=10),
               "STARTUP_DEFER_INTERVAL": timedelta(seconds=5),
@@ -79,9 +87,22 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
         self.coordinator = ns[node.name](None, self.entry, self.parent)
 
+    async def asyncTearDown(self):
+        await self.parent.snmp_dispatch.close()
+
     async def poll(self):
         self.coordinator.data = await self.coordinator._async_update_data()
         return self.coordinator.data
+
+    async def test_dispatch_reports_real_monitoring_attempts(self):
+        self.read.return_value = snapshot(10, 100)
+        result = await self.poll()
+        self.assertEqual(set(result), {MAC, OTHER})
+        metrics = self.parent.snmp_dispatch.snapshot()
+        self.assertEqual(metrics["counts"]["attempted"], 1)
+        self.assertEqual(metrics["counts"]["success"], 1)
+        self.assertEqual(metrics["last_by_kind"]["monitoring"]["status"], "success")
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
 
     async def test_startup_second_sample_after_ten_seconds_then_normal_interval(self):
         self.read.return_value = snapshot(10, 100)
