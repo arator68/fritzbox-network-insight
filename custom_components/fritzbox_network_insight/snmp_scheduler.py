@@ -1,7 +1,7 @@
 """Standalone SNMP dispatch core; no Home Assistant or transport dependencies.
 
-The integration does not use this module yet. An eventual driver supplies due
-jobs, calls run_one, and wakes at the next due time/window or queue change.
+The dispatch driver supplies due jobs, calls run_one, and wakes at the next
+due time/window or queue change.
 All methods are owned by one asyncio event loop. Operations must own and await
 the actual transport worker (including any executor thread), not a detached task.
 """
@@ -164,6 +164,8 @@ class SnmpScheduler:
         self._last: dict[str, dict[str, Any]] = {}
         self._busy_seconds = 0.0
         self._created_at = clock()
+        self._cycle_buckets: dict[int, float] = {}
+        self._cycle_peak = 0.0
 
     def offer(self, job: Job) -> asyncio.Future[Outcome]:
         """Coalesce equal keys including the currently running generation."""
@@ -317,6 +319,7 @@ class SnmpScheduler:
                 outcome = Outcome(Status.DISCARDED)
             outcome = Outcome(outcome.status, outcome.value, elapsed)
             self._busy_seconds += elapsed
+            self._cycle_buckets, self._cycle_peak, _ = self._cycle_accounting(self._clock(), started)
             self._last[job.kind.value] = {
                 "status": outcome.status.value,
                 "due": job.due,
@@ -345,6 +348,31 @@ class SnmpScheduler:
             self._active.invalidated = True
         await self._drained.wait()
 
+    def _cycle_accounting(self, now, started=None):
+        """Split actual occupied time across fixed frames, in bounded space.
+
+        At most the current and preceding frame are retained. Even a worker
+        stalled for many frames requires constant work; full intermediate
+        frames are entirely occupied. Idle frames have zero busy seconds.
+        """
+        frame = max(0, floor((now-self.anchor)/CYCLE_SECONDS))
+        buckets = dict(self._cycle_buckets)
+        peak = self._cycle_peak
+        if started is not None and now > started:
+            first = max(0, floor((started-self.anchor)/CYCLE_SECONDS))
+            if first == frame:
+                buckets[frame] = buckets.get(frame, 0.0) + now-started
+            else:
+                boundary = self.anchor + (first+1)*CYCLE_SECONDS
+                buckets[first] = buckets.get(first, 0.0) + max(0.0, boundary-started)
+                if frame-first > 1:
+                    peak = CYCLE_SECONDS
+                    buckets[frame-1] = CYCLE_SECONDS
+                buckets[frame] = buckets.get(frame, 0.0) + max(
+                    0.0, now-(self.anchor+frame*CYCLE_SECONDS))
+        peak = max(peak, *(value for key, value in buckets.items() if key < frame), 0.0)
+        return {key: value for key, value in buckets.items() if key >= frame-1}, peak, frame
+
     def snapshot(self):
         """Bounded scheduler-only metrics; no keys, endpoints, secrets or values."""
         now = self._clock()
@@ -354,8 +382,16 @@ class SnmpScheduler:
                    if ticket.job.due <= now]
         window = max(0.0, now - self._created_at)
         busy = self._busy_seconds + active_elapsed
+        buckets, peak, frame = self._cycle_accounting(now, self._active_since)
         return {
             "closed": self._closed,
+            "cycle_index": frame,
+            "cycle_seconds": CYCLE_SECONDS,
+            "work_window_seconds": WORK_SECONDS,
+            "cycle_elapsed_seconds": max(0.0, (now-self.anchor) % CYCLE_SECONDS),
+            "current_cycle_busy_seconds": buckets.get(frame, 0.0),
+            "last_completed_cycle_busy_seconds": buckets.get(frame-1, 0.0) if frame else None,
+            "max_completed_cycle_busy_seconds": peak if frame else None,
             "pending": len(self._pending),
             "oldest_due_wait_seconds": max(overdue, default=0.0),
             "overdue": sum(wait >= CYCLE_SECONDS for wait in overdue),
