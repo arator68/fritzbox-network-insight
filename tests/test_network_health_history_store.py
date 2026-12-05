@@ -24,7 +24,7 @@ class HistoryStoreTests(unittest.IsolatedAsyncioTestCase):
             module = importlib.import_module(package.__name__ + ".network_health_history_store")
             history = importlib.import_module(package.__name__ + ".network_health_history")
             h = module.HealthHistoryStore(None, "entry")
-            storage.Store.assert_called_once_with(None, 1, "fritzbox_network_insight.health_history.entry")
+            storage.Store.assert_called_once_with(None, 1, "fritzbox_network_insight.health_history.entry", atomic_writes=True)
             await h.async_load()
             now = datetime(2026, 12, 5, 10, tzinfo=timezone.utc)
             warning = history.collect_observations({"router": {"result": "failed"}}, {})
@@ -86,11 +86,17 @@ class HistoryStoreTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(OSError):
                 await h.async_clear_resolved()
             self.assertEqual(h.snapshot()["resolved"], 1)
+            # HA Store can swallow a write error; read-back must still fail.
             store.async_save.side_effect = None
+            with self.assertRaises(OSError):
+                await h.async_clear_resolved()
+            self.assertEqual(h.snapshot()["resolved"], 1)
+            store.async_load.side_effect = lambda: store.async_save.call_args.args[0]
             self.assertEqual(await h.async_clear_resolved(), 1)
             self.assertEqual(h.snapshot()["total"], 2)
             self.assertEqual(h.snapshot()["resolved"], 0)
             saved = store.async_save.call_args.args[0]
+            store.async_load.side_effect = None
             store.async_load.return_value = saved
             restored = module.HealthHistoryStore(None, "entry")
             await restored.async_load()
