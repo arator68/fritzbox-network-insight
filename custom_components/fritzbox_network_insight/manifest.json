@@ -14,7 +14,7 @@
     "network",
     "websocket_api"
   ],
-  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
+  "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/HELP.md",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/arator68/fritzbox-network-insight/issues",
@@ -24,5 +24,5 @@
     "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
-  "version": "0.3.0"
+  "version": "0.4.0-dev.1"
 }
