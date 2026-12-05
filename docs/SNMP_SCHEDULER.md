@@ -1,6 +1,6 @@
 # Central SNMP scheduler / Zentraler SNMP-Scheduler
 
-Status: Phase 3a — monitoring transport connected to wake-driven dispatch; remaining topology and live-port paths not migrated. CI and practical validation pending.
+Status: Phase 3b — monitoring, periodic/event topology and live-port transport connected to dispatch; CI and practical validation pending.
 Scope: FRITZ!Box Network Insight, development branch. Existing public behavior and evidence rules remain authoritative. PR #98 (switch monitoring reachability) and PR #99 (clear health history) are independent; integrate their approved changes before final scheduler testing.
 
 ## Motivation / Ausgangslage
@@ -58,7 +58,7 @@ Extend existing backend diagnostics, without new entities in the initial migrati
 
 1. Documentation (completed).
 2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers (CI green). Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
-3. Route monitoring and periodic/event topology, including startup and live-port dependency audit (3a monitoring connected; 3b topology/live-port pending). Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
+3. Route monitoring and periodic/event topology, including startup and live-port dependency audit (3a monitoring and 3b periodic/event topology and live-port connected; CI pending). Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
 4. Route RMON controls/ports and preserve cache freshness, per-port cadence, and failed-read limits.
 5. Route explicit diagnostics, discovery and configuration probes; inventory every SNMP transport entry point, including reload and multi-entry overlap.
 6. Remove only redundant priority/lock logic after all callers are covered. Keep defensive ownership guarantees. No changes to polling intervals or evidence policy in the same migration.
@@ -87,3 +87,12 @@ Tests cover fixed cadence/coalescing, pending and active deduplication, separate
 **Deliberate migration boundary:** the caller still acquires the legacy shared lock and respects the existing topology priority. Do not mix callers that acquire this lock before submitting with jobs that acquire it inside the pump: that would deadlock. In the next subphase, transfer lock ownership to the dispatch boundary and route periodic/event topology transport and live-port probes; keep topology application/persistence outside the dispatcher. A host cycle holds the lifecycle lock while waiting for event/live-port data, so a dispatcher operation must not await that lifecycle lock. Other SNMP paths and fixed-rate cadence are not yet migrated; the old topology-priority deferrals can still occur. The shared endpoint registry currently protects migrated groups only. No installation candidate until the remaining paths and the separately approved reachability fix are integrated and verified. Existing RMON and manual readers remain unchanged. The scheduler is not yet a complete global SNMP serialization guarantee.
 
 Tests exercise the actual monitoring coordinator with the dispatcher, legacy priority/deferral behavior, automatic wake after contention, cancellation retaining the old guard, and close/drain. CI pending.
+
+
+## Phase 3b: periodic/event topology and live-port transport
+
+The dispatcher now acquires the legacy per-entry transport lock before dispatching one group and releases it after the real worker drains. Monitoring, periodic discovery, event FDB and live-port transport use this boundary; callers no longer acquire the lock before submitting. Monitoring no longer returns a deferred snapshot merely because topology is due. Queue admission expiry is distinct from transport timeout: monitoring 15 s, event topology 15 s, live-port 5 s; an expired queued operation records no network attempt. Running operations still drain. Periodic topology batches remain queued until feasible or invalidated. The old 300 s due check and coordinator timers/startup fast phase remain; fixed-rate job production is not yet connected.
+
+Existing 15/12 s topology target timeouts now shield/drain actual workers; group budgets are 18/15 s to allow cleanup. Periodic groups contain at most two targets, event and live-port jobs one target at a time. Live-port retains the original protocol timeout with a 6 s group budget. A group that exceeds its budget discards the group result and records the actual per-target outcome without declaring healthy peers failed. Bounded queue expiry can still defer reads under real contention; no fabricated timestamps or reachability evidence.
+
+The dispatcher must never await the device lifecycle lock. Periodic topology uses current target/settings checks at dispatch, releases transport ownership, then validates latest observation generation and diagnostic attempt before applying results under lifecycle ownership. Event and live-port callers may hold lifecycle ownership while awaiting raw reads; the dispatcher does not acquire it. Live-port remains before ICMP, and existing FDB/port acceptance and presence rules remain unchanged. Unit tests cover the lock-order scenario, expiration while another worker drains, and real driver integration. Legacy RMON and manual paths still use the shared lock and old topology-priority checks; multi-entry endpoint ownership covers migrated paths only. The driver is not yet a complete global SNMP scheduler. In particular, actual cadence, overload behavior, legacy reader migration and PR #98/#99 integration must be tested before a candidate release.
