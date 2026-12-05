@@ -1,6 +1,6 @@
 # Central SNMP scheduler / Zentraler SNMP-Scheduler
 
-Status: Phase 2 — standalone dispatch core implemented; CI and runtime integration still pending. No existing runtime paths changed.
+Status: Phase 3a — monitoring transport connected to wake-driven dispatch; remaining topology and live-port paths not migrated. CI and practical validation pending.
 Scope: FRITZ!Box Network Insight, development branch. Existing public behavior and evidence rules remain authoritative. PR #98 (switch monitoring reachability) and PR #99 (clear health history) are independent; integrate their approved changes before final scheduler testing.
 
 ## Motivation / Ausgangslage
@@ -57,8 +57,8 @@ Extend existing backend diagnostics, without new entities in the initial migrati
 ## Migration and acceptance
 
 1. Documentation (completed).
-2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers (implemented; CI pending); no live routing. Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
-3. Route monitoring and periodic/event topology, including startup and live-port dependency audit. Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
+2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers (CI green). Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
+3. Route monitoring and periodic/event topology, including startup and live-port dependency audit (3a monitoring connected; 3b topology/live-port pending). Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
 4. Route RMON controls/ports and preserve cache freshness, per-port cadence, and failed-read limits.
 5. Route explicit diagnostics, discovery and configuration probes; inventory every SNMP transport entry point, including reload and multi-entry overlap.
 6. Remove only redundant priority/lock logic after all callers are covered. Keep defensive ownership guarantees. No changes to polling intervals or evidence policy in the same migration.
@@ -78,3 +78,12 @@ Initial scheduling policy: due monitoring first, live-port second, then non-urge
 The core deliberately does not own timers or generate network jobs. In the next migration phase the driver must supply due work, retry refused periodic admission rather than silently dropping it, wake on ownership release/queue changes and the next due/window, ensure common endpoint canonicalization across entries, and route all real SNMP calls. Cycle-level duration/max and published HA diagnostics are not wired yet; the isolated snapshot currently exposes pending/overdue work, active/draining/stalled state, per-kind last execution, counts and lifetime occupancy. No new entities. Existing scheduler, shared lock, topology, status and RMON behavior are unchanged until the routing phase.
 
 Tests cover fixed cadence/coalescing, pending and active deduplication, separate receipts, queue saturation and expiry, priority/aging, work-window admission, target invalidation before/during operation, cross-entry ownership, actual executor-thread drain after timeout, repeated cancellation, close/reload behavior, failure handling and diagnostics. Actual transport cancellation and overload with real devices still require later tests.
+
+
+## Phase 3a: transitional driver and monitoring transport
+
+`snmp_dispatch.py` adds an entry-owned, on-demand dispatcher pump. The pump runs only with queued work; its 250 ms fallback wake checks a pending queue, not the network. A shared endpoint registry is stored in HA data. Monitoring reads now submit groups of at most two targets to the dispatcher. Target identity/revision is validated at dispatch and result delivery; existing counter processing remains outside. The driver's 32 s group budget gives the existing 30 s per-target transport limit time for setup/cleanup. It does not change SNMP protocol timeouts. A cancelled request drains the worker before releasing the legacy guard; unload closes the queue and waits for ownership release. Existing TR-064 diagnostic attributes additionally expose `snmp_scheduler` (currently monitoring-only occupancy and execution counts).
+
+**Deliberate migration boundary:** the caller still acquires the legacy shared lock and respects the existing topology priority. Do not mix callers that acquire this lock before submitting with jobs that acquire it inside the pump: that would deadlock. In the next subphase, transfer lock ownership to the dispatch boundary and route periodic/event topology transport and live-port probes; keep topology application/persistence outside the dispatcher. A host cycle holds the lifecycle lock while waiting for event/live-port data, so a dispatcher operation must not await that lifecycle lock. Other SNMP paths and fixed-rate cadence are not yet migrated; the old topology-priority deferrals can still occur. The shared endpoint registry currently protects migrated groups only. No installation candidate until the remaining paths and the separately approved reachability fix are integrated and verified. Existing RMON and manual readers remain unchanged. The scheduler is not yet a complete global SNMP serialization guarantee.
+
+Tests exercise the actual monitoring coordinator with the dispatcher, legacy priority/deferral behavior, automatic wake after contention, cancellation retaining the old guard, and close/drain. CI pending.
