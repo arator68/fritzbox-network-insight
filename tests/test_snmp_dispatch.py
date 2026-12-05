@@ -113,3 +113,54 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await closing
         self.assertEqual((await active).status, s.Status.DISCARDED)
+
+
+    async def test_admission_expiry_during_unrelated_worker(self):
+        d = self.driver()
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def first():
+            entered.set()
+            await release.wait()
+            return "first"
+        running = asyncio.create_task(d.submit(self.job("one", first)))
+        await asyncio.wait_for(entered.wait(), 1)
+        read = AsyncMock()
+        try:
+            expired = await asyncio.wait_for(d.submit(self.job(
+                "live", read, latest=dispatch.monotonic()+.03)), 1)
+            self.assertEqual(expired.status, s.Status.EXPIRED)
+            read.assert_not_awaited()
+            self.assertFalse(running.done())
+            self.assertEqual(d.snapshot()["counts"]["attempted"], 1)
+        finally:
+            release.set()
+            await running
+
+    async def test_legacy_guard_admission_expiry_and_shutdown(self):
+        guard = asyncio.Lock()
+        d = dispatch.SnmpDispatch(self.owners, guard=guard)
+        self.drivers.append(d)
+        read = AsyncMock()
+        async with guard:
+            expired = await asyncio.wait_for(d.submit(self.job(
+                "one", read, latest=dispatch.monotonic()+.03)), 1)
+            self.assertEqual(expired.status, s.Status.EXPIRED)
+            read.assert_not_awaited()
+            await asyncio.wait_for(d.close(), 1)
+            self.assertTrue(guard.locked())
+
+    async def test_per_target_timeout_drains_without_accepting_late_response(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def operation():
+            entered.set()
+            await release.wait()
+            return "late"
+        task = asyncio.create_task(dispatch.async_drained_read(operation(), .02))
+        await asyncio.wait_for(entered.wait(), 1)
+        try:
+            await asyncio.sleep(.04)
+            self.assertFalse(task.done())
+        finally:
+            release.set()
+            with self.assertRaises(TimeoutError):
+                await task
