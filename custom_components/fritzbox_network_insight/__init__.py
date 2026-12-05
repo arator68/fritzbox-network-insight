@@ -374,6 +374,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.config_entries.async_reload(updated_entry.entry_id)
         elif previous.get("snmp_devices") != current.get("snmp_devices"):
             coordinator._snmp_last_attempt = 0.0
+            coordinator.snmp_dispatch.request_periodic("topology")
 
     entry.async_on_unload(entry.add_update_listener(options_updated))
     startup.finish()
