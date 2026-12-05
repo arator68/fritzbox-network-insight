@@ -1,6 +1,6 @@
 # Central SNMP scheduler / Zentraler SNMP-Scheduler
 
-Status: Phase 5 — explicit SNMP operations connected to dispatch; final CI and practical validation pending.
+Status: Phase 6a — redundant per-entry transport lock removed; code CI green. Fixed-rate producer cadence and live validation pending.
 Scope: FRITZ!Box Network Insight, development branch. Existing public behavior and evidence rules remain authoritative. PR #98 (switch monitoring reachability) and PR #99 (clear health history) are independent; integrate their approved changes before final scheduler testing.
 
 ## Motivation / Ausgangslage
@@ -118,3 +118,10 @@ Source inventory: the current initial FRITZ!Box setup does not perform SNMP prob
 The 15 s admission deadline and 45 s work window are deliberately unchanged for this phase. A manual operation with a large budget, especially the 32 s switch monitoring diagnostic, may be rejected merely because the remaining window is too short, even with no active worker. This is a known scheduling-policy limitation to address in phase 6 (do not represent it as a transport failure). Final fixed-rate cadence, removal of obsolete priority checks and redundant guards, complete diagnostics and live validation remain open. No installation or merge.
 
 Regression tests exercise the real dispatcher and currentness checks, explicit expiry, disabled saved connection tests, RMON/switch diagnostics, timeout/drain and unchanged translation mapping. The first code validation identified five isolated test-loader errors after the helper gained a relative import; test harnesses were corrected to load the actual package and provide the scheduler. Final CI is pending.
+
+
+## Phase 6a: obsolete guard removal and work-window diagnostics
+
+All four phase 5 checks passed. The HA coordinator no longer creates the legacy SNMP lock, and the obsolete topology-priority reservation and unused joint-monitoring entry point have been removed. The production dispatcher relies on its single active group and shared endpoint ownership. A source-wide AST regression rejects any reintroduction of those legacy names in production modules. The optional guard in the generic driver remains for isolated contention/lifecycle regression harnesses only; it is not passed by the HA coordinator. Underlying SNMP readers still have their protocol deadlines and worker-drain protection. Manual admission increases from 15 to 75 s (one complete 60 s frame plus 15 s reserve), so a long manual job can reach the next feasible frame even if submitted late in the current one. This is only an admission deadline, not a network timeout.
+
+The existing TR-064 diagnostic snapshot now includes current frame index/elapsed time, current occupied seconds, last completed frame occupied seconds and maximum completed frame occupied seconds. These are actual dispatcher busy seconds (including drain), split at 60 s boundaries; idle time is not counted. Empty completed frames report zero; before the first full frame, completed-frame metrics are null. A stalled worker can occupy entire frames. No invented measurements or new entities. All four checks on code commit b3533ef0 passed. Fixed-rate job production, startup handling, real-device and reload testing remain to be completed; no installation candidate yet.
