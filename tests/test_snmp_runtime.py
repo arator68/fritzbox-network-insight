@@ -35,7 +35,7 @@ class RuntimeTests(unittest.TestCase):
         wrapper.body[0].body = [listener, ast.Return(value=ast.Name(id="options_updated", ctx=ast.Load()))]
         ns = {"HomeAssistant": object, "ConfigEntry": object}
         exec(compile(ast.fix_missing_locations(wrapper), "<listener>", "exec"), ns)
-        coordinator = SimpleNamespace(_snmp_last_attempt=123)
+        coordinator = SimpleNamespace(_snmp_last_attempt=123, snmp_dispatch=Mock())
         reload = AsyncMock()
         schedule = Mock()
         hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload, async_schedule_reload=schedule))
@@ -44,6 +44,7 @@ class RuntimeTests(unittest.TestCase):
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
         self.assertEqual(coordinator._snmp_last_attempt, 0)
+        coordinator.snmp_dispatch.request_periodic.assert_called_once_with("topology")
         entry.options = {**entry.options, "icmp_devices":["AA:BB:CC:DD:EE:FF"]}
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
@@ -312,10 +313,12 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _repeater_diag_last_attempt=0, _repeater_raw_last_attempt=0,
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _async_optional_wlan=worker, _async_optional_repeaters=worker,
-            _async_optional_tplink=worker, _async_optional_snmp=worker, _async_run_optional=worker)
+            _async_optional_tplink=worker, _async_periodic_snmp=worker, _async_run_optional=worker,
+            snmp_dispatch=Mock())
         ns["_schedule_optional_refreshes"](c, {})
         ns["_schedule_optional_refreshes"](c, {})
         self.assertEqual(created, ["test_optional_wlan", "test_optional_tplink"])
+        c.snmp_dispatch.register_periodic.assert_called_with("topology", 300, worker, immediate=True)
 
 
 class ProductionDispatchTests(unittest.TestCase):
