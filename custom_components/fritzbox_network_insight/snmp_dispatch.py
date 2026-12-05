@@ -92,3 +92,27 @@ class SnmpDispatch:
 
     def snapshot(self):
         return self.core.snapshot()
+
+
+async def async_drained_read(awaitable, timeout):
+    """Apply a per-target deadline without abandoning a transport thread.
+
+    The scheduler owns the group lifetime; this additionally preserves the
+    individual legacy deadline and lets healthy peers complete independently.
+    """
+    task = asyncio.create_task(awaitable)
+    cancelled = False
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+    finally:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception:
+                break
+        if task.done() and not task.cancelled():
+            task.exception()
+        if cancelled:
+            raise asyncio.CancelledError
