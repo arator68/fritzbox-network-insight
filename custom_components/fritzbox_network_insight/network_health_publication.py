@@ -91,6 +91,23 @@ class NetworkHealthHub(NetworkCenterHub):
         if store is not None:
             await store.async_flush()
 
+    async def async_clear_resolved(self, entry_id):
+        """Clear only the selected entry and republish its latest history."""
+        store = self.history_stores.get(entry_id)
+        if store is None or entry_id not in self.snapshots:
+            raise KeyError(entry_id)
+        try:
+            return await store.async_clear_resolved()
+        finally:
+            # A reload during disk I/O must not overwrite a new entry snapshot.
+            if self.history_stores.get(entry_id) is store:
+                snapshot = self.snapshots.get(entry_id, {})
+                health = snapshot.get("network_health")
+                if health is not None:
+                    self.snapshots[entry_id] = {**snapshot, "network_health": {
+                        **health, "history": store.snapshot()}}
+                    self._notify()
+
     def add(self, coordinator, history_store):
         entry_id = coordinator.entry.entry_id
         self.remove(entry_id, notify=False)
@@ -101,6 +118,7 @@ class NetworkHealthHub(NetworkCenterHub):
         def publish():
             try:
                 snapshot = deepcopy(build_snapshot(coordinator, topology_cache, history_store))
+                snapshot["network_health"]["entry_id"] = entry_id
             except Exception:
                 _LOGGER.exception("Network Health snapshot publication failed")
                 snapshot = {"error": "missing_data"}
@@ -133,11 +151,34 @@ def ws_subscribe_network_health(hass, connection, msg):
         msg.get("entry_id"), lambda snapshot: connection.send_event(msg["id"], snapshot))
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/clear_health_history",
+    vol.Required("entry_id"): vol.All(str, vol.Length(min=1)),
+})
+@websocket_api.async_response
+async def ws_clear_health_history(hass, connection, msg):
+    """Explicit administrative action; never clear another or ambiguous entry."""
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administrator required")
+        return
+    hub = hass.data[HEALTH_HUB]
+    try:
+        removed = await hub.async_clear_resolved(msg["entry_id"])
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", "Integration entry unavailable")
+    except Exception:
+        _LOGGER.exception("Could not clear Network Health history")
+        connection.send_error(msg["id"], "history_storage_error", "History could not be saved")
+    else:
+        connection.send_result(msg["id"], {"removed": removed})
+
+
 async def async_register_network_health(hass, coordinator):
     hub = hass.data.get(HEALTH_HUB)
     if hub is None:
         hub = hass.data[HEALTH_HUB] = NetworkHealthHub(hass)
         websocket_api.async_register_command(hass, ws_subscribe_network_health)
+        websocket_api.async_register_command(hass, ws_clear_health_history)
     store = HealthHistoryStore(hass, coordinator.entry.entry_id)
     await store.async_load()
     hub.add(coordinator, store)

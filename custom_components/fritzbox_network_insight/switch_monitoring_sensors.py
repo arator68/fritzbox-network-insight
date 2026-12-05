@@ -13,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
+from .device_status import SnmpResponse
 from .snmp_scheduler import Job, Kind, Status
 from .rmon_cache import RmonCache
 from .switch_port_devices import PortDeviceProjection
@@ -119,6 +120,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                    if mac not in targets or self._generations.get(mac) != targets[mac]
                    or mac in self.parent.retired_macs}
         if invalid:
+            self.parent.forget_switch_monitoring_responses(invalid)
             self._revision += 1
             for mac in invalid:
                 self.history.forget(mac)
@@ -200,8 +202,10 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             ip, settings = target
             async with semaphore:
                 if self.target(mac) != target or mac in self.parent.retired_macs:
-                    return mac, target, {"result": "target_changed"}
+                    return mac, target, {"result": "target_changed"}, None
                 started = monotonic()
+                # Conservative real-read start, never queue admission or publication.
+                response = SnmpResponse.observed(str(ip))
                 try:
                     snapshot = await asyncio.to_thread(
                         lambda: asyncio.run(_read_monitoring(ip, settings)))
@@ -211,7 +215,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                     diagnostics.record_snmp_activity("monitoring", mac, mode="independent",
                         elapsed_seconds=round(monotonic()-started, 3),
                         result=snapshot.get("result"))
-            return mac, target, snapshot
+            return mac, target, snapshot, response
 
         # Dispatch rather than rejecting a due monitoring cycle merely
         # because topology is due. The pump owns the legacy transport guard.
@@ -241,7 +245,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                 samples.extend(outcome.value)
             elif outcome.status in {Status.TIMEOUT, Status.FAILED}:
                 samples.extend((mac, target, {"result": "timeout" if
-                    outcome.status == Status.TIMEOUT else "snmp_error"})
+                    outcome.status == Status.TIMEOUT else "snmp_error"}, None)
                     for mac, target in batch)
             else:
                 return self._deferred_snapshot(targets, revision)
@@ -252,7 +256,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._last_observed.clear()
             return {}
         result = {}
-        for mac, target, snapshot in samples:
+        for mac, target, snapshot, response in samples:
             if self.target(mac) != target:
                 self.history.forget(mac)
                 self._port_devices.forget(mac)
@@ -262,6 +266,8 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._generations[mac] = target
             result[mac] = self.history.observe(mac, target, snapshot)
             if snapshot.get("result") in {"ok", "partial"}:
+                if response is not None:
+                    self.parent.record_switch_monitoring_response(mac, target, response)
                 self._last_observed[mac] = monotonic()
                 result[mac]["monitoring_refresh_status"] = "observed"
             else:

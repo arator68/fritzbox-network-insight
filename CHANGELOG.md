@@ -2,6 +2,10 @@
 
 ## 0.4.0 – development
 
+- Fix switch presence resolution: successful independent SNMP switch monitoring now contributes a separate, bounded 120-second reachability observation. Retain the original TR-064 inactivity flag, prefer verified current evidence, and never renew on deferred or failed measurements. A confirmed newer wired-port loss still retires older evidence. No additional queries or entities.
+- Add an administrator-only Clear history button to Network Health with confirmation, entry-scoped deletion of resolved episodes, immediate verified persistence, and retention of active/unconfirmed episodes.
+- Coordinate periodic and explicit SNMP operations through a common scheduler; fixed-rate monitoring/topology cadence, bounded admission and real-worker draining, independent RMON port cache and scheduler diagnostics. Preserve existing source intervals and evidence rules.
+
 - Development resumed from the published stable 0.3.0 baseline.
 - Planned: investigate the upstream PySNMP AES-CFB CryptographyDeprecationWarning separately; no dependency or monitoring change yet.
 

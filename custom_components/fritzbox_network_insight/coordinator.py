@@ -432,6 +432,26 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                                   icmp_selected=self._icmp_selected(hosts) | self._port_selected(),
                                   port_selected=self._port_selected())
 
+    def record_switch_monitoring_response(self, mac, target, response: SnmpResponse) -> None:
+        """Accept only current switch targets; apply on the normal host refresh."""
+        hosts = self.data or {}
+        address, generation = target
+        ip = str(address) if address is not None else ""
+        host = hosts.get(mac, {})
+        configured = self.entry.options.get("snmp_devices", {})
+        settings = configured.get(mac) if isinstance(configured, dict) else None
+        if (not self.last_update_success or mac in self.retired_macs
+                or host.get("mac") != mac or host.get("device_type") != "switch"
+                or not ip or host.get("ip_address") != ip or response.ip != ip
+                or sum(row.get("ip_address") == ip for row in hosts.values()) != 1
+                or not isinstance(settings, dict) or not settings.get("enabled", True)
+                or settings != generation):
+            return
+        self._device_status.record_monitoring_snmp(mac, response, generation)
+
+    def forget_switch_monitoring_responses(self, macs) -> None:
+        self._device_status.forget_monitoring_snmp(macs)
+
     async def async_record_manual_discovery(
         self, mac: str | None, *, status: str, requested: int, checked: int,
         protocols: tuple[str, ...] = (), details: dict[str, str] | None = None,
