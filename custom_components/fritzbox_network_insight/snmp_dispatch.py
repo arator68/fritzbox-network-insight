@@ -1,8 +1,9 @@
 """Wake-driven adapter for the standalone SNMP scheduler.
 
-During migration callers still hold their existing transport guard. The
-driver does not acquire it, and jobs must not acquire it again. The guard
-can move into the driver only after the remaining readers are migrated.
+The dispatcher acquires the legacy transport guard for migrated operations.
+Callers must not hold that guard while submitting. Operations must not wait
+for the device lifecycle lock: callers apply results after receiving them.
+The guard remains for unmigrated readers.
 """
 from __future__ import annotations
 
@@ -19,12 +20,13 @@ PENDING_RECHECK_SECONDS = 0.25
 
 class SnmpDispatch:
     def __init__(self, owners: EndpointOwners, *, clock=monotonic,
-                 create_task: Callable | None = None):
+                 create_task: Callable | None = None, guard: asyncio.Lock | None = None):
         self.core = SnmpScheduler(owners, clock=clock)
         self._create_task = create_task or asyncio.create_task
         self._wake = asyncio.Event()
         self._pump: asyncio.Task | None = None
         self._closed = False
+        self._guard = guard
 
     async def submit(self, job: Job) -> Outcome:
         """Wait for a receipt; drain invalidated work before releasing caller guard.
@@ -57,7 +59,11 @@ class SnmpDispatch:
         try:
             while not self._closed:
                 self._wake.clear()
-                outcome = await self.core.run_one()
+                if self._guard is None:
+                    outcome = await self.core.run_one()
+                else:
+                    async with self._guard:
+                        outcome = await self.core.run_one()
                 if not self.core.snapshot()["pending"]:
                     return
                 if outcome is not None:
