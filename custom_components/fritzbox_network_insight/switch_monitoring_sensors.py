@@ -203,7 +203,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                     return mac, target, {"result": "target_changed"}, None
                 started = monotonic()
                 # Conservative lower bound: stamp the actual attempt, not publication.
-                response = SnmpResponse.observed(ip)
+                response = SnmpResponse.observed(str(ip))
                 try:
                     snapshot = await asyncio.to_thread(
                         lambda: asyncio.run(_read_monitoring(ip, settings)))
