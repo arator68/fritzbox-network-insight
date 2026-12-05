@@ -141,7 +141,8 @@ def sanitize_records(value):
         category, state = row.get("category"), row.get("state")
         target, qualifier = row.get("target"), row.get("qualifier")
         start, changed = _stamp(row.get("started_at")), _stamp(row.get("changed_at"))
-        if (category not in CATEGORIES or state not in STATES
+        if (not isinstance(category, str) or not isinstance(state, str)
+                or category not in CATEGORIES or state not in STATES
                 or not isinstance(target, str) or not 0 < len(target) <= 128
                 or not isinstance(qualifier, str) or len(qualifier) > 64
                 or start is None or changed is None or changed < start):
