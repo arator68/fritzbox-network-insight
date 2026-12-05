@@ -160,7 +160,8 @@ reloaded.hass={language:"en",states:{...states,[a.entity_id]:held}};
 reloaded._render(true);
 assert.match(reloaded.shadowRoot.innerHTML,/class="bar-item[^"]* held"/);
 assert.match(reloaded.shadowRoot.innerHTML,/Monitoring deferred — last measured rates \(not current\)/);
-assert.match(reloaded.shadowRoot.innerHTML,/2026-01-01T00:01:00Z/);
+assert.ok(reloaded.shadowRoot.innerHTML.includes(h.formatTimestamp(held.attributes.observed_at,reloaded._hass)));
+assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/2026-01-01T00:01:00Z/);
 const deferredCard=new h.SwitchCard();
 deferredCard.setConfig({switch_mac:m});
 const retainedUp=port("sensor.retained_up",1,"1","up",{reported_speed_bps:1000000000,monitoring_refresh_status:"deferred_snmp_busy",observed_at:"2026-01-01T00:01:00Z"});
@@ -170,7 +171,8 @@ deferredCard.hass={language:"de",states:retainedStates};deferredCard._render(tru
 assert.match(deferredCard.shadowRoot.innerHTML,/Aktive Ports: 1 \/ 2/);
 assert.match(deferredCard.shadowRoot.innerHTML,/Inaktiv = 1/);
 assert.match(deferredCard.shadowRoot.innerHTML,/SNMP beschäftigt – letzte gültige Portmesswerte \(nicht aktuell\)/);
-assert.match(deferredCard.shadowRoot.innerHTML,/Letzte Portmessung: 2026-01-01T00:01:00Z/);
+assert.ok(deferredCard.shadowRoot.innerHTML.includes("Letzte Portmessung: "+h.formatTimestamp(retainedUp.attributes.observed_at,deferredCard._hass)));
+assert.doesNotMatch(deferredCard.shadowRoot.innerHTML,/2026-01-01T00:01:00Z/);
 assert.match(deferredCard.shadowRoot.innerHTML,/<button class="port green[^"]* held-port" data-port="sensor.retained_up"/);
 assert.match(deferredCard.shadowRoot.innerHTML,/<button class="port down[^"]* held-port" data-port="sensor.retained_down"/);
 assert.doesNotMatch(deferredCard.shadowRoot.innerHTML,/<button class="port [^"]*led-activity"/);
@@ -193,6 +195,44 @@ reloaded._render(true);
 assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/class="bar-item[^"]* held"/);
 assert.doesNotMatch(reloaded.shadowRoot.innerHTML,/role="status">Monitoring deferred/);
 assert.equal(h.known({...a,state:"unavailable"}),"unknown");
+// Preserve the full locale, preferred date order, time format and selected zone.
+const stamp="2026-12-05T12:27:07.840514+00:00";
+const prefs=(language,zone,time_format="language",date_format="language")=>({
+  language,locale:{language,time_zone:"server",time_format,date_format},config:{time_zone:zone}
+});
+assert.equal(h.formatTimestamp(stamp,prefs("de-DE","Europe/Berlin","24")),"05.12.2026, 13:27:07");
+assert.equal(h.formatTimestamp(stamp,prefs("en-US","America/New_York","12")),"12/05/2026, 07:27:07 AM");
+assert.equal(h.formatTimestamp(stamp,prefs("en-GB","Europe/London","24")),"05/12/2026, 12:27:07");
+assert.equal(h.formatTimestamp(stamp,prefs("en-US","UTC","24","YMD")),"2026/12/05, 12:27:07");
+assert.equal(h.formatTimestamp("2026-07-05T12:27:07Z",prefs("de-DE","Europe/Berlin","24")),"05.07.2026, 14:27:07");
+assert.equal(h.formatTimestamp(stamp,prefs("de-DE","Europe/Berlin","24"),false),"13:27");
+const localPrefs=prefs("de-DE","Pacific/Honolulu","24");localPrefs.locale.time_zone="local";
+assert.equal(h.formatTimestamp(stamp,localPrefs),h.formatTimestamp(stamp,prefs("de-DE",Intl.DateTimeFormat().resolvedOptions().timeZone,"24")));
+for(const invalid of [null,undefined,"","invalid",NaN,Infinity])assert.equal(h.formatTimestamp(invalid,prefs("de-DE","Europe/Berlin")),"—");
+assert.notEqual(h.formatTimestamp(stamp,prefs("bad_locale!","invalid-zone")),"—");
+const uptime={entity_id:"sensor.uptime",state:"3600",attributes:{switch_mac:m,switch_monitoring_kind:"uptime",monitoring_refresh_status:"deferred_snmp_busy",observed_at:stamp}};
+assert.deepEqual(h.uptimeObservation(uptime),{value:3600,retained:true});
+const withUptime=(status,state="3600")=>({...retainedStates,[uptime.entity_id]:{...uptime,state,attributes:{...uptime.attributes,monitoring_refresh_status:status}}});
+deferredCard.hass={...prefs("de-DE","Europe/Berlin","24"),states:withUptime("deferred_snmp_busy")};
+deferredCard._render(true);
+assert.match(deferredCard.shadowRoot.innerHTML,/1 Std., 0 Min./);
+assert.match(deferredCard.shadowRoot.innerHTML,/Letzte gemessene Betriebszeit \(nicht aktuell\)/);
+assert.match(deferredCard.shadowRoot.innerHTML,/05\.12\.2026, 13:27:07/);
+for(const [status,state] of [["failed","3600"],[undefined,"3600"],["deferred_snmp_busy","unknown"],["deferred_snmp_busy","unavailable"],["deferred_snmp_busy",""],["observed","-1"]]){
+  const states=withUptime(status,state);
+  assert.deepEqual(h.uptimeObservation(states[uptime.entity_id]),{value:null,retained:false});
+  deferredCard.hass={...prefs("de-DE","Europe/Berlin"),states};deferredCard._render(true);
+  assert.match(deferredCard.shadowRoot.innerHTML,/<small>Betriebszeit<\/small><strong>—<\/strong>/);
+  assert.doesNotMatch(deferredCard.shadowRoot.innerHTML,/Letzte gemessene Betriebszeit/);
+}
+deferredCard.hass={...prefs("de-DE","Europe/Berlin"),states:withUptime("observed","3660")};deferredCard._render(true);
+assert.match(deferredCard.shadowRoot.innerHTML,/1 Std., 1 Min./);
+assert.doesNotMatch(deferredCard.shadowRoot.innerHTML,/Letzte gemessene Betriebszeit/);
+// Profile-only changes invalidate the card signature without a new measurement.
+deferredCard.hass={...prefs("en-US","America/New_York","12"),states:withUptime("deferred_snmp_busy")};deferredCard._render();
+assert.match(deferredCard.shadowRoot.innerHTML,/12\/05\/2026, 07:27:07 AM/);
+deferredCard.hass={...prefs("en-GB","Europe/London","24"),states:withUptime("deferred_snmp_busy")};deferredCard._render();
+assert.match(deferredCard.shadowRoot.innerHTML,/05\/12\/2026, 12:27:07/);
 const dup=port("sensor.duplicate",49154,"2");
 assert.equal(h.collect({[a.entity_id]:a,[dup.entity_id]:dup}).get(h.mac(m)).ports.length,0);
 const rows=[{state:"up",attributes:{...a.attributes,observed_at:"2026-01-01T00:01:00Z"}},
