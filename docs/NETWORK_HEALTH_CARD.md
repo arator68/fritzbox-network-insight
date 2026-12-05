@@ -47,6 +47,8 @@ Optional YAML configuration keys:
 | `show_status_hints` | Statushinweise / Status hints |
 | `show_port_errors_tile` | Portfehler / Port errors |
 | `show_port_errors_details` | Portfehler-Details / Port error details |
+| `show_freshness_tile` | Datenaktualität / Data freshness |
+| `show_freshness_details` | Datenaktualität-Details / Data freshness details |
 
 Set any option to `false` to hide only that display area. Connection and
 missing-data messages remain visible irrespective of these settings.
@@ -80,3 +82,7 @@ samples are explicitly counted. Administratively down or operationally down
 ports and non-verified physical interfaces are not assessed. No new SNMP requests,
 interval changes, entities or persisted baselines. No aggregate health score or
 persistent health history.
+
+## Data freshness / Datenaktualität
+
+The backend assesses the age of the last successful observation independently per periodic source and target. The warning limit is twice the existing scheduled interval plus 60 seconds: TR-064 180 s; Mesh and TP-Link 1860 s; SNMP, FDB and WLAN 660 s. These are health-only thresholds; scheduling remains unchanged. A successful result becomes stale only after exceeding the limit. The latest query outcome is displayed separately from the age of the last success. A pending query does not renew the observation. Missing, invalid and future timestamps remain unknown; empty WLAN/TP-Link observations are neutral. Disabled SNMP targets and targets no longer present are excluded. FDB is scoped to known switches. ICMP and live-port are excluded from this first policy because their scheduling depends on target selection. Evaluation takes place on existing coordinator publications, not on a new timer; a fully stopped coordinator cannot independently publish a freshness change. No extra scans, entities, persistent state or frontend health calculation.

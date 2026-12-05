@@ -126,6 +126,54 @@ class NetworkHealthTests(unittest.TestCase):
         self.assertEqual(view.build_port_health(hosts, {"A": deferred}, {"A"}, True)["unknown_switches"], 1)
         self.assertEqual(view.build_port_health(hosts, {"A": observed}, {"A"}, False)["warning"], 0)
 
+    def test_freshness_is_per_target_and_source_specific(self):
+        from datetime import datetime, timedelta, timezone
+        fspec = importlib.util.spec_from_file_location(
+            "health_freshness", COMP / "network_health_freshness.py")
+        freshness = importlib.util.module_from_spec(fspec)
+        fspec.loader.exec_module(freshness)
+        now = datetime(2026, 12, 5, 10, tzinfo=timezone.utc)
+        def stamp(age):
+            return (now - timedelta(seconds=age)).isoformat()
+        hosts = {"A": {"device_type": "switch", "name": "Switch A"},
+                 "B": {"device_type": "switch", "name": "Switch B"},
+                 "C": {"device_type": "printer"}, "D": {"device_type": "switch"}}
+        records = {
+            "tr064": {"router": {"result": "success", "last_success": stamp(181)}},
+            "mesh": {"router": {"result": "success", "last_success": stamp(900)}},
+            "snmp": {"A": {"result": "pending", "last_success": stamp(661)},
+                     "B": {"result": "success", "last_success": stamp(660)},
+                     "D": {"result": "success", "last_success": stamp(0)}},
+            "fdb": {"A": {"result": "pending", "last_success": stamp(100)},
+                    "B": {"result": "failed", "last_success": stamp(1)}},
+            "wlan": {"router": {"result": "no_observations", "last_success": stamp(5000)}},
+            "tplink": {"router": {"result": "success", "last_success": stamp(-1)}},
+            "icmp": {"A": {"result": "no_response"}},
+        }
+        def build(when):
+            return freshness.build_freshness(hosts, records, {"A", "B", "C", "removed"}, when)
+        result = build(now)
+        items = {(x["source"], x["target"]): x for x in result["items"]}
+        self.assertEqual(items["tr064", "router"]["status"], "stale")
+        self.assertEqual(items["mesh", "router"]["status"], "fresh")
+        self.assertEqual(items["snmp", "A"]["status"], "stale")
+        self.assertTrue(items["snmp", "A"]["pending"])
+        self.assertEqual(items["snmp", "B"]["status"], "fresh")
+        self.assertEqual(items["snmp", "C"]["status"], "unknown")
+        self.assertEqual(items["fdb", "A"]["status"], "pending")
+        self.assertEqual(items["fdb", "B"]["status"], "fresh")
+        self.assertEqual(items["fdb", "B"]["result"], "failed")
+        self.assertEqual(items["wlan", "router"]["status"], "unknown")
+        self.assertEqual(items["tplink", "router"]["status"], "unknown")
+        self.assertNotIn(("snmp", "D"), items)
+        self.assertNotIn(("fdb", "C"), items)
+        self.assertNotIn(("snmp", "removed"), items)
+        self.assertNotIn(("icmp", "A"), items)
+        self.assertEqual(sum(result[k] for k in ("fresh", "stale", "pending", "unknown")), result["total"])
+        self.assertGreater(build(now + timedelta(seconds=1))["stale"], result["stale"])
+        records["mesh"]["router"]["last_success"] = "invalid"
+        self.assertEqual(next(x for x in build(now)["items"] if x["source"] == "mesh")["status"], "unknown")
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -173,6 +221,18 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.doesNotMatch(card.shadowRoot.innerHTML,/class="tiles">/);
   card.setConfig({entry_id:"one",...off,show_port_errors_tile:true});
   assert.match(card.shadowRoot.innerHTML,/Port errors and discards/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
+  assert.equal(subs.length,1);
+  health.freshness={total:1,stale:1,fresh:0,pending:0,unknown:0,items:[{source:"snmp",target:"A",name:"Switch A",status:"stale",result:"failed",limit_seconds:660}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_freshness_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Switch A/);
+  assert.match(card.shadowRoot.innerHTML,/Stale/);
+  assert.match(card.shadowRoot.innerHTML,/Warning threshold: 11 min/);
+  assert.match(card.shadowRoot.innerHTML,/Latest query: Failed/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_freshness_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/Data freshness/);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
   assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});
