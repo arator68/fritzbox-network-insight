@@ -23,6 +23,7 @@ type: custom:fritz-network-insight-switch-card
 title: Switch Monitor
 columns: 12
 history_hours: 24
+animate_leds: true
 ```
 
 Open the visual card editor, choose the switch by name, and save the
@@ -32,7 +33,13 @@ With a single monitored switch and no explicit configuration it still selects
 that switch automatically; with several switches configure the card first.
 A missing configured switch is not silently replaced. Duplicate names are
 disambiguated by MAC. The editor also supports title, columns and history
-period. Existing advanced YAML options are preserved.
+period and **Animate port LEDs / Port-LEDs animieren**. The optional
+`animate_leds` setting defaults to `true`; set it to `false` for static LEDs.
+Only active ports with a reported link speed and positive RX/TX in the latest
+observed monitoring sample blink. The CSS animation is decorative, not actual
+packet timing; idle, down, unknown and deferred ports do not blink. No extra
+polling, timers or entities. Reduced-motion preferences are respected.
+Existing advanced YAML options are preserved.
 The selection uses MAC and explicit ifIndex attributes, not entity names.
 An optional `port_rows` list of lists contains actual observed ifIndex
 values in the desired physical order, never guessed port numbers. Unknown

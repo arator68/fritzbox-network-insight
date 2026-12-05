@@ -67,6 +67,35 @@ secondCard._render(true);
 assert.match(secondCard.shadowRoot.innerHTML,/Erkannte physische Ports/);
 assert.match(secondCard.shadowRoot.innerHTML,/data-history-source="rmon"/);
 assert.match(secondCard.shadowRoot.innerHTML,/Verlauf laden/);
+// LEDs only animate on fresh, measured positive traffic and reported link speed.
+const ledCard=new h.SwitchCard();
+const ledStates={};
+for(const [id,index,state,extra] of [
+  ["active",1,"up",{reported_speed_bps:1000000000}],
+  ["idle",2,"up",{reported_speed_bps:1000000000,tx_rate_mbps:0}],
+  ["amber",3,"up",{reported_speed_bps:100000000}],
+  ["down",4,"down",{reported_speed_bps:1000000000}],
+  ["stale",5,"up",{reported_speed_bps:1000000000,monitoring_refresh_status:"deferred_snmp_busy"}],
+  ["missing",6,"up",{reported_speed_bps:1000000000,tx_rate_mbps:null}],
+  ["unknown_speed",7,"up",{}]
+]){const e=port("sensor."+id,index,String(index),state,extra);ledStates[e.entity_id]=e;}
+ledCard.setConfig({switch_mac:m});
+ledCard.hass={language:"en",states:ledStates};ledCard._render(true);
+const animated=()=>[...ledCard.shadowRoot.innerHTML.matchAll(/<button class="port [^"]*led-activity" data-port="([^"]+)"/g)].map(x=>x[1]);
+assert.deepEqual(animated(),["sensor.active","sensor.amber"]);
+assert.match(ledCard.shadowRoot.innerHTML,/not live packets/);
+assert.match(ledCard.shadowRoot.innerHTML,/prefers-reduced-motion:reduce/);
+ledCard.setConfig({switch_mac:m,animate_leds:false});ledCard._render(true);
+assert.deepEqual(animated(),[]);
+assert.doesNotMatch(ledCard.shadowRoot.innerHTML,/not live packets/);
+assert.throws(()=>ledCard.setConfig({animate_leds:"false"}));
+assert.match(editor.shadowRoot.innerHTML,/id="animate-leds" type="checkbox" checked/);
+const ledOption=editor.shadowRoot.getElementById("animate-leds");
+ledOption.checked=false;ledOption.onchange();
+assert.equal(editor.lastEvent.detail.config.animate_leds,false);
+assert.doesNotMatch(editor.shadowRoot.innerHTML,/id="animate-leds" type="checkbox" checked/);
+assert.equal(editor.lastEvent.detail.config.switch_mac,m);
+assert.deepEqual(editor.lastEvent.detail.config.port_rows,[[99]]);
 const newEditor=new h.SwitchCardEditor();
 newEditor.setConfig(saved);
 newEditor.hass={language:"de",states};
