@@ -102,6 +102,8 @@
 
 - 05.12.2026: Validate #1783 erfolgreich; Nutzer bestätigt deutlich verbesserten Wechsel zwischen Home-Assistant- und RMON-Verlauf im installierten Stand. Übernahme des Frontend-Fixes nach develop freigegeben. Ausschließlich Switch-Karte, Tests und Dokumentation geändert; keine Anpassungen an Backend, Entitäten, Topologie, SNMP/FDB/RMON-Abfragesteuerung oder Intervallen. Fast-forward ohne History-Rewrite; main und bisheriger Backup-Branch unverändert. Separate CI-Validierung auf develop nach Übernahme erforderlich.
 
+- 05.12.2026: Nutzer bestätigt Tablet-Darstellung erfolgreich; FDB-Aktivitätsdetails im nativen HA-Dialog nicht zuverlässig möglich, ausführliche historische Meldungen unverändert. Neue Network Health Card auf separatem feature/network-health-card-Branch: erste Stufe ausschließlich lesende Projektion vorhandener Daten (TR-064, Infrastrukturstatus, letzte FDB-Ergebnisse bekannter SNMP-Switches, vorhandene WLAN-Signalqualitätsbewertung, Diagnosequellen). Unbekannt/ausstehend/nicht beobachtet getrennt; keine historische Erfolgsquote, kein Gesamt-Score oder erfundene Messwerte. Eigener passiver WebSocket-Cache pro Entry bei bestehenden Coordinator-Publikationen, Lifecycle über Entry-Unload, de/en, manuelle YAML-Einrichtung. Keine Änderung der Abfragesteuerung, Topologie, bestehenden Karten, Intervalle oder Entitäten; nur Registrierung und Paketierung ergänzt. Portfehlertrends und Langzeitstatistik später nach belegter Datengrundlage. CI/Praxis offen. Develop bleibt unverändert.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
