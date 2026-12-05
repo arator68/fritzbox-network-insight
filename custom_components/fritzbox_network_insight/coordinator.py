@@ -630,8 +630,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if not isinstance(configured, dict) or not configured:
             return
         now = monotonic()
-        if self._snmp_last_attempt and now - self._snmp_last_attempt < 300:
-            return
         configured = {mac: dict(settings) for mac, settings in configured.items()
                       if isinstance(settings, dict) and settings.get("enabled", True)}
         targets = [(mac, host) for mac, host in sorted(hosts.items())
@@ -1037,7 +1035,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         diag_enabled = isinstance(repeater, dict) and all(
             repeater.get(k) for k in ("host", "username", "password", "target_mac"))
         raw_enabled = bool(options.get("repeaters"))
-        configured = options.get("snmp_devices", {})
+        # Start the periodic SNMP source only after a full host scan. The
+        # shared clock deduplicates registration and controls subsequent ticks.
+        self.snmp_dispatch.register_periodic("topology", 300, self._async_periodic_snmp, immediate=True)
         jobs = [
             ("wlan", due(self._wlan_last_attempt, 300), self._async_optional_wlan),
             ("repeater", (diag_enabled and due(self._repeater_diag_last_attempt, 300))
@@ -1045,8 +1045,6 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._async_optional_repeaters),
             ("tplink", self._tplink_last_attempt is None or now-self._tplink_last_attempt >= 900,
                 self._async_optional_tplink),
-            ("snmp_topology", bool(configured) and due(self._snmp_last_attempt, 300),
-                self._async_optional_snmp),
         ]
         for name, needed, worker in jobs:
             task = self._optional_tasks.get(name)
@@ -1164,11 +1162,22 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             _LOGGER.debug("Optional TP-Link discovery failed", exc_info=True)
             return "failed"
 
-    async def _async_optional_snmp(self, hosts):
-        if not self.last_update_success:
-            return "discarded"
+    async def _async_periodic_snmp(self):
+        if not self.last_update_success or not self.entry.options.get("snmp_devices"):
+            return
         current = {mac: dict(host) for mac, host in (self.data or {}).items()}
-        await self._async_refresh_snmp_topology(current, detached=True)
+        self.refresh_diagnostics.optional_begin("snmp_topology")
+        try:
+            await self._async_refresh_snmp_topology(current, detached=True)
+        except asyncio.CancelledError:
+            self.refresh_diagnostics.optional_finish("snmp_topology", "cancelled")
+            raise
+        except Exception:
+            self.refresh_diagnostics.optional_finish("snmp_topology", "failed")
+            _LOGGER.exception("Periodic SNMP topology refresh failed")
+            raise
+        else:
+            self.refresh_diagnostics.optional_finish("snmp_topology", "completed")
 
     async def _async_collect_data(self) -> dict[str, dict[str, Any]]:
         """Fetch hosts in the executor and index them by stable MAC address."""
