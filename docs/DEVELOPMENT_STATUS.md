@@ -100,6 +100,8 @@
 
 - 05.12.2026: Entitätenreduzierung nach Bestandsaufnahme (1120 Entitäten) bewusst beendet: Diagnose und direkt sichtbare Geräteinformationen haben Vorrang. Startzeitstempel FDB/ICMP werden bewusst erst nach erfolgreicher Beobachtung im aktuellen Lauf gesetzt. Nutzer meldet Flackern beim Umschalten HA/RMON. Separater Fix-Branch nur für Frontend: HA-Verlauf je ausgewähltem Port/Zeitraum beim Tabwechsel behalten, laufende Recorder-Abfrage nicht allein wegen Tabwechsel verwerfen, expliziter Reload weiterhin verfügbar. Bereits geöffnete passive RMON-Subscription für genau den aktuellen Port auch im HA-Tab behalten; bei Port-/Konfigurations-/Verbindungswechsel oder Disconnect freigeben. Verdeckte RMON-Aktualisierungen lösen keinen Render aus, Render-Signatur berücksichtigt nur aktive Verlaufsquelle. Mindesthöhe Verlaufsbereich 360 CSS-Pixel gegen Layoutsprünge bei Ladeanzeige. Keine Änderungen am Backend, Entitäten, SNMP, FDB, RMON-Cache oder Intervallen. Tests für Tabwechsel, ausstehende Requests und Lifecycle aktualisiert; CI/Praxis offen.
 
+- 05.12.2026: Validate #1783 erfolgreich; Nutzer bestätigt deutlich verbesserten Wechsel zwischen Home-Assistant- und RMON-Verlauf im installierten Stand. Übernahme des Frontend-Fixes nach develop freigegeben. Ausschließlich Switch-Karte, Tests und Dokumentation geändert; keine Anpassungen an Backend, Entitäten, Topologie, SNMP/FDB/RMON-Abfragesteuerung oder Intervallen. Fast-forward ohne History-Rewrite; main und bisheriger Backup-Branch unverändert. Separate CI-Validierung auf develop nach Übernahme erforderlich.
+
 ---
 
 # Entwicklungsbeginn 0.3.0 (03.12.2026)
