@@ -9,6 +9,7 @@ import importlib
 from test_snmp_scheduler import s as scheduler, PKG as SCHEDULER_PKG
 
 dispatch = importlib.import_module(SCHEDULER_PKG + ".snmp_dispatch")
+RefreshDiagnostics = importlib.import_module(SCHEDULER_PKG + ".refresh_diagnostics").RefreshDiagnostics
 
 def attach_dispatch(test, coordinator):
     coordinator.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
@@ -99,7 +100,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(), data={}, discovery_results={},
+            refresh_diagnostics=RefreshDiagnostics(), data={}, discovery_results={},
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
             _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
@@ -177,7 +178,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(),
+            refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
             _async_apply_automatic_snmp=apply, discovery_results={})
         attach_dispatch(self, c)
@@ -226,7 +227,7 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _device_lifecycle_lock=asyncio.Lock(), last_update_success=True,
-            data=current, discovery_results=records, fdb_observations={}, refresh_diagnostics=Mock(),
+            data=current, discovery_results=records, fdb_observations={}, refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
             _async_apply_automatic_snmp=applied)
         attach_dispatch(self, c)
@@ -347,7 +348,7 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
         c = SimpleNamespace(
             _snmp_scan_lock=asyncio.Lock(),_topology_save_lock=asyncio.Lock(),
             entry=SimpleNamespace(options={"snmp_devices": {mac: {}}}), retired_macs=set(),
-            refresh_diagnostics=Mock(),
+            refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[mac]),
                                              note_attempt=Mock(),resolve_switch=Mock()),
             _device_status=SimpleNamespace(record_snmp=Mock()),
