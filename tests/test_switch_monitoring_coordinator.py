@@ -410,7 +410,8 @@ class MonitoringEvidenceBoundaryTests(unittest.TestCase):
                     response or self.response)
 
     def test_accepts_current_unique_identity_and_settings(self):
-        self.publish()
+        from ipaddress import IPv4Address
+        self.publish((IPv4Address(self.ip), dict(self.settings)))
         self.parent._device_status.record_monitoring_snmp.assert_called_once_with(
             MAC, self.response, self.settings)
         self.forget(self.parent, {MAC})
