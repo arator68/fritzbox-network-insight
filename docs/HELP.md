@@ -16,6 +16,9 @@ Wähle deine Sprache · Choose your language
 - [Zusammenspiel der Topologiequellen](CONFIGURATION.de.md#zusammenspiel-der-topologiequellen)
 - [Fehlerbehebung](CONFIGURATION.de.md#fehlerbehebung)
 
+- [Switch Monitor – Einrichtung und Praxisbeispiele](SWITCH_MONITOR_CARD.md)
+- [Netzwerk-Gesundheitsübersicht – Einrichtung und bebilderte Details](NETWORK_HEALTH_CARD.md)
+
 ## English
 
 [**Product overview – features and screenshots**](../README.md)
@@ -29,6 +32,9 @@ Wähle deine Sprache · Choose your language
 - [LAN port presence checks](CONFIGURATION.md#lan-port-presence-checks)
 - [How topology sources work together](CONFIGURATION.md#how-topology-sources-work-together)
 - [Troubleshooting](CONFIGURATION.md#troubleshooting)
+
+- [Switch Monitor – setup and practical examples](SWITCH_MONITOR_CARD.md)
+- [Network Health – setup and illustrated details](NETWORK_HEALTH_CARD.md)
 
 ---
 
