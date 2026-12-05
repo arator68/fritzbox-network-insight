@@ -208,14 +208,85 @@ def derive_snapshot(previous, current):
     return result
 
 
+LINK_WINDOW_SECONDS = 600
+LINK_WARNING_CHANGES = 3
+MAX_LINK_EVENTS = LINK_WINDOW_SECONDS + 1
+
+
+def link_observation(snapshot, row):
+    """Only explicit up/down state on a verified, administratively enabled port."""
+    if (interface_classification(row)[0] != "physical_connector"
+            or row.get("if_admin_status") != "up"
+            or row.get("if_oper_status") not in {"up", "down"}
+            or not (row.get("if_name") or row.get("if_description"))):
+        return None
+    if any(snapshot.get("columns", {}).get(field) != "ok"
+           for field in ("if_admin_status", "if_oper_status")):
+        return None
+    stamp = number(snapshot.get("_sample_times", {}).get("if_oper_status"))
+    if stamp is None:
+        return None
+    identity = tuple(row.get(field) for field in
+                     ("if_name", "if_description", "if_type", "if_connector_present"))
+    return identity, row["if_oper_status"], stamp
+
+
+class LinkStabilityHistory:
+    """Bounded runtime-only observations, independent of traffic/error deltas.
+
+    Counts observed state changes, not actual link events between samples.
+    No baseline survives a failed sample, target change or invalid epoch.
+    """
+    def __init__(self):
+        self._ports = {}
+
+    def forget(self, mac):
+        self._ports.pop(mac, None)
+
+    def observe(self, mac, previous, current):
+        previous_ports = self._ports.get(mac, {})
+        continuous = previous is not None and same_epoch(previous, current)
+        next_ports = {}
+        output = {}
+        for index, row in index_rows(current).items():
+            observation = link_observation(current, row)
+            if observation is None:
+                continue
+            identity, state, stamp = observation
+            old = previous_ports.get(index) if continuous else None
+            if (old is not None and old["identity"] == identity
+                    and MIN_SAMPLE_GAP <= stamp - old["stamp"] <= MAX_SAMPLE_GAP):
+                started = old["started"]
+                events = [(at, seen) for at, seen in old["events"]
+                          if stamp - at <= LINK_WINDOW_SECONDS]
+                if state != old["state"]:
+                    events.append((stamp, current.get("completed_at")))
+                events = events[-MAX_LINK_EVENTS:]
+            else:
+                started, events = stamp, []
+            elapsed = min(LINK_WINDOW_SECONDS, int(stamp - started))
+            count = len(events)
+            status = ("warning" if count >= LINK_WARNING_CHANGES else
+                      "ok" if elapsed >= LINK_WINDOW_SECONDS else "observing")
+            next_ports[index] = {"identity": identity, "state": state,
+                                 "stamp": stamp, "started": started, "events": events}
+            output[index] = {"status": status, "changes": count,
+                             "observed_seconds": elapsed,
+                             "last_change_observed_at": events[-1][1] if events else None}
+        self._ports[mac] = next_ports
+        return output
+
+
 class CounterHistory:
     """Runtime-only baseline per MAC and current target generation."""
 
     def __init__(self):
         self._previous = {}
+        self._link_history = LinkStabilityHistory()
 
     def forget(self, mac):
         self._previous.pop(mac, None)
+        self._link_history.forget(mac)
 
     def retain(self, macs):
         for mac in set(self._previous) - set(macs):
@@ -225,8 +296,12 @@ class CounterHistory:
         previous_generation, previous = self._previous.get(mac, (None, None))
         if (snapshot.get("result") != "ok" or not epoch_valid(snapshot)):
             self.forget(mac)
-            return derive_snapshot(None, snapshot)
-        result = derive_snapshot(previous if previous_generation == target_generation else None, snapshot)
+            result = derive_snapshot(None, snapshot)
+            result["port_link_stability"] = {}
+            return result
+        baseline = previous if previous_generation == target_generation else None
+        result = derive_snapshot(baseline, snapshot)
+        result["port_link_stability"] = self._link_history.observe(mac, baseline, snapshot)
         self._previous[mac] = (target_generation, snapshot)
         return result
 
