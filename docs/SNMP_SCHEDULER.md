@@ -1,0 +1,69 @@
+# Central SNMP scheduler / Zentraler SNMP-Scheduler
+
+Status: Phase 1 — agreed direction, implementation design; no runtime changes yet.
+Scope: FRITZ!Box Network Insight, development branch. Existing public behavior and evidence rules remain authoritative. PR #98 (switch monitoring reachability) and PR #99 (clear health history) are independent; integrate their approved changes before final scheduler testing.
+
+## Motivation / Ausgangslage
+
+Independent periodic topology, switch-monitoring and RMON callers share a lock. A monitoring cycle may be deferred even when the lock is free because topology is due. In the practical observation on 5 December 2026, both monitored switches had 126 observed updates and 8 deferred_snmp_busy updates each (8 common deferred cycles, approximately 6% of recorded updates). Most consecutive deferrals were approximately five minutes apart. Exact lock occupancy during those events was not measured.
+
+Recorded sample (seconds, anonymized):
+- Four configured topology targets: 0.585, 2.573 (failed), 2.766 and 5.787. Sequential total 11.711; two fixed batches of two, estimated 8.360 excluding application overhead.
+- Two monitoring targets: 5.525 and 4.049; parallel estimated 5.525, sequential 9.574.
+- RMON batch: 9 of 9 jobs completed in 5.820; 14 cached port histories existed, not all were due in this sample.
+- Illustrative combined workload: 19.705 s with existing two-target concurrency, 27.105 s if all targets sequential. These are sums of different observed runs, not measured end-to-end scheduler times or worst-case guarantees.
+- One topology target had Q-BRIDGE column timeouts followed by successful alternative FDB reads. Do not change FDB acceptance or timeout policy to hide scheduling problems.
+
+## Scope and invariants / Geltungsbereich und Grundregeln
+
+One dispatcher per active configuration entry owns scheduled SNMP execution. One logical operation group at a time; at most two distinct eligible targets within a group, and no competing operations for the same target. Cross-entry duplicate SNMP endpoints must also be serialized (or explicitly rejected) through a shared endpoint ownership guard; do not assume configuration entries are mutually exclusive. Preserve target validation, credential separation, MAC identity, unique current address checks, existing port and topology evidence, raw observations, counter continuity, status resolution, entities, translations and stored data. No hardcoded device types, links or local addresses. AVM Mesh remains the topology foundation. No browser-triggered periodic I/O or frontend calculations. TR-064, router metrics, DNS, ICMP and non-SNMP discovery retain independent scheduling and existing semantics.
+
+Keep existing shared lock and worker protections through migration. Remove redundant inter-module locks only after every caller has been routed and cancellation/reload tests demonstrate no overlapping transport activity. A defensive ownership guard can remain.
+
+## Work inventory and due policy
+
+| Job | Existing cadence retained | Existing per-target read budget |
+| --- | --- | --- |
+| Switch monitoring | 60 s | 30 s |
+| Periodic SNMP discovery / LLDP / FDB | 300 s | 15 s |
+| Event topology refresh | Existing event eligibility, 60 s minimum retry interval, 300 s retry window | 12 s |
+| RMON controls | 900 s | 12 s |
+| RMON port history | 300 s per active mapped port | 14 s |
+| Live-port presence verification | Existing eligibility and cadence | Existing limits |
+| Explicit discovery, diagnostics and RMON reads | On request | Existing limits |
+
+The dispatcher must inventory actual call sites before migration, including startup joint discovery/monitoring paths, coordinator event refreshes, live-port probes, guarded manual discovery and service actions, RMON cache and diagnostics, and configuration-flow connection tests. Configuration tests before an entry exists need a shared target guard or explicit scheduler routing. Do not treat cached projections as I/O jobs.
+
+Preserve the live-port-before-ICMP dependency: the host cycle may await a bounded result where required, without deadlocking the dispatcher. Do not hold the lifecycle lock or SNMP guard while waiting for an operation that needs it. If work cannot be serviced in time, preserve existing unavailable/unknown semantics; never fabricate offline or success.
+
+## Scheduling design / Ablauf
+
+- Monotonic time for due dates, deadlines, durations and scheduling; UTC wall time only for actual evidence/publication timestamps. Fixed-rate 60 s target cadence rather than sleep 60 s after completion. No catch-up storm after overshoot or downtime.
+- At each minute anchor, enqueue due monitoring first, then eligible event topology, regular topology, RMON controls/history, subject to urgent live-port/manual requests and age-based fairness. Dependency ordering and actual deadlines take precedence over a rigid list. The event-before-monitoring order is intentionally not mandatory when monitoring is due: both must receive service, and live-port prerequisites must be honored.
+- Initial soft work window 45 s, 15 s reserve. Do not start a lower-priority job if its known upper budget will consume the next monitoring opportunity; defer until feasible. A started operation is never interrupted just to satisfy the nominal window. If high-priority work overruns, wait for real termination, record overrun and start the next eligible cycle without overlapping. 45/15 is a provisional policy, not a hard throughput guarantee.
+- Split topology into bounded target batches and RMON into bounded individual reads so long lists cannot indefinitely monopolize dispatch. Within an admitted group, separate adapters and at most two distinct targets; RMON can remain sequential at first. Reevaluate due work between groups, not between individual SNMP packets.
+- Deduplicate by entry, job kind, stable MAC, interface where applicable, and target generation. A due job remains pending until dispatched or explicitly invalidated; one pending occurrence per key. A failed real attempt respects existing retry interval; no immediate infinite retry. Queue capacity bounded by current valid targets and bounded explicit requests. Return a clear busy/timeout response when an explicit request cannot be admitted; cancel pending requester work on unload. Queue time is not network time.
+- Fairness: oldest due among comparable jobs, waiting age and bounded service opportunities for lower-priority jobs, explicit overdue diagnostics. When offered load exceeds capacity, report overload and delayed work, not an unconditional promise of a 60-second cadence. Avoid starving topology, manual probes or RMON. Select final fairness limits using regression tests and practical load observations.
+- Recheck active entry, current MAC/IP, unique endpoint, enabled settings and generation immediately before starting and before applying results. Discard changed/retired targets. Do not mark attempts when only enqueued or deferred. Preserve accepted FDB, monitoring and RMON data ages and semantics. Reuse shared IF-MIB columns only within a genuinely common fresh session, never by presenting stale data as fresh. Joint startup/periodic behavior must be audited and tested before any removal or replacement.
+
+## Cancellation and worker lifetime
+
+The existing guarded explicit reader drains shielded operations on timeout/cancellation. In contrast, some automatic topology paths use wait_for on a to_thread-backed adapter and can return before the underlying thread finishes. The dispatcher must own the real transport-worker lifetime, not just its awaiting coroutine. Apply protocol timeouts inside the worker, shield/drain actual completion before releasing ownership, and discard results after deadline or generation invalidation. Do not release a slot on coroutine cancellation alone. Shutdown/reload stops admission, invalidates pending work, drains running work and prevents old-generation publication. If the transport fails to terminate, report a stalled worker and do not start a conflicting reader. No indefinite shutdown guarantee is claimed; investigate finite worker bounds. Other entries with independent endpoints must remain isolated.
+
+## Diagnostics
+
+Extend existing backend diagnostics, without new entities in the initial migration. Publish a compact bounded snapshot: actual cycle start/end and duration, monotonic start interval, active job kind (sanitized target), pending count and oldest wait, per-kind last due/dispatch/completion and actual elapsed time, last/max bounded-cycle duration, successful/failed/discarded/deferred counts, deadline misses, overrun and stalled-worker status. Separate actual network attempts from queue waits; preserve existing snmp_activity and source diagnostics. Occupancy = actual dispatcher busy duration / observation window, not simply arbitrary sample elapsed time divided by 60; describe denominator. No credentials in diagnostics. A scheduled wait is not an SNMP failure, offline evidence, or fresh measurement. No new health warning categories until separately agreed.
+
+## Migration and acceptance
+
+1. Documentation (this phase).
+2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers; no live routing. Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
+3. Route monitoring and periodic/event topology, including startup and live-port dependency audit. Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
+4. Route RMON controls/ports and preserve cache freshness, per-port cadence, and failed-read limits.
+5. Route explicit diagnostics, discovery and configuration probes; inventory every SNMP transport entry point, including reload and multi-entry overlap.
+6. Remove only redundant priority/lock logic after all callers are covered. Keep defensive ownership guarantees. No changes to polling intervals or evidence policy in the same migration.
+7. Validate full suite, HACS/Hassfest and candidate on real HA. Compare actual cycle duration distribution, queue delay, deadline misses, sample gaps, SNMP/FDB outcomes, RMON coverage, health history and host-scan duration against baseline. Verify startup, disabled/changed target, manual diagnosis, unreachable device, timeout, reload and multiple-entry isolation. Confirm no loss of diagnostic detail, no spurious offline warnings, no counter interpolation and no duplicate polls. At least one representative normal-load period plus fault testing before merge. No stable release or merge without explicit review.
+
+## DE — Zusammenfassung
+
+Ein zentraler Scheduler koordiniert alle SNMP-Abfragewege; zunächst bleiben die bestehenden Intervalle und fachlichen Regeln unverändert. Monitoring erhält bei regulärer Fälligkeit den ersten Slot, Ereignis-/Live-Port-Abhängigkeiten und faire Bedienung anderer Aufträge bleiben berücksichtigt. Das 45-s-Arbeitsfenster mit 15-s-Reserve ist ein zu prüfender Entwurf. Aufträge bleiben bei Kapazitätsmangel vorgemerkt; nur echte Messungen ändern Zeitstempel und Erreichbarkeitsnachweise. Laufende Worker werden vollständig beendet, bevor eine konkurrierende Abfrage beginnt. Die TR-064-Abfragen bleiben unabhängig. Die Implementierung erfolgt schrittweise, mit isolierten Tests und anschließender Praxismessung. Kein Eingriff in die aktuell installierte Version in Phase 1.
