@@ -29,7 +29,7 @@
     };
     append(data?.lldp?.count===1?t.direct:t.neighbors,data?.lldp);
     append(t.reachable,data?.fdb);
-    return parts.join("\\n")||t.unknown;
+    return parts.join("\n")||t.unknown;
   }
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const numeric = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
