@@ -90,7 +90,9 @@ class SnmpManagementTests(unittest.TestCase):
         class TargetChanged(Exception):
             pass
         read = AsyncMock(return_value="ok")
-        async def guarded(c, mac, host, config, operation):
+        async def guarded(c, mac, host, config, operation, *, timeout, kind):
+            self.assertEqual(timeout, 12)
+            self.assertEqual(kind, "config_test")
             self.assertIs(c, coordinator)
             self.assertEqual(mac, self.mac)
             self.assertEqual(config, self.old)
@@ -98,7 +100,8 @@ class SnmpManagementTests(unittest.TestCase):
         fake_guard = AsyncMock(side_effect=guarded)
         with patch.dict(ns, {"DOMAIN": "fritzbox_network_insight",
                 "async_guarded_snmp": fake_guard, "async_test_connection": read,
-                "SnmpDeferred": Deferred, "SnmpTargetChanged": TargetChanged}):
+                "SnmpDeferred": Deferred, "SnmpTargetChanged": TargetChanged,
+                "Kind": SimpleNamespace(CONFIG_TEST="config_test")}):
             form = asyncio.run(self.flow.async_step_snmp_test())
             self.assertEqual(form["step_id"], "snmp_test")
             read.assert_awaited_once()
