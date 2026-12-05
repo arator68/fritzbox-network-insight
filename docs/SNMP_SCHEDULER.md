@@ -1,6 +1,6 @@
 # Central SNMP scheduler / Zentraler SNMP-Scheduler
 
-Status: Phase 1 — agreed direction, implementation design; no runtime changes yet.
+Status: Phase 2 — standalone dispatch core implemented; CI and runtime integration still pending. No existing runtime paths changed.
 Scope: FRITZ!Box Network Insight, development branch. Existing public behavior and evidence rules remain authoritative. PR #98 (switch monitoring reachability) and PR #99 (clear health history) are independent; integrate their approved changes before final scheduler testing.
 
 ## Motivation / Ausgangslage
@@ -56,8 +56,8 @@ Extend existing backend diagnostics, without new entities in the initial migrati
 
 ## Migration and acceptance
 
-1. Documentation (this phase).
-2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers; no live routing. Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
+1. Documentation (completed).
+2. Standalone scheduler core and deterministic tests with fake clock/controlled async workers (implemented; CI pending); no live routing. Validate deduplication, priority/fairness, bounds, fixed cadence, overrun, cancellation/draining, generation changes and overload.
 3. Route monitoring and periodic/event topology, including startup and live-port dependency audit. Preserve old guards while transitioning; no dual scheduling, no unguarded bypass. Regression coverage for offline evidence fix from PR #98 when integrated.
 4. Route RMON controls/ports and preserve cache freshness, per-port cadence, and failed-read limits.
 5. Route explicit diagnostics, discovery and configuration probes; inventory every SNMP transport entry point, including reload and multi-entry overlap.
@@ -67,3 +67,14 @@ Extend existing backend diagnostics, without new entities in the initial migrati
 ## DE — Zusammenfassung
 
 Ein zentraler Scheduler koordiniert alle SNMP-Abfragewege; zunächst bleiben die bestehenden Intervalle und fachlichen Regeln unverändert. Monitoring erhält bei regulärer Fälligkeit den ersten Slot, Ereignis-/Live-Port-Abhängigkeiten und faire Bedienung anderer Aufträge bleiben berücksichtigt. Das 45-s-Arbeitsfenster mit 15-s-Reserve ist ein zu prüfender Entwurf. Aufträge bleiben bei Kapazitätsmangel vorgemerkt; nur echte Messungen ändern Zeitstempel und Erreichbarkeitsnachweise. Laufende Worker werden vollständig beendet, bevor eine konkurrierende Abfrage beginnt. Die TR-064-Abfragen bleiben unabhängig. Die Implementierung erfolgt schrittweise, mit isolierten Tests und anschließender Praxismessung. Kein Eingriff in die aktuell installierte Version in Phase 1.
+
+
+## Phase 2 implementation boundary / Implementierungsstand
+
+`snmp_scheduler.py` is standalone (standard library only). It exposes a fixed-rate monotonic due tracker, bounded queue (initial cap 256 pending groups plus one active group), explicit enqueue/invalidate/close, one-group dispatch, shared loop-local endpoint ownership and bounded diagnostic snapshots. The same key coalesces pending and active requests; callers receive separate cancellation-shielded receipts. A job supplies one or two distinct canonical endpoints, a worker budget, an eligibility callback and optionally a latest-start deadline. The callback must be read-only and revalidate the current generation. The operation must await actual worker termination; do not wrap an executor read in a detached or independently cancelling timeout. Worker completion is not an SNMP-success assertion: domain-specific outcome validation and publication remain with the existing readers.
+
+Initial scheduling policy: due monitoring first, live-port second, then non-urgent jobs waiting at least 120 s (oldest due first), then event topology, periodic topology, manual, RMON controls/history and config tests. Only monitoring/live-port may start in the reserved part of a frame; other work must fit its declared budget before second 45. An already admitted operation may overrun; diagnostics count overruns and retain ownership until completion. Latest-start expiry rejects work without a network attempt. These initial limits and urgency choices are provisional. A sustained stream of urgent work can exceed capacity; no fairness guarantee under overload. Real deadline selection and dynamic target-derived admission limits will be refined with the driver.
+
+The core deliberately does not own timers or generate network jobs. In the next migration phase the driver must supply due work, retry refused periodic admission rather than silently dropping it, wake on ownership release/queue changes and the next due/window, ensure common endpoint canonicalization across entries, and route all real SNMP calls. Cycle-level duration/max and published HA diagnostics are not wired yet; the isolated snapshot currently exposes pending/overdue work, active/draining/stalled state, per-kind last execution, counts and lifetime occupancy. No new entities. Existing scheduler, shared lock, topology, status and RMON behavior are unchanged until the routing phase.
+
+Tests cover fixed cadence/coalescing, pending and active deduplication, separate receipts, queue saturation and expiry, priority/aging, work-window admission, target invalidation before/during operation, cross-entry ownership, actual executor-thread drain after timeout, repeated cancellation, close/reload behavior, failure handling and diagnostics. Actual transport cancellation and overload with real devices still require later tests.
