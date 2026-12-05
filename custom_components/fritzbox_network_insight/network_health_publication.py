@@ -14,13 +14,14 @@ from .network_center_view import _signal
 from .network_health_view import build_health_view, build_link_health
 from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
 from .network_health_freshness import build_freshness
+from .network_health_topology import TopologyConflictCache, build_topology_health
 from .router_device import router_mac
 
 _LOGGER = logging.getLogger(__name__)
 HEALTH_HUB = "_fritzbox_network_insight_health_hub"
 
 
-def build_snapshot(coordinator):
+def build_snapshot(coordinator, topology_cache=None):
     hosts = coordinator.data or {}
     scan_ok = coordinator.last_update_success is True
     signals = {}
@@ -45,6 +46,13 @@ def build_snapshot(coordinator):
     health["link_stability"] = build_link_health(
         hosts, monitoring, enabled, scan_ok, window_seconds=LINK_WINDOW_SECONDS,
         warning_changes=LINK_WARNING_CHANGES)
+    try:
+        cache = topology_cache if topology_cache is not None else TopologyConflictCache()
+        health["topology_conflicts"] = cache.project(coordinator, hosts, health["freshness"], scan_ok)
+    except Exception:
+        # A diagnostic projection must not suppress the other health sections.
+        _LOGGER.exception("Network Health topology conflict projection failed")
+        health["topology_conflicts"] = build_topology_health(hosts, None, health["freshness"], scan_ok)
     return {"network_health": health}
 
 
@@ -54,11 +62,12 @@ class NetworkHealthHub(NetworkCenterHub):
     def add(self, coordinator):
         entry_id = coordinator.entry.entry_id
         self.remove(entry_id, notify=False)
+        topology_cache = TopologyConflictCache()
 
         @callback
         def publish():
             try:
-                snapshot = deepcopy(build_snapshot(coordinator))
+                snapshot = deepcopy(build_snapshot(coordinator, topology_cache))
             except Exception:
                 _LOGGER.exception("Network Health snapshot publication failed")
                 snapshot = {"error": "missing_data"}
