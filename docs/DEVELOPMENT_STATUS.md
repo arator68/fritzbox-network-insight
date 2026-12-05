@@ -1111,3 +1111,7 @@ Server-3
 - Bekannte Warnung: PySNMP verwendet in AES-CFB einen veralteten Cryptography-Importpfad, dessen Entfernung für Cryptography 49.0.0 angekündigt ist. Im Kandidatenprotokoll zwei Warnungen, keine Fehler im gefilterten Ausschnitt. Abhängigkeit nicht geändert, Warnung nicht unterdrückt; gesondert in develop untersuchen.
 - Direkte Sichtprüfung zurückgestellter Betriebszeit, separate Neuinstallation, vollständiger Entity-ID-Abgleich und gesonderter 24-Stunden-Kandidatentest bleiben unbestätigt; Freigabe zur Veröffentlichung erteilt.
 - Rückführung von main mit gleichzeitigem Versionswechsel auf `0.4.0-dev.1` und Wiederherstellung der develop-Hilfelinks vorbereitet; keine Änderung an Abfragelogik oder veröffentlichtem Stable-Tag. CI und Merge der Rückführung ausstehend.
+
+## Zentraler SNMP-Scheduler – Phase 1 (05.12.2026)
+
+- Architekturentwurf in [SNMP_SCHEDULER.md](SNMP_SCHEDULER.md). Ausgangsmessung: je Switch 126 beobachtete und acht zurückgestellte Monitoring-Updates; kombinierte Beispielrechnung rund 19,7 s mit zwei parallelen Zielen, 27,1 s sequenziell, kein gemessener Gesamtzyklus. Bestehende Intervalle beibehalten, 60-s-Zielraster und zunächst 45/15-s-Arbeitsfenster/Reserve. Zentraler Dispatch, faire Bedienung, Worker-Lebensdauer, Live-Port-Abhängigkeit, explizite Abfragen und Multi-Entry-Schutz dokumentiert. Keine Laufzeitänderung. Phase 2 (isolierter Schedulerkern und Regressionstests) offen. PR #98/#99 unabhängig; deren freigegebene Änderungen vor abschließendem Integrationstest übernehmen.
