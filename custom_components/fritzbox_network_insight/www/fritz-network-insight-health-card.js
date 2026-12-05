@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -23,6 +23,15 @@
     EDITOR_TEXT[l].show_port_errors_tile=PORT_TEXT[l].title;
     EDITOR_TEXT[l].show_port_errors_details=PORT_TEXT[l].title;
     TEXT[l].port_errors=PORT_TEXT[l].title;
+  }
+  const FRESH_TEXT={
+    de:{title:"Datenaktualität",fresh:"Aktuell",stale:"Veraltet",pending:"Abfrage läuft",unknown:"Unbekannt",empty:"Keine Beobachtungen",limit:"Warngrenze",scope:"Letzte erfolgreiche Beobachtung je Ziel · Bewertung bei vorhandenen Aktualisierungen",minute:"Min."},
+    en:{title:"Data freshness",fresh:"Current",stale:"Stale",pending:"Query pending",unknown:"Unknown",empty:"No observations",limit:"Warning threshold",scope:"Last successful observation per target · assessed on existing updates",minute:"min"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_freshness_tile=FRESH_TEXT[l].title;
+    EDITOR_TEXT[l].show_freshness_details=FRESH_TEXT[l].title;
+    TEXT[l].freshness=FRESH_TEXT[l].title;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -83,7 +92,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness;
+        const ft=key=>esc(FRESH_TEXT[l][key]||key);
         const pt=key=>esc(PORT_TEXT[l][key]||key);
         const ratio=(n,total)=>total==null||total===0?"—":esc(n)+" / "+esc(total);
         const show=key=>visible(this.config,key);
@@ -93,6 +103,7 @@
         if(show("show_fdb_tile"))tiles.push(tile("fdb",ratio(f.successful,f.total),t("last_results")));
         if(show("show_wlan_tile"))tiles.push(tile("wlan",ratio(w.poor,w.measured),t("measured")+": "+ratio(w.measured,w.online)));
         if(show("show_port_errors_tile"))tiles.push(tile("port_errors",p?ratio(p.warning,p.total):"—",p?pt("unknown")+": "+esc(p.unknown)+" · "+pt("partial")+": "+esc(p.partial)+" · "+pt("switches")+": "+esc(p.unknown_switches):pt("unknown")));
+        if(show("show_freshness_tile"))tiles.push(tile("freshness",fr?ratio(fr.stale,fr.total):"—",fr?ft("stale")+" · "+ft("fresh")+": "+esc(fr.fresh)+" · "+ft("pending")+": "+esc(fr.pending)+" · "+ft("unknown")+": "+esc(fr.unknown):ft("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -113,6 +124,16 @@
           body+='<section><h3>'+pt("title")+'</h3><small>'+pt("scope")+'</small>'+
             (p?'<small>'+pt("switches")+": "+esc(p.unknown_switches)+'</small>':"")+
             (items||pt("none"))+'</section>';
+        }
+        if(show("show_freshness_details")){
+          const items=(fr?.items||[]).map(x=>{
+            const source=t(x.source==="wlan"?"wlan_source":x.source==="fdb"?"fdb":x.source);
+            const name=source+(x.target==="router"?"":" · "+esc(x.name));
+            const state='<span class="result '+(x.status==="stale"?"warn":x.status==="fresh"?"ok":"neutral")+'">'+ft(x.status)+'</span>';
+            const note=[t("last")+": "+esc(this._date(x.last_success)),ft("limit")+": "+esc(x.limit_seconds/60)+" "+ft("minute"),x.pending&&x.status!=="pending"?ft("pending"):"",x.empty?ft("empty"):""].filter(Boolean).join(" · ");
+            return row(name,state,note);
+          }).join("");
+          body+='<section><h3>'+ft("title")+'</h3><small>'+ft("scope")+'</small>'+(items||ft("unknown"))+'</section>';
         }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
