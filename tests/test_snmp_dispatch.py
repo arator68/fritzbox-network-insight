@@ -2,7 +2,7 @@
 import asyncio
 import importlib
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 from test_snmp_scheduler import s, PKG
 
@@ -164,3 +164,87 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             with self.assertRaises(TimeoutError):
                 await task
+
+
+    async def test_periodic_sources_share_fixed_anchor_without_overlap(self):
+        now = 100.0
+        d = dispatch.SnmpDispatch(self.owners, clock=lambda: now)
+        self.drivers.append(d)
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def monitor():
+            entered.set()
+            await release.wait()
+        topology = AsyncMock(return_value=None)
+        rmon = AsyncMock(return_value=None)
+        d.register_periodic("monitoring", 60, monitor, immediate=True)
+        d.register_periodic("topology", 300, topology)
+        d.register_periodic("rmon", 60, rmon)
+        d.register_periodic("topology", 300, topology, immediate=True)
+        d._tick_producers()
+        await asyncio.wait_for(entered.wait(), 1)
+        try:
+            now = 165
+            d._tick_producers()
+            await asyncio.sleep(0)
+            rmon.assert_awaited_once()
+            topology.assert_not_awaited()
+            metrics = d.snapshot()["periodic_sources"]
+            self.assertEqual(metrics["monitoring"]["runs"], 1)
+            self.assertEqual(metrics["monitoring"]["missed_ticks"], 1)
+            self.assertEqual(metrics["monitoring"]["next_due_in_seconds"], 55)
+            self.assertEqual(metrics["topology"]["next_due_in_seconds"], 235)
+        finally:
+            release.set()
+            await d._producers["monitoring"].task
+        now = 400
+        d._tick_producers()
+        await asyncio.gather(*(row.task for row in d._producers.values()))
+        metrics = d.snapshot()["periodic_sources"]
+        topology.assert_awaited_once()
+        self.assertEqual(metrics["monitoring"]["runs"], 2)
+        self.assertEqual(metrics["monitoring"]["missed_ticks"], 4)
+        self.assertEqual(metrics["monitoring"]["next_due_in_seconds"], 60)
+        self.assertEqual(metrics["topology"]["next_due_in_seconds"], 300)
+
+    async def test_startup_delay_returns_to_shared_regular_grid(self):
+        now = 100.0
+        d = dispatch.SnmpDispatch(self.owners, clock=lambda: now)
+        self.drivers.append(d)
+        operation = AsyncMock(side_effect=[10, 5, None])
+        d.register_periodic("monitoring", 60, operation)
+        self.assertEqual(d.snapshot()["periodic_sources"]["monitoring"]["next_due_in_seconds"], 60)
+        d.request_periodic("monitoring")
+        d._tick_producers()
+        await d._producers["monitoring"].task
+        self.assertEqual(d.snapshot()["periodic_sources"]["monitoring"]["next_due_in_seconds"], 10)
+        now = 110
+        d._tick_producers()
+        await d._producers["monitoring"].task
+        self.assertEqual(d.snapshot()["periodic_sources"]["monitoring"]["next_due_in_seconds"], 5)
+        now = 115
+        d._tick_producers()
+        await d._producers["monitoring"].task
+        self.assertEqual(d.snapshot()["periodic_sources"]["monitoring"]["next_due_in_seconds"], 45)
+        operation.assert_has_awaits([call(), call(), call()])
+
+    async def test_close_cancels_periodic_producer_but_drains_real_read(self):
+        d = self.driver()
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def read():
+            entered.set()
+            await release.wait()
+            return "late"
+        async def producer():
+            await d.submit(self.job("periodic", read))
+        d.register_periodic("monitoring", 60, producer, immediate=True)
+        await asyncio.wait_for(entered.wait(), 1)
+        closing = asyncio.create_task(d.close())
+        try:
+            await asyncio.sleep(0)
+            self.assertFalse(closing.done())
+            self.assertIsNone(d._producer_timer)
+        finally:
+            release.set()
+            await asyncio.wait_for(closing, 1)
+        self.assertFalse(d.snapshot()["periodic_sources"]["monitoring"]["running"])
+        self.assertEqual(d.snapshot()["pending"], 0)
