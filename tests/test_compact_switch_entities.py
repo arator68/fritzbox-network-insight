@@ -69,7 +69,7 @@ class RegistrationTests(unittest.TestCase):
                     async_add_listener=Mock(), invalidate=Mock())
         registry = SimpleNamespace(async_remove=Mock())
         entry = SimpleNamespace(entry_id="entry", async_on_unload=Mock())
-        parent = SimpleNamespace(retired_macs=set(), async_add_listener=Mock())
+        parent = SimpleNamespace(retired_macs=set(), async_add_listener=Mock(), snmp_dispatch=Mock())
         added = Mock()
         factory = Mock(side_effect=lambda *a, **k: (a, k))
         metrics = {"status": ("if_oper_status", None, None, True),
@@ -108,7 +108,10 @@ class RegistrationTests(unittest.TestCase):
                          ("switch_physical_port", "1"))
         listener()
         self.assertEqual(factory.call_count, 2)
-        self.assertEqual(cache.schedule.call_count, 2)
+        self.assertEqual(cache.notify.call_count, 3)
+        cache.schedule.assert_not_called()
+        self.assertEqual([call.args[:2] for call in parent.snmp_dispatch.register_periodic.call_args_list],
+                         [("monitoring", 60), ("rmon", 60)])
 
 
 if __name__ == "__main__":
