@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -32,6 +32,15 @@
     EDITOR_TEXT[l].show_freshness_tile=FRESH_TEXT[l].title;
     EDITOR_TEXT[l].show_freshness_details=FRESH_TEXT[l].title;
     TEXT[l].freshness=FRESH_TEXT[l].title;
+  }
+  const LINK_TEXT={
+    de:{title:"Verbindungsstabilität",warning:"Auffällig",ok:"Keine häufigen Wechsel",observing:"Beobachtung läuft",unknown:"Unbekannt",up:"Verbunden",down:"Nicht verbunden",changes:"Beobachtete Link-Wechsel",coverage:"Beobachtungsdauer",last:"Letzter erkannter Wechsel",switches:"Switches ohne aktuelle Messung",scope:"Nur beobachtete Zustandswechsel physischer Switch-Ports; kein Nachweis eines Defekts",threshold:"Warngrenze",window:"Zeitfenster",none:"Keine auswertbaren Ports"},
+    en:{title:"Link stability",warning:"Attention",ok:"No frequent changes",observing:"Observing",unknown:"Unknown",up:"Connected",down:"Disconnected",changes:"Observed link changes",coverage:"Observation duration",last:"Last detected change",switches:"Switches without current sample",scope:"Only observed physical switch-port state changes; not proof of a fault",threshold:"Warning threshold",window:"Time window",none:"No assessable ports"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_link_stability_tile=LINK_TEXT[l].title;
+    EDITOR_TEXT[l].show_link_stability_details=LINK_TEXT[l].title;
+    TEXT[l].link_stability=LINK_TEXT[l].title;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -92,7 +101,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability;
+        const lt=key=>esc(LINK_TEXT[l][key]||key);
         const ft=key=>esc(FRESH_TEXT[l][key]||key);
         const pt=key=>esc(PORT_TEXT[l][key]||key);
         const ratio=(n,total)=>total==null||total===0?"—":esc(n)+" / "+esc(total);
@@ -104,6 +114,7 @@
         if(show("show_wlan_tile"))tiles.push(tile("wlan",ratio(w.poor,w.measured),t("measured")+": "+ratio(w.measured,w.online)));
         if(show("show_port_errors_tile"))tiles.push(tile("port_errors",p?ratio(p.warning,p.total):"—",p?pt("unknown")+": "+esc(p.unknown)+" · "+pt("partial")+": "+esc(p.partial)+" · "+pt("switches")+": "+esc(p.unknown_switches):pt("unknown")));
         if(show("show_freshness_tile"))tiles.push(tile("freshness",fr?ratio(fr.stale,fr.total):"—",fr?ft("stale")+" · "+ft("fresh")+": "+esc(fr.fresh)+" · "+ft("pending")+": "+esc(fr.pending)+" · "+ft("unknown")+": "+esc(fr.unknown):ft("unknown")));
+        if(show("show_link_stability_tile"))tiles.push(tile("link_stability",ls?ratio(ls.warning,ls.total):"—",ls?lt("warning")+" · "+lt("observing")+": "+esc(ls.observing)+" · "+lt("unknown")+": "+esc(ls.unknown)+" · "+lt("switches")+": "+esc(ls.unknown_switches):lt("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -134,6 +145,16 @@
             return row(name,state,note);
           }).join("");
           body+='<section><h3>'+ft("title")+'</h3><small>'+ft("scope")+'</small>'+(items||ft("unknown"))+'</section>';
+        }
+        if(show("show_link_stability_details")){
+          const items=(ls?.items||[]).map(x=>{
+            const state='<span class="result '+(x.status==="warning"?"warn":x.status==="ok"?"ok":"neutral")+'">'+lt(x.status)+'</span>';
+            const note=[lt(x.link||"unknown"),lt("changes")+": "+esc(x.changes),lt("coverage")+": "+(x.observed_seconds==null?"—":esc(x.observed_seconds)+" s"),x.last_change_observed_at?lt("last")+": "+esc(this._date(x.last_change_observed_at)):""].filter(Boolean).join(" · ");
+            return row(esc(x.name)+" · "+esc(x.interface),state,note);
+          }).join("");
+          body+='<section><h3>'+lt("title")+'</h3><small>'+lt("scope")+'</small>'+
+            (ls?'<small>'+lt("threshold")+": "+esc(ls.warning_changes)+" · "+lt("window")+": "+esc(ls.window_seconds/60)+" min · "+lt("switches")+": "+esc(ls.unknown_switches)+'</small>':"")+
+            (items||lt("none"))+'</section>';
         }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';

@@ -174,6 +174,65 @@ class NetworkHealthTests(unittest.TestCase):
         records["mesh"]["router"]["last_success"] = "invalid"
         self.assertEqual(next(x for x in build(now)["items"] if x["source"] == "mesh")["status"], "unknown")
 
+    def test_observed_link_changes_and_window_expiry(self):
+        spec = importlib.util.spec_from_file_location(
+            "link_monitor_model", COMP / "switch_monitoring_model.py")
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        def sample(t, state, *, admin="up", connector=True, name="Port 1"):
+            return {"result": "ok", "completed_at": "2026-12-05T08:00:00+00:00",
+                    "snmp_agent_uptime_ticks": 100000 + t * 100,
+                    "_uptime_sample": t, "_uptime_end_sample": t + 1,
+                    "_uptime_end_ticks": 100100 + t * 100,
+                    "_sample_times": {"if_oper_status": t + .5},
+                    "columns": {"if_admin_status": "ok", "if_oper_status": "ok"},
+                    "interfaces": [{"if_index": 1, "if_name": name, "if_type": 6,
+                                    "if_connector_present": connector,
+                                    "if_admin_status": admin, "if_oper_status": state}]}
+        history = model.CounterHistory()
+        def observe(t, state, **kwargs):
+            return history.observe("A", "generation", sample(t, state, **kwargs))
+        def reading(t, state, **kwargs):
+            return observe(t, state, **kwargs)["port_link_stability"][1]
+        self.assertEqual(reading(10, "up")["status"], "observing")
+        self.assertEqual(reading(70, "down")["changes"], 1)
+        self.assertEqual(reading(130, "up")["changes"], 2)
+        warning = observe(190, "down")
+        self.assertEqual(warning["port_link_stability"][1]["status"], "warning")
+        self.assertEqual(warning["port_link_stability"][1]["changes"], 3)
+        hosts = {"A": {"device_type": "switch", "name": "Switch A"},
+                 "B": {"device_type": "switch"}}
+        def project(snap):
+            return view.build_link_health(hosts, {"A": snap}, {"A", "B"}, True,
+                window_seconds=model.LINK_WINDOW_SECONDS,
+                warning_changes=model.LINK_WARNING_CHANGES)
+        observed = {**warning, "monitoring_refresh_status": "observed"}
+        result = project(observed)
+        self.assertEqual((result["warning"], result["unknown_switches"]), (1, 1))
+        self.assertEqual(result["items"][0]["link"], "down")
+        self.assertEqual(result, project(observed))  # Publication never counts a transition.
+        self.assertEqual(project({**observed, "monitoring_refresh_status": "deferred_snmp_busy"})["warning"], 0)
+        for t in range(250, 851, 60):
+            stable = reading(t, "down")
+        self.assertEqual((stable["status"], stable["changes"], stable["observed_seconds"]),
+                         ("ok", 0, 600))
+        self.assertEqual(observe(910, "down", admin="down")["port_link_stability"], {})
+        self.assertEqual(reading(970, "up")["changes"], 0)
+        self.assertEqual(reading(1030, "down", name="New interface")["changes"], 0)
+        self.assertEqual(reading(1300, "up", name="New interface")["observed_seconds"], 0)
+        self.assertEqual(observe(1360, "down", connector=False)["port_link_stability"], {})
+        self.assertEqual(reading(1420, "up")["changes"], 0)
+        missing = sample(1480, "down")
+        missing["columns"]["if_oper_status"] = "timeout"
+        self.assertEqual(history.observe("A", "generation", missing)["port_link_stability"], {})
+        self.assertEqual(reading(1540, "up")["changes"], 0)
+        reboot = sample(1600, "down")
+        reboot.update(snmp_agent_uptime_ticks=20, _uptime_end_ticks=120)
+        self.assertEqual(history.observe("A", "generation", reboot)["port_link_stability"][1]["changes"], 0)
+        self.assertEqual(history.observe("A", "changed-target", sample(1660, "up"))["port_link_stability"][1]["changes"], 0)
+        history.retain(())
+        self.assertEqual(reading(1720, "down")["observed_seconds"], 0)
+
     def test_card_passive_subscription_and_language(self):
         script = r"""
 global.HTMLElement=class{attachShadow(){this.shadowRoot={innerHTML:""};}};
@@ -233,6 +292,18 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.doesNotMatch(card.shadowRoot.innerHTML,/class="tiles">/);
   card.setConfig({entry_id:"one",...off,show_freshness_tile:true});
   assert.match(card.shadowRoot.innerHTML,/Data freshness/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
+  assert.equal(subs.length,1);
+  health.link_stability={total:1,warning:1,ok:0,observing:0,unknown:0,unknown_switches:0,window_seconds:600,warning_changes:3,items:[{name:"Switch A",interface:"Port 1",status:"warning",link:"down",changes:3,observed_seconds:180}]};
+  subs[0].receive({network_health:health});
+  card.setConfig({entry_id:"one",...off,show_link_stability_details:true});
+  assert.match(card.shadowRoot.innerHTML,/Switch A/);
+  assert.match(card.shadowRoot.innerHTML,/Observed link changes: 3/);
+  assert.match(card.shadowRoot.innerHTML,/Time window: 10 min/);
+  assert.match(card.shadowRoot.innerHTML,/Disconnected/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<div class="tiles">/);
+  card.setConfig({entry_id:"one",...off,show_link_stability_tile:true});
+  assert.match(card.shadowRoot.innerHTML,/Link stability/);
   assert.doesNotMatch(card.shadowRoot.innerHTML,/Switch A/);
   assert.equal(subs.length,1);
   card.setConfig({entry_id:"one",...off,show_status_hints:true});

@@ -11,7 +11,8 @@ from homeassistant.core import callback
 from .const import DOMAIN
 from .network_center_publication import NetworkCenterHub
 from .network_center_view import _signal
-from .network_health_view import build_health_view
+from .network_health_view import build_health_view, build_link_health
+from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
 from .network_health_freshness import build_freshness
 from .router_device import router_mac
 
@@ -41,6 +42,9 @@ def build_snapshot(coordinator):
     )
     health["freshness"] = build_freshness(hosts, coordinator.refresh_diagnostics.records,
                                           enabled, datetime.now(timezone.utc))
+    health["link_stability"] = build_link_health(
+        hosts, monitoring, enabled, scan_ok, window_seconds=LINK_WINDOW_SECONDS,
+        warning_changes=LINK_WARNING_CHANGES)
     return {"network_health": health}
 
 
