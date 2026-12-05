@@ -1,5 +1,6 @@
 """Passive Network Health publication, separate from topology and polling."""
 from copy import deepcopy
+from datetime import datetime, timezone
 import logging
 from collections.abc import Mapping
 
@@ -11,6 +12,7 @@ from .const import DOMAIN
 from .network_center_publication import NetworkCenterHub
 from .network_center_view import _signal
 from .network_health_view import build_health_view
+from .network_health_freshness import build_freshness
 from .router_device import router_mac
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,11 +34,14 @@ def build_snapshot(coordinator):
                if isinstance(settings, Mapping) and settings.get("enabled", True)} if isinstance(configured, Mapping) else set()
     monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
     monitoring = (monitor.data or {}) if monitor is not None and monitor.last_update_success else {}
-    return {"network_health": build_health_view(
+    health = build_health_view(
         hosts, coordinator.refresh_diagnostics.records, signals,
         router=router_mac(coordinator, coordinator.entry), scan_ok=scan_ok,
         enabled_snmp=enabled, monitoring=monitoring,
-    )}
+    )
+    health["freshness"] = build_freshness(hosts, coordinator.refresh_diagnostics.records,
+                                          enabled, datetime.now(timezone.utc))
+    return {"network_health": health}
 
 
 class NetworkHealthHub(NetworkCenterHub):
