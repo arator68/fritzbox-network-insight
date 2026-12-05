@@ -49,6 +49,8 @@ Optional YAML configuration keys:
 | `show_port_errors_details` | Portfehler-Details / Port error details |
 | `show_freshness_tile` | Datenaktualität / Data freshness |
 | `show_freshness_details` | Datenaktualität-Details / Data freshness details |
+| `show_link_stability_tile` | Verbindungsstabilität / Link stability |
+| `show_link_stability_details` | Verbindungsstabilität-Details / Link stability details |
 
 Set any option to `false` to hide only that display area. Connection and
 missing-data messages remain visible irrespective of these settings.
@@ -86,3 +88,7 @@ persistent health history.
 ## Data freshness / Datenaktualität
 
 The backend assesses the age of the last successful observation independently per periodic source and target. The warning limit is twice the existing scheduled interval plus 60 seconds: TR-064 180 s; Mesh and TP-Link 1860 s; SNMP, FDB and WLAN 660 s. These are health-only thresholds; scheduling remains unchanged. A successful result becomes stale only after exceeding the limit. The latest query outcome is displayed separately from the age of the last success. A pending query does not renew the observation. Missing, invalid and future timestamps remain unknown; empty WLAN/TP-Link observations are neutral. Disabled SNMP targets and targets no longer present are excluded. FDB is scoped to known switches. ICMP and live-port are excluded from this first policy because their scheduling depends on target selection. Evaluation takes place on existing coordinator publications, not on a new timer; a fully stopped coordinator cannot independently publish a freshness change. No extra scans, entities, persistent state or frontend health calculation.
+
+## Link stability / Verbindungsstabilität
+
+The existing periodic switch monitoring supplies observed up/down transitions on verified physical ports with administrative status up. A warning means at least three observed transitions within the previous 600 seconds. A single observed transition is not a warning. A port without a full observation window is shown as observing, unless the threshold has already been reached. Unknown or invalid port measurements and unavailable switch snapshots are not classified as stable. A constant down state is not itself a link stability warning. The backend tracks a bounded, runtime-only window per switch MAC and interface index; invalid epochs, target changes, missing measurements, interface identity changes and sample gaps over 180 seconds reset the affected baseline. No transition is inferred between samples, including from an unchanged state with a different last-change timestamp. Detection times are observation times, not precise event times. Administratively down ports and unverified physical interfaces are excluded. Normal host presence changes, WLAN roaming and FDB port moves are outside this first policy. A sleeping device can still cause real physical link changes; a warning is not evidence of a fault. No extra SNMP queries, timers, persisted history, entities or topology changes.
