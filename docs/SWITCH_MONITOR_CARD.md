@@ -12,10 +12,29 @@ measurement; otherwise the interface is counted as unknown/other. This is
 not proof that an unknown interface is logical. No name/model/port-count
 heuristic is used. Raw interface status and counters remain available.
 
+## Practical examples / Praxisbeispiele
+
+### TP-Link SG3428 – RMON
+
+![Switch Monitor with 28 physical ports and RMON traffic history / Switch Monitor mit 28 physischen Ports und RMON-Verlauf](images/switch-monitor-sg3428.png)
+
+**DE:** Portübersicht, Datenraten, Portdetails und RMON-Mindestdatenrate des ausgewählten Ports. RMON liefert Intervallwerte; 32-Bit-Zähler können überlaufen. Keine RX-/TX-Trennung.
+
+**EN:** Port overview, traffic rates, port details and RMON minimum rate for the selected port. RMON uses interval observations; 32-bit counters may wrap. No RX/TX split.
+
+### TP-Link SG3210 – Home Assistant Recorder
+
+![Switch Monitor with 10 physical ports and Home Assistant traffic history / Switch Monitor mit 10 physischen Ports und Home-Assistant-Verlauf](images/switch-monitor-sg3210.png)
+
+**DE:** Recorder-Verlauf mit getrennten RX-/TX-Datenraten. Die dargestellte Portanzahl beruht auf den gemeldeten physischen Schnittstellen.
+
+**EN:** Recorder history with separate RX/TX rates. The displayed port count comes from reported physical interfaces.
+
+Both screenshots are from the development build tested on 5 December 2026; local hostnames are anonymized. / Beide Bilder stammen aus dem getesteten Entwicklungsstand vom 05.12.2026; lokale Gerätenamen sind anonymisiert.
+
 ## Installation / Einrichtung
 
-Development branch only, not the stable 0.2.0 release. After a later test
-installation and restart, add a JavaScript module dashboard resource:
+Development branch only, not the stable 0.2.0 release. After installation of a current development build and restart, add a JavaScript module dashboard resource:
 `/fritzbox_network_insight/fritz-network-insight-switch-card.js`.
 
 ```yaml
@@ -74,17 +93,23 @@ front-panel placement.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.
 - Future work: verified hardware-specific port layout
-  where available, history across multiple ports, backend-provided device
-  relationships and aggregate throughput/utilization only with sufficient
-  evidence. CPU/RAM/temperature are not available yet.
+  where available, history across multiple ports, aggregate throughput/utilization only with sufficient evidence. CPU/RAM/temperature are not available yet.
 
-## Test status
+## Device tooltips / Geräte-Tooltips
 
-Initial feature implementation passed Validate #1651. The branch now includes
-the published 0.2.0 baseline and the 0.3.0 development base. Validate the
-updated branch before a manual feature pre-release. Desktop/tablet rendering
-and Recorder history still require a real HA test. Do not merge the feature
-into develop until those tests are complete. Stable 0.2.0 is unchanged.
+DE: Beim Überfahren eines Ports zeigt die Karte den zuletzt beobachteten LLDP-Nachbarn und separat per FDB erreichbare Geräte. Bei genau einem eindeutigen LLDP-Nachbarn wird die Anzahl weiterer erreichbarer Geräte angezeigt. FDB-Erreichbarkeit ist kein Nachweis einer direkten Kabelverbindung.
+
+EN: Port tooltips show last observed LLDP neighbors separately from FDB-reachable devices. For a single unambiguous LLDP neighbor, only the count of additional reachable devices is shown. FDB reachability is not evidence of direct cabling.
+
+## Deferred monitoring / Zurückgestelltes Monitoring
+
+DE: Bei einer vom Backend zurückgestellten Abfrage bleiben die begrenzt gültigen Portzustände und Geschwindigkeiten mit Hinweis und ursprünglichem Messzeitpunkt sichtbar. LED-Animationen pausieren. Bei tatsächlichen Abfragefehlern oder abgelaufenen Messwerten werden keine alten Werte als aktuell dargestellt.
+
+EN: During an explicitly deferred poll, backend-retained port status and speed remain visible with a notice and original observation timestamp. LED animation stops. Failed or expired measurements are not shown as current.
+
+## Test status / Teststand
+
+The development card was tested in Home Assistant with the SG3428 and SG3210, including desktop/tablet rendering, Recorder and RMON history, device tooltips (PR #89) and deferred port display (PR #90). The changes are merged into develop and the practical test screenshots show the installed development release. Stable 0.2.0 remains unchanged.
 
 ### Startup
 
