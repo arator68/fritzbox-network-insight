@@ -27,6 +27,7 @@ class SnmpDispatch:
         self._pump: asyncio.Task | None = None
         self._closed = False
         self._guard = guard
+        self._clock = clock
 
     async def submit(self, job: Job) -> Outcome:
         """Wait for a receipt; drain invalidated work before releasing caller guard.
@@ -41,6 +42,15 @@ class SnmpDispatch:
             if self._pump is None or self._pump.done():
                 self._pump = self._create_task(self._run())
         try:
+            if job.latest_start is not None:
+                try:
+                    return await asyncio.wait_for(asyncio.shield(receipt),
+                        timeout=max(0.0, job.latest_start-self._clock()))
+                except TimeoutError:
+                    # Bound queue wait even while an unrelated worker drains.
+                    # If already active, the receipt owns the worker lifetime.
+                    self.core.expire_pending(job.key)
+                    self._wake.set()
             return await asyncio.shield(receipt)
         except asyncio.CancelledError:
             self.core.invalidate(job.key)
@@ -62,8 +72,16 @@ class SnmpDispatch:
                 if self._guard is None:
                     outcome = await self.core.run_one()
                 else:
-                    async with self._guard:
-                        outcome = await self.core.run_one()
+                    try:
+                        async with asyncio.timeout(PENDING_RECHECK_SECONDS):
+                            await self._guard.acquire()
+                    except TimeoutError:
+                        outcome = None
+                    else:
+                        try:
+                            outcome = await self.core.run_one()
+                        finally:
+                            self._guard.release()
                 if not self.core.snapshot()["pending"]:
                     return
                 if outcome is not None:
