@@ -1,4 +1,5 @@
 """Entry-scoped storage for bounded health episodes; no recorder entities."""
+import asyncio
 from copy import deepcopy
 import logging
 
@@ -17,6 +18,7 @@ class HealthHistoryStore:
         self.history = HealthHistory()
         self.persistent = True
         self._pending = False
+        self._write_lock = asyncio.Lock()
 
     async def async_load(self):
         try:
@@ -41,11 +43,36 @@ class HealthHistoryStore:
             self.history.dirty = False
         return {**self.history.snapshot(), "persistent": self.persistent}
 
+    def snapshot(self):
+        return {**self.history.snapshot(), "persistent": self.persistent}
+
+    async def async_clear_resolved(self):
+        """Remove completed episodes only, persist immediately; never erase open evidence."""
+        async with self._write_lock:
+            if not self.persistent:
+                raise RuntimeError("Health history storage unavailable")
+            before = len(self.history.records)
+            self.history.records = [row for row in self.history.records
+                                    if row["state"] != "resolved"]
+            removed = before - len(self.history.records)
+            if removed or self._pending:
+                self._pending = True
+                await self._async_save_pending()
+            return removed
+
+    async def _async_save_pending(self):
+        data = self._data()
+        # A concurrent coordinator publication may change the history while
+        # storage is awaiting I/O. Preserve its pending write in that case.
+        await self._store.async_save(data)
+        self._pending = self._data() != data
+        if self._pending:
+            self._store.async_delay_save(self._data, SAVE_DELAY)
+
     async def async_flush(self):
-        if self.persistent and self._pending:
-            try:
-                # Store serializes writes and cancels its pending delayed save.
-                await self._store.async_save(self._data())
-                self._pending = False
-            except Exception:
-                _LOGGER.exception("Could not flush Network Health history")
+        async with self._write_lock:
+            if self.persistent and self._pending:
+                try:
+                    await self._async_save_pending()
+                except Exception:
+                    _LOGGER.exception("Could not flush Network Health history")
