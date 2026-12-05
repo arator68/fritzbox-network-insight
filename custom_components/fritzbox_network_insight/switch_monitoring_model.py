@@ -11,6 +11,7 @@ import re
 MAX_SAMPLE_GAP = 180.0
 MIN_SAMPLE_GAP = 1.0
 COUNTERS = {"rx": "if_hc_in_octets", "tx": "if_hc_out_octets"}
+ERROR_COUNTERS = ("if_in_errors", "if_out_errors", "if_in_discards", "if_out_discards", "dot3_fcs_errors")
 UPTIME = "snmp_agent_uptime_ticks"
 DISCONTINUITY = "if_counter_discontinuity_ticks"
 LAST_CHANGE = "if_last_change_ticks"
@@ -119,6 +120,20 @@ def rate_for(field, previous_row, row, previous, current):
     return bps, elapsed
 
 
+def error_interval(field, old_row, row, previous, current):
+    """Measure only a continuous Counter32 interval; do not guess wraps."""
+    before, after = uint(old_row.get(field)), uint(row.get(field))
+    if (previous.get("columns", {}).get(field) != "ok"
+            or current.get("columns", {}).get(field) != "ok"
+            or before is None or after is None or after < before):
+        return None
+    t0 = number(previous.get("_sample_times", {}).get(field))
+    t1 = number(current.get("_sample_times", {}).get(field))
+    if t0 is None or t1 is None or not MIN_SAMPLE_GAP <= t1 - t0 <= MAX_SAMPLE_GAP:
+        return None
+    return {"delta": after - before, "sample_seconds": round(t1 - t0, 3)}
+
+
 # IANA ifType enumerations that identify logical interfaces irrespective of
 # a contradictory ifConnectorPresent value. No vendor/model or name list.
 _LOGICAL_IF_TYPES = frozenset({
@@ -165,6 +180,7 @@ def derive_snapshot(previous, current):
     old = index_rows(previous) if previous else {}
     epoch = bool(previous and same_epoch(previous, current))
     interfaces = {}
+    port_error_intervals = {}
     for index, row in rows.items():
         measured = dict(row)
         scope, evidence = interface_classification(row)
@@ -181,7 +197,13 @@ def derive_snapshot(previous, current):
                     measured[f"{direction}_rate_mbps"] = round(bps / 1_000_000, 6)
                     measured[f"{direction}_utilization_percent"] = round(bps / speed * 100, 4)
                     measured[f"{direction}_sample_seconds"] = round(elapsed, 3)
+            if scope == "physical_connector" and interface_classification(old[index])[0] == scope:
+                intervals = {field: value for field in ERROR_COUNTERS
+                             if (value := error_interval(field, old[index], row, previous, current)) is not None}
+                if intervals:
+                    port_error_intervals[index] = intervals
         interfaces[index] = measured
+    result["port_error_intervals"] = port_error_intervals
     result["interfaces"] = interfaces
     return result
 

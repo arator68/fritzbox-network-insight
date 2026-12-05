@@ -30,10 +30,12 @@ def build_snapshot(coordinator):
     configured = coordinator.entry.options.get("snmp_devices", {})
     enabled = {mac for mac, settings in configured.items()
                if isinstance(settings, Mapping) and settings.get("enabled", True)} if isinstance(configured, Mapping) else set()
+    monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
+    monitoring = (monitor.data or {}) if monitor is not None and monitor.last_update_success else {}
     return {"network_health": build_health_view(
         hosts, coordinator.refresh_diagnostics.records, signals,
         router=router_mac(coordinator, coordinator.entry), scan_ok=scan_ok,
-        enabled_snmp=enabled,
+        enabled_snmp=enabled, monitoring=monitoring,
     )}
 
 
@@ -55,7 +57,16 @@ class NetworkHealthHub(NetworkCenterHub):
                 self.snapshots[entry_id] = snapshot
                 self._notify()
 
-        self._listeners[entry_id] = coordinator.async_add_listener(publish)
+        unsubscribers = [coordinator.async_add_listener(publish)]
+        monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
+        if monitor is not None:
+            unsubscribers.append(monitor.async_add_listener(publish))
+
+        def unsubscribe():
+            for remove in unsubscribers:
+                remove()
+
+        self._listeners[entry_id] = unsubscribe
         publish()
 
 

@@ -46,7 +46,58 @@ def _summary(rows):
             "last_success": max(successes, key=datetime.fromisoformat) if successes else None}
 
 
-def build_health_view(hosts, records, signals, *, router, scan_ok, enabled_snmp):
+PORT_COUNTERS = ("if_in_errors", "if_out_errors", "if_in_discards", "if_out_discards", "dot3_fcs_errors")
+
+
+def build_port_health(hosts, monitoring, enabled_snmp, scan_ok):
+    """Report observed increments, never sum overlapping error counters."""
+    items = []
+    observed_switches = unknown_switches = 0
+    for mac in sorted(enabled_snmp):
+        host = hosts.get(mac, {})
+        if host.get("device_type") != "switch":
+            continue
+        snapshot = monitoring.get(mac, {})
+        if (not scan_ok or snapshot.get("result") not in {"ok", "partial"}
+                or snapshot.get("monitoring_refresh_status") != "observed"
+                or not snapshot.get("interfaces")):
+            unknown_switches += 1
+            continue
+        observed_switches += 1
+        for index, row in sorted(snapshot["interfaces"].items()):
+            if row.get("interface_scope") != "physical_connector":
+                continue
+            if row.get("if_oper_status") == "down" or row.get("if_admin_status") == "down":
+                continue
+            counters = {}
+            if row.get("if_oper_status") == "up" and row.get("if_admin_status") == "up":
+                for field, sample in snapshot.get("port_error_intervals", {}).get(index, {}).items():
+                    if field not in PORT_COUNTERS:
+                        continue
+                    delta, seconds = sample.get("delta"), sample.get("sample_seconds")
+                    if (type(delta) is int and 0 <= delta < 2 ** 32
+                            and type(seconds) in (int, float) and isfinite(seconds)
+                            and 1 <= seconds <= 180):
+                        counters[field] = {"delta": delta, "sample_seconds": seconds}
+            # FCS is an optional additional counter, not independent of RX errors.
+            expected = set(PORT_COUNTERS[:4])
+            if row.get("dot3_fcs_errors") is not None:
+                expected.add("dot3_fcs_errors")
+            complete = expected.issubset(counters)
+            status = "warning" if any(v["delta"] > 0 for v in counters.values()) else "ok" if complete else "unknown"
+            items.append({"mac": mac, "name": host.get("display_name") or host.get("name") or mac,
+                          "if_index": index, "interface": row.get("if_name") or row.get("if_description") or str(index),
+                          "status": status, "complete": complete, "counters": counters,
+                          "observed_at": _stamp(snapshot.get("completed_at"))})
+    return {"total": len(items), "warning": sum(x["status"] == "warning" for x in items),
+            "ok": sum(x["status"] == "ok" for x in items),
+            "unknown": sum(x["status"] == "unknown" for x in items),
+            "partial": sum(not x["complete"] for x in items),
+            "observed_switches": observed_switches, "unknown_switches": unknown_switches,
+            "items": items}
+
+
+def build_health_view(hosts, records, signals, *, router, scan_ok, enabled_snmp, monitoring=None):
     """No I/O, no inferred topology, no cumulative success-rate claim.
 
     Pending/absent data stays unknown; optional ICMP absence is not a network
@@ -80,6 +131,7 @@ def build_health_view(hosts, records, signals, *, router, scan_ok, enabled_snmp)
                          "observed_at": _stamp(observation.get("observed_at"))})
     return {
         "schema_version": 1,
+        "port_health": build_port_health(hosts, monitoring or {}, enabled_snmp, scan_ok),
         "host_scan_ok": scan_ok is True,
         "router": _reading(records.get("tr064", {}).get("router", {})),
         "components": {"items": components, "total": len(components),

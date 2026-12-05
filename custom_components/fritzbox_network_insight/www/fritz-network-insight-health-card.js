@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -15,6 +15,15 @@
     de:{entry:"Integrationseintrag",automatic:"Automatische Auswahl",loading:"Integrationseinträge werden geladen …",error:"Integrationseinträge konnten nicht geladen werden.",retry:"Erneut versuchen",empty:"Keine Integrationseinträge verfügbar.",multiple:"Bitte einen Integrationseintrag auswählen.",missing:"Gespeicherter Eintrag",title:"Kartentitel",tiles:"Übersichtskacheln",details:"Detailinformationen",show_router_tile:"FRITZ!Box-Status",show_components_tile:"Netzwerkkomponenten",show_fdb_tile:"FDB-Ergebnisse",show_wlan_tile:"WLAN-Signalqualität",show_components_details:"Netzwerkkomponenten",show_fdb_details:"FDB-Diagnose",show_wlan_details:"Schwache WLAN-Signale",show_source_details:"Abfragediagnose",show_status_hints:"Allgemeine Statushinweise",no_sections:"Keine Anzeigebereiche ausgewählt."},
     en:{entry:"Integration entry",automatic:"Automatic selection",loading:"Loading integration entries…",error:"Could not load integration entries.",retry:"Retry",empty:"No integration entries available.",multiple:"Please select an integration entry.",missing:"Saved entry",title:"Card title",tiles:"Overview tiles",details:"Detail information",show_router_tile:"FRITZ!Box status",show_components_tile:"Network components",show_fdb_tile:"FDB results",show_wlan_tile:"Wi-Fi signal quality",show_components_details:"Network components",show_fdb_details:"FDB diagnostics",show_wlan_details:"Weak Wi-Fi signals",show_source_details:"Refresh diagnostics",show_status_hints:"General status hints",no_sections:"No display sections selected."}
   };
+  const PORT_TEXT={
+    de:{title:"Portfehler und Discards",warning:"Auffällig",ok:"Keine neuen Fehler",unknown:"Unbekannt",partial:"Unvollständig",switches:"Switches ohne aktuelle Messung",none:"Keine auswertbaren Ports",scope:"Zählerzuwachs je gültigem Messintervall · FCS nicht zu RX-Fehlern addieren",if_in_errors:"RX-Fehler",if_out_errors:"TX-Fehler",if_in_discards:"RX-Discards",if_out_discards:"TX-Discards",dot3_fcs_errors:"FCS-Fehler"},
+    en:{title:"Port errors and discards",warning:"Attention",ok:"No new errors",unknown:"Unknown",partial:"Incomplete",switches:"Switches without current sample",none:"No assessable ports",scope:"Counter increments per valid measurement interval · FCS not added to RX errors",if_in_errors:"RX errors",if_out_errors:"TX errors",if_in_discards:"RX discards",if_out_discards:"TX discards",dot3_fcs_errors:"FCS errors"}
+  };
+  for(const l of ["de","en"]){
+    EDITOR_TEXT[l].show_port_errors_tile=PORT_TEXT[l].title;
+    EDITOR_TEXT[l].show_port_errors_details=PORT_TEXT[l].title;
+    TEXT[l].port_errors=PORT_TEXT[l].title;
+  }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
   class HealthCard extends HTMLElement {
@@ -74,7 +83,8 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health;
+        const pt=key=>esc(PORT_TEXT[l][key]||key);
         const ratio=(n,total)=>total==null||total===0?"—":esc(n)+" / "+esc(total);
         const show=key=>visible(this.config,key);
         const tiles=[];
@@ -82,6 +92,7 @@
         if(show("show_components_tile"))tiles.push(tile("components",ratio(c.online,c.total),t("offline")+": "+esc(c.offline)+" · "+t("unknown")+": "+esc(c.unknown)));
         if(show("show_fdb_tile"))tiles.push(tile("fdb",ratio(f.successful,f.total),t("last_results")));
         if(show("show_wlan_tile"))tiles.push(tile("wlan",ratio(w.poor,w.measured),t("measured")+": "+ratio(w.measured,w.online)));
+        if(show("show_port_errors_tile"))tiles.push(tile("port_errors",p?ratio(p.warning,p.total):"—",p?pt("unknown")+": "+esc(p.unknown)+" · "+pt("partial")+": "+esc(p.partial)+" · "+pt("switches")+": "+esc(p.unknown_switches):pt("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
         if(tiles.length)body+='<div class="tiles">'+tiles.join("")+'</div>';
@@ -92,6 +103,17 @@
         if(show("show_source_details"))body+='<section><h3>'+t("sources")+'</h3><small>'+t("last_results")+'</small>'+
           d.sources.map(x=>row(t(x.source==="wlan"?"wlan_source":x.source==="fdb"?"fdb":x.source),
             Object.entries(x.results).map(([k,n])=>esc(n)+" × "+t(k)).join(" · ")||t("none"),t("last")+": "+esc(this._date(x.last_success)))).join("")+'</section>';
+        if(show("show_port_errors_details")){
+          const items=(p?.items||[]).map(x=>{
+            const readings=Object.entries(x.counters).map(([field,v])=>pt(field)+": +"+esc(v.delta)+" / "+esc(v.sample_seconds)+" s").join(" · ");
+            const result='<span class="result '+(x.status==="warning"?"warn":x.status==="ok"?"ok":"neutral")+'">'+pt(x.status)+'</span>';
+            const note=[readings,!x.complete?pt("partial"):"",x.observed_at?t("observed")+": "+esc(this._date(x.observed_at)):""].filter(Boolean).join(" · ");
+            return row(esc(x.name)+" · "+esc(x.interface),result,note);
+          }).join("");
+          body+='<section><h3>'+pt("title")+'</h3><small>'+pt("scope")+'</small>'+
+            (p?'<small>'+pt("switches")+": "+esc(p.unknown_switches)+'</small>':"")+
+            (items||pt("none"))+'</section>';
+        }
         if(show("show_status_hints"))body+='<small>'+t("scope")+'</small>';
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
       }

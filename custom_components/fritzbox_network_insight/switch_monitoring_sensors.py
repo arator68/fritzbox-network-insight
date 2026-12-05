@@ -377,6 +377,8 @@ def schedule_initial_monitoring(hass, entry, coordinator):
 def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     """Subscribe before the first interval; discover supported entities dynamically."""
     coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
+    # Passive consumers may subscribe to the already active monitoring coordinator.
+    parent.switch_monitoring_coordinator = coordinator
     cache = parent.rmon_cache = RmonCache(parent)
     entry.async_on_unload(cache.close)
     registered = set()
