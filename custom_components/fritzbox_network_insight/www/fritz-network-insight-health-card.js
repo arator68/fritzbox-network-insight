@@ -71,6 +71,39 @@
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
+  function formatTimestamp(value,hass,full=true){
+    const ms=typeof value==="number"?value:typeof value==="string"&&value.trim()?Date.parse(value):NaN;
+    if(!Number.isFinite(ms)||!Number.isFinite(new Date(ms).getTime()))return "—";
+    const date=new Date(ms),locale=hass?.locale||{};
+    const language=locale.language||hass?.language||undefined;
+    const timeZone=locale.time_zone==="local"?undefined:hass?.config?.time_zone;
+    const formatter=(language,options)=>{
+      try{return new Intl.DateTimeFormat(language,{...options,timeZone});}
+      catch(e){
+        // Invalid locale or timezone: do not prevent rendering the card.
+        try{return new Intl.DateTimeFormat(undefined,{...options,timeZone});}
+        catch(e){return new Intl.DateTimeFormat(undefined,options);}
+      }
+    };
+    const timeLanguage=locale.time_format==="system"?undefined:language;
+    const timeOptions={hour:"2-digit",minute:"2-digit",...(full?{second:"2-digit"}:{})};
+    if(locale.time_format==="12")timeOptions.hourCycle="h12";
+    if(locale.time_format==="24")timeOptions.hourCycle="h23";
+    const time=formatter(timeLanguage,timeOptions).format(date);
+    if(!full)return time;
+    const dateFormatter=formatter(locale.date_format==="system"?undefined:language,
+      {day:"2-digit",month:"2-digit",year:"numeric"});
+    let dateText=dateFormatter.format(date);
+    if(["DMY","MDY","YMD"].includes(locale.date_format)){
+      const parts=dateFormatter.formatToParts(date);
+      const values=Object.fromEntries(parts.filter(p=>["day","month","year"].includes(p.type)).map(p=>[p.type,p.value]));
+      const separator=parts.find(p=>p.type==="literal")?.value||"/";
+      const keys={D:"day",M:"month",Y:"year"};
+      if(values.day&&values.month&&values.year)
+        dateText=[...locale.date_format].map(k=>values[keys[k]]).join(separator);
+    }
+    return dateText+", "+time;
+  }
   class HealthCard extends HTMLElement {
     constructor(){super();this.attachShadow({mode:"open"});this._signature="";this._active=false;}
     setConfig(config){
@@ -112,16 +145,12 @@
       })();
     }
     _date(value){
-      if(!value)return "—";
-      const d=new Date(value);if(!Number.isFinite(d.getTime()))return "—";
-      const opts={day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"};
-      if(this._hass?.config?.time_zone)opts.timeZone=this._hass.config.time_zone;
-      try{return d.toLocaleString(language(this._hass),opts);}catch(e){return value;}
+      return formatTimestamp(value,this._hass);
     }
     _render(){
       if(!this.config)return;
       const l=language(this._hass),d=this._data,t=k=>esc(TEXT[l][k]||TEXT[l].unknown);
-      const signature=JSON.stringify([l,this._hass?.config?.time_zone,this.config.title,DISPLAY_OPTIONS.map(k=>visible(this.config,k)),d,this._error]);
+      const signature=JSON.stringify([l,this._hass?.locale,this._hass?.config?.time_zone,this.config.title,DISPLAY_OPTIONS.map(k=>visible(this.config,k)),d,this._error]);
       if(this._signature===signature)return;this._signature=signature;
       const status=k=>'<span class="result '+(k==="success"?"ok":["failed","incomplete","not_accepted"].includes(k)?"warn":"neutral")+'">'+t(k)+'</span>';
       const tile=(key,value,note)=>'<div class="tile"><small>'+t(key)+'</small><strong>'+value+'</strong><small>'+note+'</small></div>';
@@ -309,5 +338,5 @@
   if(!customElements.get(TAG))customElements.define(TAG,HealthCard);
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Network Health",description:"Read-only health observations",preview:false});
-  if(typeof module!=="undefined"&&module.exports)module.exports={HealthCard,HealthCardEditor,DISPLAY_OPTIONS};
+  if(typeof module!=="undefined"&&module.exports)module.exports={HealthCard,HealthCardEditor,DISPLAY_OPTIONS,formatTimestamp};
 })();
