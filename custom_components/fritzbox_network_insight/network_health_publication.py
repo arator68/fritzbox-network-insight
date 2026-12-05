@@ -17,6 +17,8 @@ from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
 from .network_health_freshness import build_freshness
 from .network_health_topology import TopologyConflictCache, build_topology_health
 from .network_health_rmon import build_rmon_health
+from .network_health_history import collect_observations
+from .network_health_history_store import HealthHistoryStore
 from .rmon_cache import MAX_CACHE_AGE
 from .router_device import router_mac
 
@@ -24,7 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 HEALTH_HUB = "_fritzbox_network_insight_health_hub"
 
 
-def build_snapshot(coordinator, topology_cache=None):
+def build_snapshot(coordinator, topology_cache=None, history_store=None):
     hosts = coordinator.data or {}
     scan_ok = coordinator.last_update_success is True
     signals = {}
@@ -67,21 +69,38 @@ def build_snapshot(coordinator, topology_cache=None):
         health["rmon_utilization"] = build_rmon_health(
             hosts, {}, enabled, False, None, now_mono=0, now_ms=0,
             control_max_age=MAX_CACHE_AGE)
+    if history_store is not None:
+        try:
+            health["history"] = history_store.observe(
+                collect_observations(health, signals), datetime.now(timezone.utc))
+        except Exception:
+            _LOGGER.exception("Network Health history publication failed")
     return {"network_health": health}
 
 
 class NetworkHealthHub(NetworkCenterHub):
     """Own independent cache and listeners; reuse tested subscription lifecycle."""
 
-    def add(self, coordinator):
+    def __init__(self, hass):
+        super().__init__(hass)
+        self.history_stores = {}
+
+    async def async_remove(self, entry_id):
+        self.remove(entry_id)
+        store = self.history_stores.pop(entry_id, None)
+        if store is not None:
+            await store.async_flush()
+
+    def add(self, coordinator, history_store):
         entry_id = coordinator.entry.entry_id
         self.remove(entry_id, notify=False)
+        self.history_stores[entry_id] = history_store
         topology_cache = TopologyConflictCache()
 
         @callback
         def publish():
             try:
-                snapshot = deepcopy(build_snapshot(coordinator, topology_cache))
+                snapshot = deepcopy(build_snapshot(coordinator, topology_cache, history_store))
             except Exception:
                 _LOGGER.exception("Network Health snapshot publication failed")
                 snapshot = {"error": "missing_data"}
@@ -114,11 +133,12 @@ def ws_subscribe_network_health(hass, connection, msg):
         msg.get("entry_id"), lambda snapshot: connection.send_event(msg["id"], snapshot))
 
 
-@callback
-def async_register_network_health(hass, coordinator):
+async def async_register_network_health(hass, coordinator):
     hub = hass.data.get(HEALTH_HUB)
     if hub is None:
         hub = hass.data[HEALTH_HUB] = NetworkHealthHub(hass)
         websocket_api.async_register_command(hass, ws_subscribe_network_health)
-    hub.add(coordinator)
+    store = HealthHistoryStore(hass, coordinator.entry.entry_id)
+    await store.async_load()
+    hub.add(coordinator, store)
     coordinator.entry.async_on_unload(lambda: hub.remove(coordinator.entry.entry_id))
