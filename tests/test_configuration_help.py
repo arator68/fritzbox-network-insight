@@ -11,6 +11,9 @@ from string import Formatter
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "custom_components" / "fritzbox_network_insight"
 HELP = runpy.run_path(str(ROOT / "configuration_help.py"))
+MANIFEST_VERSION = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["version"]
+DOCS_BRANCH = "main" if re.fullmatch(r"\d+\.\d+\.\d+", MANIFEST_VERSION) else "develop"
+EXPECTED_DOCS_PREFIX = f"https://github.com/arator68/fritzbox-network-insight/blob/{DOCS_BRANCH}/docs/"
 HELP_STEPS = {"init", "repeaters", "repeater_edit", "repeater_discovery",
               "repeater_target", "snmp", "snmp_edit", "snmp_target",
               "icmp", "icmp_devices", "port_status", "fritzbox"}
@@ -122,7 +125,7 @@ class ConfigurationHelpTests(unittest.TestCase):
             "icmp_devices": ("icmp-statusprüfung", "icmp-presence-checks"),
             "port_status": ("lan-port-statusprüfung", "lan-port-presence-checks"),
         }
-        prefix = "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/"
+        prefix = EXPECTED_DOCS_PREFIX
         for idx, language, filename in ((0, self.de, "CONFIGURATION.de.md"),
                                          (1, self.en, "CONFIGURATION.md")):
             steps = language["options"]["step"]
