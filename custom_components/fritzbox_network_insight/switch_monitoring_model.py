@@ -11,6 +11,7 @@ import re
 MAX_SAMPLE_GAP = 180.0
 MIN_SAMPLE_GAP = 1.0
 COUNTERS = {"rx": "if_hc_in_octets", "tx": "if_hc_out_octets"}
+ERROR_COUNTERS = ("if_in_errors", "if_out_errors", "if_in_discards", "if_out_discards", "dot3_fcs_errors")
 UPTIME = "snmp_agent_uptime_ticks"
 DISCONTINUITY = "if_counter_discontinuity_ticks"
 LAST_CHANGE = "if_last_change_ticks"
@@ -119,6 +120,58 @@ def rate_for(field, previous_row, row, previous, current):
     return bps, elapsed
 
 
+def error_interval(field, old_row, row, previous, current):
+    """Measure only a continuous Counter32 interval; do not guess wraps."""
+    before, after = uint(old_row.get(field)), uint(row.get(field))
+    if (previous.get("columns", {}).get(field) != "ok"
+            or current.get("columns", {}).get(field) != "ok"
+            or before is None or after is None or after < before):
+        return None
+    t0 = number(previous.get("_sample_times", {}).get(field))
+    t1 = number(current.get("_sample_times", {}).get(field))
+    if t0 is None or t1 is None or not MIN_SAMPLE_GAP <= t1 - t0 <= MAX_SAMPLE_GAP:
+        return None
+    return {"delta": after - before, "sample_seconds": round(t1 - t0, 3)}
+
+
+# IANA ifType enumerations that identify logical interfaces irrespective of
+# a contradictory ifConnectorPresent value. No vendor/model or name list.
+_LOGICAL_IF_TYPES = frozenset({
+    24,   # softwareLoopback
+    53,   # propVirtual
+    131,  # tunnel
+    135,  # l2vlan
+    136,  # l3ipvlan
+    161,  # ieee8023adLag
+})
+
+
+def interface_classification(row):
+    """Distinguish reported connector evidence from conflicting measurements.
+
+    ifHighSpeed=0 with a reported legacy speed >= 1 Mbit/s is inconsistent
+    under IF-MIB. Do not treat this alone as proof of a logical interface:
+    corroborate a connector using an exact bridge mapping or EtherLike-MIB
+    observation. Without corroboration classify the connector as unknown.
+    """
+    if row.get("if_type") in _LOGICAL_IF_TYPES:
+        return "no_physical_connector", "if_type_logical"
+    connector = row.get("if_connector_present")
+    if connector is False:
+        return "no_physical_connector", "if_connector_present"
+    if connector is not True:
+        return "unknown", "connector_not_reported"
+    high, legacy = uint(row.get("if_high_speed_mbps")), uint(row.get("if_speed_bps"))
+    if high == 0 and legacy is not None and legacy >= 1_000_000:
+        ports = row.get("bridge_port_numbers")
+        if isinstance(ports, list) and any(type(p) is int and 0 < p <= 65535 for p in ports):
+            return "physical_connector", "connector_and_bridge_port"
+        if row.get("dot3_duplex_status") in {"half", "full"} or uint(row.get("dot3_fcs_errors")) is not None:
+            return "physical_connector", "connector_and_etherlike"
+        return "unknown", "conflicting_speed_without_corroboration"
+    return "physical_connector", "if_connector_present"
+
+
 def derive_snapshot(previous, current):
     """Only current valid values; never copy previous values into a new sample."""
     result = {key: value for key, value in current.items()
@@ -127,12 +180,12 @@ def derive_snapshot(previous, current):
     old = index_rows(previous) if previous else {}
     epoch = bool(previous and same_epoch(previous, current))
     interfaces = {}
+    port_error_intervals = {}
     for index, row in rows.items():
         measured = dict(row)
-        connector = row.get("if_connector_present")
-        measured["interface_scope"] = ("physical_connector" if connector is True
-                                       else "no_physical_connector" if connector is False
-                                       else "unknown")
+        scope, evidence = interface_classification(row)
+        measured["interface_scope"] = scope
+        measured["interface_scope_source"] = evidence
         speed = speed_bps(row)
         if speed is not None:
             measured["reported_speed_bps"] = speed
@@ -144,9 +197,84 @@ def derive_snapshot(previous, current):
                     measured[f"{direction}_rate_mbps"] = round(bps / 1_000_000, 6)
                     measured[f"{direction}_utilization_percent"] = round(bps / speed * 100, 4)
                     measured[f"{direction}_sample_seconds"] = round(elapsed, 3)
+            if scope == "physical_connector" and interface_classification(old[index])[0] == scope:
+                intervals = {field: value for field in ERROR_COUNTERS
+                             if (value := error_interval(field, old[index], row, previous, current)) is not None}
+                if intervals:
+                    port_error_intervals[index] = intervals
         interfaces[index] = measured
+    result["port_error_intervals"] = port_error_intervals
     result["interfaces"] = interfaces
     return result
+
+
+LINK_WINDOW_SECONDS = 600
+LINK_WARNING_CHANGES = 3
+MAX_LINK_EVENTS = LINK_WINDOW_SECONDS + 1
+
+
+def link_observation(snapshot, row):
+    """Only explicit up/down state on a verified, administratively enabled port."""
+    if (interface_classification(row)[0] != "physical_connector"
+            or row.get("if_admin_status") != "up"
+            or row.get("if_oper_status") not in {"up", "down"}
+            or not (row.get("if_name") or row.get("if_description"))):
+        return None
+    if any(snapshot.get("columns", {}).get(field) != "ok"
+           for field in ("if_admin_status", "if_oper_status")):
+        return None
+    stamp = number(snapshot.get("_sample_times", {}).get("if_oper_status"))
+    if stamp is None:
+        return None
+    identity = tuple(row.get(field) for field in
+                     ("if_name", "if_description", "if_type", "if_connector_present"))
+    return identity, row["if_oper_status"], stamp
+
+
+class LinkStabilityHistory:
+    """Bounded runtime-only observations, independent of traffic/error deltas.
+
+    Counts observed state changes, not actual link events between samples.
+    No baseline survives a failed sample, target change or invalid epoch.
+    """
+    def __init__(self):
+        self._ports = {}
+
+    def forget(self, mac):
+        self._ports.pop(mac, None)
+
+    def observe(self, mac, previous, current):
+        previous_ports = self._ports.get(mac, {})
+        continuous = previous is not None and same_epoch(previous, current)
+        next_ports = {}
+        output = {}
+        for index, row in index_rows(current).items():
+            observation = link_observation(current, row)
+            if observation is None:
+                continue
+            identity, state, stamp = observation
+            old = previous_ports.get(index) if continuous else None
+            if (old is not None and old["identity"] == identity
+                    and MIN_SAMPLE_GAP <= stamp - old["stamp"] <= MAX_SAMPLE_GAP):
+                started = old["started"]
+                events = [(at, seen) for at, seen in old["events"]
+                          if stamp - at <= LINK_WINDOW_SECONDS]
+                if state != old["state"]:
+                    events.append((stamp, current.get("completed_at")))
+                events = events[-MAX_LINK_EVENTS:]
+            else:
+                started, events = stamp, []
+            elapsed = min(LINK_WINDOW_SECONDS, int(stamp - started))
+            count = len(events)
+            status = ("warning" if count >= LINK_WARNING_CHANGES else
+                      "ok" if elapsed >= LINK_WINDOW_SECONDS else "observing")
+            next_ports[index] = {"identity": identity, "state": state,
+                                 "stamp": stamp, "started": started, "events": events}
+            output[index] = {"status": status, "changes": count,
+                             "observed_seconds": elapsed,
+                             "last_change_observed_at": events[-1][1] if events else None}
+        self._ports[mac] = next_ports
+        return output
 
 
 class CounterHistory:
@@ -154,9 +282,11 @@ class CounterHistory:
 
     def __init__(self):
         self._previous = {}
+        self._link_history = LinkStabilityHistory()
 
     def forget(self, mac):
         self._previous.pop(mac, None)
+        self._link_history.forget(mac)
 
     def retain(self, macs):
         for mac in set(self._previous) - set(macs):
@@ -166,8 +296,12 @@ class CounterHistory:
         previous_generation, previous = self._previous.get(mac, (None, None))
         if (snapshot.get("result") != "ok" or not epoch_valid(snapshot)):
             self.forget(mac)
-            return derive_snapshot(None, snapshot)
-        result = derive_snapshot(previous if previous_generation == target_generation else None, snapshot)
+            result = derive_snapshot(None, snapshot)
+            result["port_link_stability"] = {}
+            return result
+        baseline = previous if previous_generation == target_generation else None
+        result = derive_snapshot(baseline, snapshot)
+        result["port_link_stability"] = self._link_history.observe(mac, baseline, snapshot)
         self._previous[mac] = (target_generation, snapshot)
         return result
 
@@ -287,7 +421,7 @@ def interface_labels(interfaces):
     for index, row in interfaces.items():
         name = row.get("if_name") or row.get("if_description") or str(index)
         labels[index] = ("switch_if_status", name)
-        if row.get("if_connector_present") is not True:
+        if interface_classification(row)[0] != "physical_connector":
             continue
         observed_paths = set()
         for field in ("if_name", "if_description"):

@@ -91,7 +91,7 @@ class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
     def __init__(self, coordinator: Any, entry: Any, mac: str, metric: str) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator.router_monitoring)
         self._metric = metric
         self._mac = mac
         compact = mac.replace(":", "").lower()
@@ -122,11 +122,11 @@ class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self._metric in getattr(self.coordinator.client, "router_metrics", {})
+        return super().available and self._metric in (self.coordinator.data or {})
 
     @property
     def native_value(self) -> Any:
-        value = getattr(self.coordinator.client, "router_metrics", {}).get(self._metric)
+        value = (self.coordinator.data or {}).get(self._metric)
         if self._metric in ("bytes_received", "bytes_sent") and value is not None:
             return round(value / 1_000_000_000, 2)
         return value

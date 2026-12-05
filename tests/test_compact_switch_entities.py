@@ -78,7 +78,11 @@ class RegistrationTests(unittest.TestCase):
                    "rx_utilization": ("rx_utilization_percent", None, None, True),
                    "tx_utilization": ("tx_utilization_percent", None, None, True),
                    "rx_bytes": ("if_hc_in_octets", None, None, False)}
+        schedule_initial = Mock()
+        cache = Mock()
         ns = {"SwitchMonitoringCoordinator": lambda *a: coordinator,
+              "RmonCache": lambda parent: cache,
+              "schedule_initial_monitoring": schedule_initial,
               "callback": lambda fn: fn, "er": SimpleNamespace(
                   async_get=lambda hass: registry,
                   async_entries_for_config_entry=lambda *a: []),
@@ -89,6 +93,12 @@ class RegistrationTests(unittest.TestCase):
               "SwitchMonitoringSensor": factory}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<setup>", "exec"), ns)
         ns[fn.name](None, entry, parent, added)
+        schedule_initial.assert_called_once_with(None, entry, coordinator)
+        parent.async_add_listener.call_args.args[0]()
+        coordinator.invalidate.assert_called_once()
+        cache.invalidate.assert_called_once()
+        self.assertIs(parent.rmon_cache, cache)
+        self.assertEqual(schedule_initial.call_count, 2)
         listener = coordinator.async_add_listener.call_args.args[0]
         listener()
         self.assertEqual(factory.call_count, 2)
@@ -98,6 +108,7 @@ class RegistrationTests(unittest.TestCase):
                          ("switch_physical_port", "1"))
         listener()
         self.assertEqual(factory.call_count, 2)
+        self.assertEqual(cache.schedule.call_count, 2)
 
 
 if __name__ == "__main__":

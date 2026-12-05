@@ -60,31 +60,30 @@ def parse_port_telemetry(
     return ports
 
 
-async def async_read_port_telemetry(engine: Any, user: Any, target: Any) -> dict[str, Any]:
-    """Read IF-MIB with explicit, non-sensitive failure classifications."""
+async def async_walk_port_column(engine: Any, user: Any, target: Any, base: str, *, timeout: float = READ_TIMEOUT, bulk_reader=None) -> tuple[list[tuple[str, str]] | None, str]:
     import asyncio
     from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, walk_cmd
 
-    async def walk(base: str) -> tuple[list[tuple[str, str]] | None, str]:
-        async def read() -> list[tuple[str, str]]:
-            rows: list[tuple[str, str]] = []
-            async for error, status, _, var_binds in walk_cmd(
-                engine, user, target, ContextData(),
-                ObjectType(ObjectIdentity(base)), lexicographicMode=False,
-            ):
-                if error or status:
-                    raise RuntimeError("snmp_error")
-                for oid, value in var_binds:
-                    key = str(oid)
-                    if not key.startswith(base + "."):
-                        return rows
-                    rows.append((key[len(base) + 1:], str(value)))
-                    if len(rows) >= MAX_ROWS:
-                        raise OverflowError("row_limit")
-            return rows
+    async def read() -> list[tuple[str, str]]:
+        rows: list[tuple[str, str]] = []
+        async for error, status, _, var_binds in walk_cmd(
+            engine, user, target, ContextData(),
+            ObjectType(ObjectIdentity(base)), lexicographicMode=False,
+        ):
+            if error or status:
+                raise RuntimeError("snmp_error")
+            for oid, value in var_binds:
+                key = str(oid)
+                if not key.startswith(base + "."):
+                    return rows
+                rows.append((key[len(base) + 1:], str(value)))
+                if len(rows) >= MAX_ROWS:
+                    raise OverflowError("row_limit")
+        return rows
 
+    async def fallback(remaining):
         try:
-            rows = await asyncio.wait_for(read(), timeout=READ_TIMEOUT)
+            rows = await asyncio.wait_for(read(), timeout=remaining)
             return rows, "ok" if rows else "empty"
         except OverflowError:
             return None, "incomplete"
@@ -93,9 +92,34 @@ async def async_read_port_telemetry(engine: Any, user: Any, target: Any) -> dict
         except Exception:
             return None, "snmp_error"
 
+    from .snmp_columns import async_read_prefer_bulk
+
+    return await async_read_prefer_bulk(
+        engine, user, target, base, timeout=timeout, max_rows=MAX_ROWS - 1,
+        fallback=fallback, bulk_reader=bulk_reader)
+
+async def async_read_if_names(engine: Any, user: Any, target: Any, *, bulk_reader=None):
+    """Read shared interface identity in the shorter FDB timeout budget."""
+    return await async_walk_port_column(engine, user, target, IF_NAME, timeout=3.0, bulk_reader=bulk_reader)
+
+
+async def async_read_port_telemetry(engine: Any, user: Any, target: Any, *, shared_names=None, bulk_reader=None) -> dict[str, Any]:
+    """Read IF-MIB with explicit, non-sensitive failure classifications."""
+    import asyncio
+
+    async def walk(base):
+        return await async_walk_port_column(engine, user, target, base, bulk_reader=bulk_reader)
+
     # The essential name column is read first. This also avoids four
     # simultaneous walks competing with the already-running FDB reads.
-    names, name_status = await walk(IF_NAME)
+    if shared_names is None:
+        names, name_status = await walk(IF_NAME)
+    else:
+        names, name_status = await shared_names
+        # The independent telemetry reader retains its longer timeout and
+        # its existing failure/row-limit semantics if the common read fails.
+        if name_status != "ok":
+            names, name_status = await walk(IF_NAME)
     if not names:
         return {"status": "unavailable", "reason": "ifName_" + name_status, "ports": []}
 

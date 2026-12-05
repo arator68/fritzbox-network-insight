@@ -81,6 +81,52 @@ class IcmpDiscoveryTests(unittest.TestCase):
 
 
 class IcmpProbeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_full_bounded_batch_probes_concurrently_without_negative_evidence(self):
+        import asyncio
+        from unittest.mock import AsyncMock, Mock, patch
+
+        network = types.SimpleNamespace(async_get_adapters=AsyncMock(return_value=[
+            {"name": "eth0", "enabled": True,
+             "ipv4": [{"address": "192.168.1.2", "network_prefix": 24}]}]))
+        components = types.ModuleType("homeassistant.components")
+        components.network = network
+        ha = types.ModuleType("homeassistant")
+        ha.components = components
+        icmplib = types.ModuleType("icmplib")
+        icmplib.SocketPermissionError = type("SocketPermissionError", (Exception,), {})
+        hosts = {f"02:00:00:00:00:{i:02X}": {
+            "mac": f"02:00:00:00:00:{i:02X}", "active": False,
+            "ip_address": f"192.168.1.{10+i}"} for i in range(12)}
+        entered = []
+        all_entered = asyncio.Event()
+
+        async def ping(ip, *, count, timeout, privileged):
+            self.assertEqual((count, timeout, privileged), (1, 1, False))
+            entered.append(ip)
+            if len(entered) == module.MAX_TARGETS:
+                all_entered.set()
+            await all_entered.wait()
+            return types.SimpleNamespace(is_alive=False)
+
+        icmplib.async_ping = AsyncMock(side_effect=ping)
+        hass = types.SimpleNamespace(async_add_executor_job=AsyncMock())
+        diagnostics = Mock()
+        discovery = module.IcmpDiscovery(diagnostics)
+        with patch.dict(sys.modules, {"homeassistant": ha, "homeassistant.components": components,
+                                     "icmplib": icmplib}):
+            # Every selected probe must enter before any can complete.
+            # The old four-at-a-time implementation cannot pass this barrier.
+            result = await asyncio.wait_for(
+                discovery.async_discover(hass, hosts, set(hosts)), timeout=2)
+        self.assertEqual(result, {})
+        self.assertEqual(len(set(entered)), 8)
+        self.assertEqual(len(discovery.attempts), 8)
+        self.assertEqual(icmplib.async_ping.await_count, 8)
+        self.assertEqual(diagnostics.finish.call_count, 8)
+        self.assertTrue(all(call.kwargs == {"result": "no_response"}
+                            for call in diagnostics.finish.call_args_list))
+        hass.async_add_executor_job.assert_not_awaited()
+
     async def test_only_reply_with_matching_neighbour_returns_evidence(self):
         from unittest.mock import AsyncMock, patch
         adapters = [{"name": "eth0", "enabled": True,
@@ -246,11 +292,14 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
                 SelectSelector=lambda value: value, SelectSelectorConfig=lambda **kwargs: kwargs,
                 SelectSelectorMode=SimpleNamespace(LIST="list", DROPDOWN="dropdown")),
             "async_test_connection": AsyncMock(return_value="ok"),
+            "DOMAIN": "fritzbox_network_insight",
             "show_help_form": help_module.show_help_form,
         }
+        guard = __import__("runpy").run_path(str(ROOT / "discovery" / "snmp_guard.py"))
+        ns.update({key: guard[key] for key in ("async_guarded_snmp", "SnmpDeferred", "SnmpTargetChanged")})
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<management flow>", "exec"), ns)
         self.flow = type("Flow", (), {node.name: ns[node.name] for node in methods})()
-        self.flow.config_entry = SimpleNamespace(options={"icmp_mode": "all"})
+        self.flow.config_entry = SimpleNamespace(entry_id="entry", options={"icmp_mode": "all"})
         self.flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
         self.flow.async_create_entry = Mock(side_effect=lambda **kwargs: kwargs)
         self.flow._repeater_configs = lambda: {
@@ -259,7 +308,14 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
         self.flow._repeater_name = lambda host: "Repeater " + host
         self.flow._snmp_configs = lambda: {MAC: {"enabled": True, "username": "retained"},
                                            OTHER: {"enabled": False}}
-        self.flow._snmp_hosts = lambda: {MAC: {"name": "Switch"}, OTHER: {"name": "NAS"}}
+        self.flow._snmp_hosts = lambda: {MAC: {"name": "Switch", "ip_address": "192.168.1.5"},
+                                         OTHER: {"name": "NAS", "ip_address": "192.168.1.6"}}
+        coordinator = SimpleNamespace(
+            data=self.flow._snmp_hosts(), last_update_success=True,
+            entry=SimpleNamespace(options={"snmp_devices": self.flow._snmp_configs()}),
+            snmp_topology_pending=Mock(return_value=False),
+            _snmp_scan_lock=__import__("asyncio").Lock())
+        self.flow.hass = SimpleNamespace(data={"fritzbox_network_insight": {"entry": coordinator}})
         self.flow._save_snmp = Mock(side_effect=lambda value: value)
         for name in ("init", "repeater_discovery", "repeater_edit", "repeater_test", "snmp_edit"):
             setattr(self.flow, "async_step_" + name, AsyncMock(return_value=name))

@@ -15,6 +15,7 @@ from .const import DOMAIN
 from .configuration_help import show_help_form
 from .icmp_policy import ICMP_MODES, icmp_configured_devices, icmp_mode
 from .discovery.snmp import async_test_connection
+from .discovery.snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
 from .wlan_details import fetch_wlan_devices
 from .fritzbox_client import (
     FritzBoxAuthenticationError,
@@ -608,7 +609,14 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         mac = self._testing_snmp_mac
         host = self._snmp_hosts().get(mac, {})
         config = self._snmp_configs().get(mac, {})
-        result = await async_test_connection(host, config)
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        try:
+            result = await async_guarded_snmp(
+                coordinator, mac, host, config, lambda: async_test_connection(host, config))
+        except SnmpDeferred:
+            result = "busy"
+        except SnmpTargetChanged:
+            result = "target_changed"
         return show_help_form(self,
             step_id="snmp_test" if result == "ok" else "snmp_test_failed",
             data_schema=vol.Schema({vol.Required("back", default=True): bool}),

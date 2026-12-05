@@ -1,17 +1,17 @@
 # Stable and development releases / Marketplace
 
-Use a published regular release for everyday installations. Development pre-releases are optional and intended for testing. Version 0.2.0 is the first regular release candidate; it is available as a stable release only after explicit publication on GitHub.
+Use a published regular release for everyday installations. Development pre-releases are optional and intended for testing. Version 0.2.0 was the first published regular release (2026-12-03). The next regular version, 0.3.0, includes Switch Monitor and Network Health. Check GitHub Releases for the actually published version.
 
 ## Release workflow
 
 ### Stable
 
-- A release branch contains a canonical stable manifest version, e.g. 0.2.0. Validation builds the same installable ZIP format used by published releases and uploads it as an Actions candidate artifact. This is not a public release.
+- A release branch contains a canonical stable manifest version, e.g. 0.3.0. Validation builds the same installable ZIP format used by published releases and uploads it as an Actions candidate artifact. This is not a public release.
 - After all release checks and practical tests, merge the approved release branch into main. A normal push or PR does not publish a stable release.
 - On main, manually run **Actions → Validate → Run workflow** and enter the exact manifest version in **stable_version**. The workflow validates first, checks the requested version and current main commit, creates an immutable matching tag and an unpublished draft with the ZIP asset. It never replaces an existing release or moves a tag.
 - Review and publish the draft as a regular latest release. Verify stable Marketplace discovery with pre-releases disabled. See [release checklist](RELEASE_CHECKLIST.md).
 - To retry after interruption, inspect any existing tag or draft. The workflow can reuse a tag only if it points to the exact validated commit; an existing release is not overwritten. If a draft exists without its asset, inspect and complete that draft manually rather than moving its tag.
-- Advance develop to the next development version in a coordinated change before back-merging the stable manifest.
+- Back-merge stable changes and advance the development manifest to the next development base in one atomic ref update; never publish the stable manifest as a development build.
 
 ### Development
 
@@ -19,6 +19,8 @@ Use a published regular release for everyday installations. Development pre-rele
 - For feature/fix practical tests, manually run Validate on that branch with stable_version empty. Regular feature pushes, PR events and tags never publish a development release. Forks are excluded.
 - Development versions use the manifest base and CI run number, e.g. 0.2.0-dev.1627, with a run-attempt suffix on retry. Pre-releases are not marked as stable/latest; testers may see a manually published feature build. Check the release notes for branch and commit.
 - The release job has separate write permission. Validation is read-only. No personal token or extra repository secret is required.
+
+HACS Validation independently checks Marketplace metadata and does not skip checks. Catalog inclusion requires a separate application; adding the custom repository does not imply public listing.
 
 Both package modes use tracked component files only, validate the archive and embed the exact release version in its manifest. The installable asset is `fritzbox_network_insight.zip`, not GitHub's generated source archives.
 
@@ -28,7 +30,7 @@ Both package modes use tracked component files only, validate the archive and em
 2. Open Settings → Marketplace → Add from link, enter `https://github.com/arator68/fritzbox-network-insight`, connect GitHub when prompted, and select integration if needed.
 3. For stable use, disable **Include pre-releases** (German: **Vorabversionen einschließen**) in the repository's three-dot menu. Enable it only to deliberately select a tested pre-release. Use **Refresh information** (German: **Informationen aktualisieren**) if necessary. Confirm an appropriate published release is offered. If not, stop and inspect the message rather than installing an arbitrary source snapshot or deleting the setup.
 4. Install the selected version and restart Home Assistant. For updates retain the existing integration entry and Lovelace resource path. Refresh the browser if an old card is cached.
-5. Check further updates under Settings → Updates or in Marketplace. A compatible published stable 0.2.0 supersedes 0.2.0-dev.*; switching from a later development base may be a downgrade and is not guaranteed safe.
+5. Check further updates under Settings → Updates or in Marketplace. A compatible published stable 0.3.0 supersedes 0.3.0-dev.*; switching from a later development base may be a downgrade and is not guaranteed safe.
 6. Manual fallback: download the release asset `fritzbox_network_insight.zip`, extract into `config/custom_components/fritzbox_network_insight/` so that manifest.json is directly there, and restart Home Assistant. Back up the old component directory and configuration before replacing it.
 
 ### Candidate installation for testers
@@ -37,6 +39,6 @@ Use the artifact from the exact successful Release-branch Validate run; the oute
 
 ### Verified installation
 
-On 2026-12-01, Marketplace adopted an existing manually installed integration using 0.2.0-dev.1520 without removing its configuration or requesting new credentials. Update to 0.2.0-dev.1522 and manual feature-branch release flow were subsequently confirmed. These tests cover one installation. Fresh installation and the first regular Marketplace release require their own verification.
+On 2026-12-01, Marketplace adopted an existing manually installed integration using 0.2.0-dev.1520 without removing its configuration or requesting new credentials. Update to 0.2.0-dev.1522 and manual feature-branch release flow were subsequently confirmed. These tests cover one installation. On 2026-12-03 Marketplace offered stable 0.2.0 over its recorded 0.2.0-dev.1623 installation; update completed and the Marketplace displayed 0.2.0 installed. Post-update restart/log verification and a separate fresh installation are not documented.
 
 See the [official release guide](https://contributors.home-assistant.io/marketplace/guides/releases/) and [Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/).

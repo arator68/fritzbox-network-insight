@@ -6,6 +6,7 @@ import logging
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -16,6 +17,7 @@ from .coordinator import FritzBoxDataUpdateCoordinator
 from .discovery.manual import ManualDiscoveryRunner
 from .discovery.ssdp import SsdpDiscoveryAdapter
 from .discovery.snmp import SnmpDiscoveryAdapter
+from .discovery.snmp_guard import SnmpDeferred, SnmpTargetChanged
 from .entity_id_migration import migrate_legacy_device_entity_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,10 +48,13 @@ async def async_setup_entry(
     """Add one global and one per-device explicit discovery button."""
     coordinator: FritzBoxDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
     def runner():
+        devices = {mac: dict(settings) for mac, settings in
+                   entry.options.get("snmp_devices", {}).items()
+                   if isinstance(settings, dict)}
         return ManualDiscoveryRunner((
             SsdpDiscoveryAdapter(),
-            SnmpDiscoveryAdapter(entry.options.get('snmp_devices', {})),
-        ))
+            SnmpDiscoveryAdapter(devices),
+        ), snmp_coordinator=coordinator, snmp_devices=devices)
     router = router_mac(coordinator, entry)
     prune_router_host_discovery(hass, coordinator, entry)
     known_macs: set[str] = set()
@@ -103,7 +108,13 @@ class DiscoverAllButton(
 
     async def async_press(self) -> None:
         """Perform discovery only on explicit button press."""
-        result = await self._runner().async_run(dict(self.coordinator.data or {}))
+        try:
+            result = await self._runner().async_run(dict(self.coordinator.data or {}))
+        except (SnmpDeferred, SnmpTargetChanged) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="snmp_busy" if isinstance(err, SnmpDeferred) else "snmp_target_changed",
+            ) from err
         async with self.coordinator._device_lifecycle_lock:
             await self.coordinator.async_record_manual_discovery(
                 None, status=result.status, requested=result.requested, checked=result.checked,
@@ -145,9 +156,15 @@ class DiscoverHostButton(
 
     async def async_press(self) -> None:
         """Perform discovery only for this device's MAC."""
-        result = await self._runner().async_run(
-            dict(self.coordinator.data or {}), self._mac
-        )
+        try:
+            result = await self._runner().async_run(
+                dict(self.coordinator.data or {}), self._mac
+            )
+        except (SnmpDeferred, SnmpTargetChanged) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="snmp_busy" if isinstance(err, SnmpDeferred) else "snmp_target_changed",
+            ) from err
         async with self.coordinator._device_lifecycle_lock:
             await self.coordinator.async_record_manual_discovery(
                 self._mac, status=result.status, requested=result.requested, checked=result.checked,

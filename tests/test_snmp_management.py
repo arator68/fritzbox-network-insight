@@ -5,6 +5,7 @@ import runpy
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 
@@ -78,3 +79,34 @@ class SnmpManagementTests(unittest.TestCase):
     def test_changed_username_preserves_passwords(self):
         result = asyncio.run(self.flow.async_step_snmp_edit({"snmp_username":"new-user", "auth_protocol":"MD5", "priv_protocol":"DES", "enabled":True}))
         self.assertEqual(result["snmp_devices"][self.mac], {**self.old,"username":"new-user","enabled":True})
+
+    def test_connection_test_uses_coordinator_guard_and_reports_busy(self):
+        self.flow.config_entry.entry_id = "entry"
+        self.flow._testing_snmp_mac = self.mac
+        coordinator = object()
+        self.flow.hass = SimpleNamespace(data={"fritzbox_network_insight": {"entry": coordinator}})
+        class Deferred(Exception):
+            pass
+        class TargetChanged(Exception):
+            pass
+        read = AsyncMock(return_value="ok")
+        async def guarded(c, mac, host, config, operation):
+            self.assertIs(c, coordinator)
+            self.assertEqual(mac, self.mac)
+            self.assertEqual(config, self.old)
+            return await operation()
+        fake_guard = AsyncMock(side_effect=guarded)
+        with patch.dict(ns, {"DOMAIN": "fritzbox_network_insight",
+                "async_guarded_snmp": fake_guard, "async_test_connection": read,
+                "SnmpDeferred": Deferred, "SnmpTargetChanged": TargetChanged}):
+            form = asyncio.run(self.flow.async_step_snmp_test())
+            self.assertEqual(form["step_id"], "snmp_test")
+            read.assert_awaited_once()
+            read.reset_mock()
+            fake_guard.side_effect = Deferred
+            form = asyncio.run(self.flow.async_step_snmp_test())
+            self.assertEqual(form["errors"], {"base": "snmp_busy"})
+            fake_guard.side_effect = TargetChanged
+            form = asyncio.run(self.flow.async_step_snmp_test())
+            self.assertEqual(form["errors"], {"base": "snmp_target_changed"})
+            read.assert_not_awaited()

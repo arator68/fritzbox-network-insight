@@ -11,15 +11,17 @@ function networkCenterText(hass,key,params={}){
 /* Network Insight – Network Center view. Read-only; no topology inference. */
 class FritzNetworkInsightMapCard extends HTMLElement {
   static getConfigElement(){return document.createElement("fritz-network-insight-map-card-editor");}
-  static getStubConfig(){return {design:"modern-dark",height:620,refresh_seconds:60,animate_connections:true};}
-  setConfig(config){const previousEntry=this.config?.entry_id;this.config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",height:620,refresh_seconds:60,animate_connections:true,...config};if(!this._stateInitialized){this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();this._selectedComponent=null;this._mapZoom=1;this._mapAutoFit=false;this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;}else if(previousEntry!==this.config.entry_id){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();this._closeMap(false);this._selectedComponent=null;this._selectedDevice=null;this._deviceReturn=null;if(this._active){this.render();this._load();}}}
-  connectedCallback(){this._active=true;this._fontListener=()=>this._scheduleGroupMeasure();document.fonts?.addEventListener("loadingdone",this._fontListener);this._observeGroupWidths();this._load();this._timer=setInterval(()=>this._load(),Math.max(15,Number(this.config?.refresh_seconds)||60)*1000);}
-  disconnectedCallback(){this._active=false;clearInterval(this._timer);document.fonts?.removeEventListener("loadingdone",this._fontListener);this._closeMap(false);this._mapDialog?.remove();this._mapDialog=null;this._mapMarkup=null;this._stopMapResize();this._stopGroupResize();}
+  static getStubConfig(){return {design:"modern-dark",height:620,animate_connections:true};}
+  setConfig(config){const previousEntry=this.config?.entry_id;this.config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",height:620,animate_connections:true,...config};if(!this._stateInitialized){this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();this._selectedComponent=null;this._mapZoom=1;this._mapAutoFit=false;this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;}else if(previousEntry!==this.config.entry_id){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();this._closeMap(false);this._selectedComponent=null;this._selectedDevice=null;this._deviceReturn=null;if(this._active){this._unsubscribe();this.render();this._subscribe();}}}
+  connectedCallback(){this._active=true;this._fontListener=()=>this._scheduleGroupMeasure();document.fonts?.addEventListener("loadingdone",this._fontListener);this._observeGroupWidths();this._subscribe();}
+  disconnectedCallback(){this._active=false;this._unsubscribe();document.fonts?.removeEventListener("loadingdone",this._fontListener);this._closeMap(false);this._mapDialog?.remove();this._mapDialog=null;this._mapMarkup=null;this._stopMapResize();this._stopGroupResize();}
   set hass(hass){
     const changed=networkCenterLanguage(this._hass)!==networkCenterLanguage(hass);
+    const connectionChanged=this._hass?.connection!==hass?.connection;
+    if(connectionChanged){this._unsubscribe();this._data=null;this._dataSignature=null;this._error="";}
     this._hass=hass;
-    if(this._active&&changed&&this.config){this._groupMinWidth=null;this.render();}
-    if(this._active&&!this._data&&!this._loading)this._load();
+    if(this._active&&(changed||connectionChanged)&&this.config){this._groupMinWidth=null;this.render();}
+    this._subscribe();
   }
   _t(key,params){return networkCenterText(this._hass,key,params);}
   _metricValue(v,unit){
@@ -31,20 +33,37 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   }
   getCardSize(){return 8;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
-  async _load(){
-    if(!this._hass||this._loading||!this._active)return;
-    this._loading=true;
-    const requestedEntry=this.config.entry_id;
+  _unsubscribe(){
+    const token=this._subscription;this._subscription=null;
+    if(token?.unsubscribe)Promise.resolve().then(()=>token.unsubscribe()).catch(()=>{});
+  }
+  async _subscribe(){
+    const connection=this._hass?.connection;
+    if(!this._active||!this.config||!connection||this._subscription)return;
+    const token={};this._subscription=token;
     try{
-      const response=await this._hass.callWS({type:"call_service",domain:"fritzbox_network_insight",service:"topology_view",service_data:this.config.entry_id?{entry_id:this.config.entry_id}:{},return_response:true});
-      if(requestedEntry!==this.config.entry_id)return;
-      const data=response?.response??response?.service_response??response;
-      if(!this._validData(data))throw Error(data?.error||this._t("missing_data"));
-      const signature=JSON.stringify(data);
-      const changed=signature!==this._dataSignature||Boolean(this._error);
-      this._data=data;this._dataSignature=signature;this._error="";
-      if(changed&&this._active)this.render();
-    }catch(e){if(requestedEntry!==this.config.entry_id)return;const error=String(e?.message||e);if(error!==this._error){this._error=error;if(this._active)this.render();}}finally{this._loading=false;if(this._active&&requestedEntry!==this.config.entry_id)this._load();}
+      const unsubscribe=await connection.subscribeMessage(data=>{
+        if(this._subscription!==token||!this._active)return;
+        if(!this._validData(data)){
+          const error=this._t(data?.error==="entry_multiple"?"entry_multiple":"missing_data");
+          const changed=Boolean(this._data)||error!==this._error;
+          this._data=null;this._dataSignature=null;this._error=error;
+          if(changed)this.render();
+          return;
+        }
+        const signature=JSON.stringify(data);
+        const changed=signature!==this._dataSignature||Boolean(this._error);
+        this._data=data;this._dataSignature=signature;this._error="";
+        if(changed)this.render();
+      },{type:"fritzbox_network_insight/subscribe_network_center",
+        ...(this.config.entry_id?{entry_id:this.config.entry_id}:{})});
+      if(this._subscription!==token||!this._active){
+        try{await unsubscribe();}catch(e){}
+      }else token.unsubscribe=unsubscribe;
+    }catch(e){
+      if(this._subscription!==token||!this._active)return;
+      this._data=null;this._dataSignature=null;this._error=this._t("missing_data");this.render();
+    }
   }
   _esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   _id(n){return n.id;}

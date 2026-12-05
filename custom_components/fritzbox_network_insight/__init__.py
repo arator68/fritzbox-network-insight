@@ -19,11 +19,15 @@ from .router_device import migrate_router_device, router_mac, router_display_nam
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .device_diagnostics import device_details_snapshot
 from .discovery.switch_monitoring import async_switch_monitoring_diagnostics
+from .discovery.rmon import async_rmon_diagnostics
 from .fritzbox_client import FritzBoxClient
 from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
+from .network_center_publication import async_register_network_center
+from .network_health_publication import async_register_network_health, HEALTH_HUB
+from .rmon_publication import async_register_rmon, RMON_HUB
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,14 +95,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     startup.mark("register_services_and_card")
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-    # Serve only the new, standalone read-only Lovelace map.
-    # No changes to sensors, topology or protocol discovery.
+    # Serve the standalone, read-only Lovelace cards.
     if not hass.data.get("_fritzbox_network_insight_map_registered"):
         card_path = Path(__file__).parent / "www" / "fritz-network-insight-map-card.js"
         await hass.http.async_register_static_paths([
             StaticPathConfig(
                 "/fritzbox_network_insight/fritz-network-insight-map-card.js",
                 str(card_path),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/fritzbox_network_insight/fritz-network-insight-switch-card.js",
+                str(card_path.parent / "fritz-network-insight-switch-card.js"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/fritzbox_network_insight/fritz-network-insight-health-card.js",
+                str(card_path.parent / "fritz-network-insight-health-card.js"),
                 cache_headers=False,
             ),
             *[StaticPathConfig(
@@ -121,6 +134,44 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN, "switch_monitoring_diagnostics", async_switch_monitoring,
             schema=vol.Schema({
                 vol.Optional("entry_id"): str,
+                vol.Required("mac"): str,
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, "rmon_diagnostics"):
+        async def async_rmon(call):
+            return await async_rmon_diagnostics(
+                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"],
+                call.data.get("if_index")
+            )
+
+        hass.services.async_register(
+            DOMAIN, "rmon_diagnostics", async_rmon,
+            schema=vol.Schema({
+                vol.Optional("entry_id"): str,
+                vol.Optional("if_index"): vol.All(int, vol.Range(min=1, max=2147483647)),
+                vol.Required("mac"): str,
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, "rmon_cached_history"):
+        async def async_cached_rmon(call):
+            domain_data = hass.data.get(DOMAIN, {})
+            requested = call.data.get("entry_id")
+            selected = domain_data.get(requested) if requested else (
+                next(iter(domain_data.values())) if len(domain_data) == 1 else None)
+            cache = getattr(selected, "rmon_cache", None)
+            if cache is None:
+                return {"result": "invalid_entry"}
+            return cache.snapshot(call.data["mac"], call.data.get("if_index"))
+
+        hass.services.async_register(
+            DOMAIN, "rmon_cached_history", async_cached_rmon,
+            schema=vol.Schema({
+                vol.Optional("entry_id"): str,
+                vol.Optional("if_index"): vol.All(int, vol.Range(min=1, max=2147483647)),
                 vol.Required("mac"): str,
             }),
             supports_response=SupportsResponse.ONLY,
@@ -301,6 +352,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrated = migrate_router_device(hass, coordinator, entry)
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
+    async_register_network_center(hass, coordinator)
+    async_register_rmon(hass, coordinator)
+    await async_register_network_health(hass, coordinator)
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 
@@ -337,6 +391,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the configured integration entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        health_hub = hass.data.get(HEALTH_HUB)
+        if health_hub is not None:
+            await health_hub.async_remove(entry.entry_id)
+        hub = hass.data.get("_fritzbox_network_insight_network_center_hub")
+        if hub is not None:
+            hub.remove(entry.entry_id)
+        rmon_hub = hass.data.get(RMON_HUB)
+        if rmon_hub is not None:
+            rmon_hub.remove(entry.entry_id)
         domain_data = hass.data.get(DOMAIN)
         if domain_data is not None:
             domain_data.pop(entry.entry_id, None)
@@ -344,6 +407,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.data.pop(DOMAIN, None)
                 hass.services.async_remove(DOMAIN, "device_details_diagnostics")
                 hass.services.async_remove(DOMAIN, "switch_monitoring_diagnostics")
+                hass.services.async_remove(DOMAIN, "rmon_diagnostics")
+                hass.services.async_remove(DOMAIN, "rmon_cached_history")
                 hass.services.async_remove(DOMAIN, "topology_diagnostics")
                 hass.services.async_remove(DOMAIN, "repeater_client_raw_diagnostics")
                 hass.services.async_remove(DOMAIN, "topology_view")
@@ -367,6 +432,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.port_history.{entry.entry_id}",
         f"{DOMAIN}.discovery_results.{entry.entry_id}",
         f"{DOMAIN}.switch_ports.{entry.entry_id}",
+        f"{DOMAIN}.dns_identity.{entry.entry_id}",
+        f"{DOMAIN}.health_history.{entry.entry_id}",
     )
     for key in keys:
         await Store(hass, 1, key).async_remove()

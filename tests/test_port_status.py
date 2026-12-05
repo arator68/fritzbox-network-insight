@@ -159,23 +159,72 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("switch_port_observations", devices[MAC])
 
 
-    async def test_opt_in_requires_up_then_down_and_does_not_retime_loss(self):
+    async def test_opt_in_uses_snapshot_up_then_down_and_does_not_retime_loss(self):
         monitor = module.PortStatusMonitor()
         devices = hosts()
         monitor.record_snapshot(SW, snapshot([row()]), devices)
         with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
             await monitor.async_update(devices, {SW: {}}, {MAC})
-            self.assertNotIn("_port_loss", devices[MAC])
-        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "up"})):
-            await monitor.async_update(devices, {SW: {}}, {MAC})
             self.assertTrue(devices[MAC]["switch_port_observations"][0]["transition_armed"])
-        with patch.object(module, "_read_ports", new=AsyncMock(return_value={6: "down"})):
-            await monitor.async_update(devices, {SW: {}}, {MAC})
+            self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], "down")
             event = devices[MAC]["_port_loss"]["loss_monotonic"]
             await monitor.async_update(devices, {SW: {}}, {MAC})
             self.assertEqual(devices[MAC]["_port_loss"]["loss_monotonic"], event)
             await monitor.async_update(devices, {SW: {}}, set())
             self.assertNotIn("_port_loss", devices[MAC])
+
+    async def test_old_snapshot_cannot_arm_first_down(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=100)
+        with patch.object(module, "monotonic", return_value=280), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={6: "down"})
+        ):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        self.assertNotIn("_port_loss", devices[MAC])
+        self.assertFalse(devices[MAC]["switch_port_observations"][0]["transition_armed"])
+
+    async def test_snapshot_is_not_replayed_after_failed_poll(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=100)
+        with patch.object(module, "monotonic", return_value=110), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={})
+        ):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        with patch.object(module, "monotonic", return_value=120), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={6: "down"})
+        ):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        self.assertNotIn("_port_loss", devices[MAC])
+
+    async def test_new_snapshot_can_arm_after_failed_poll(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=100)
+        with patch.object(module, "monotonic", return_value=110), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={})
+        ):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=115)
+        with patch.object(module, "monotonic", return_value=120), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={6: "down"})
+        ):
+            await monitor.async_update(devices, {SW: {}}, {MAC})
+        self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], "down")
+
+    async def test_ambiguous_switch_paths_cannot_arm_from_snapshot(self):
+        monitor = module.PortStatusMonitor()
+        devices = hosts()
+        devices[OTHER] = {"mac": OTHER, "device_type": "switch", "ip_address": "192.168.1.3"}
+        for switch in (SW, OTHER):
+            monitor.record_snapshot(switch, snapshot([row()]), devices, now=100)
+        with patch.object(module, "monotonic", return_value=110), patch.object(
+            module, "_read_ports", new=AsyncMock(return_value={6: "down"})
+        ):
+            await monitor.async_update(devices, {SW: {}, OTHER: {}}, {MAC})
+        self.assertNotIn("_port_loss", devices[MAC])
+        self.assertTrue(all(not row["transition_armed"] for row in devices[MAC]["switch_port_observations"]))
 
     async def test_up_starts_bounded_recovery(self):
         monitor = module.PortStatusMonitor()

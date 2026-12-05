@@ -1,13 +1,18 @@
 {
   "domain": "fritzbox_network_insight",
   "name": "FRITZ!Box Network Insight",
+  "categories": [
+    "computers_network.monitoring",
+    "computers_network.routers_network"
+  ],
   "codeowners": [
     "@arator68"
   ],
   "config_flow": true,
   "dependencies": [
     "http",
-    "network"
+    "network",
+    "websocket_api"
   ],
   "documentation": "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/HELP.md",
   "integration_type": "hub",
@@ -19,5 +24,5 @@
     "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

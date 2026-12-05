@@ -61,7 +61,7 @@ jobs:
 
       - name: Upload stable candidate for manual installation test
         if: steps.candidate.outputs.version != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fritzbox-network-insight-${{ steps.candidate.outputs.version }}-candidate
           path: dist/fritzbox_network_insight.zip

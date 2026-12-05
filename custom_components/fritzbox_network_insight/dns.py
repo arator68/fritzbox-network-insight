@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import re
 import socket
 from time import monotonic
 
@@ -15,6 +16,7 @@ _LOGGER = logging.getLogger(__name__)
 CACHE_TTL = 900
 LOOKUP_TIMEOUT = 8
 HISTORY_LIMIT = 1024
+_MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
 
 
 def resolve_dns_name(ip_address: str) -> str | None:
@@ -67,36 +69,118 @@ def dns_address_owners(hosts):
     return owners
 
 
+def _valid_name(value):
+    """Validate persisted names without constructing or inferring a DNS label."""
+    if not isinstance(value, str):
+        return None
+    name = value.strip().rstrip(".")
+    if not name or len(name) > 253 or any(c.isspace() or ord(c) < 32 for c in name):
+        return None
+    return name if _address(name) is None else None
+
+
+def _valid_mac(value):
+    return isinstance(value, str) and _MAC.fullmatch(value) is not None
+
+
+def _restore_history(data):
+    """Treat saved names solely as history, never as current DNS observations."""
+    names, guards = {}, {}
+    if not isinstance(data, dict):
+        return names, guards
+    raw_names = data.get("by_mac")
+    if isinstance(raw_names, dict):
+        for mac, value in raw_names.items():
+            if _valid_mac(mac) and (name := _valid_name(value)):
+                names[mac] = name
+    raw_guards = data.get("by_ip")
+    if isinstance(raw_guards, dict):
+        for ip, row in raw_guards.items():
+            if (_address(ip) == ip and isinstance(row, (tuple, list)) and len(row) == 2
+                    and _valid_mac(row[0]) and (name := _valid_name(row[1]))):
+                guards[ip] = (row[0], name.casefold())
+                if len(guards) > HISTORY_LIMIT:
+                    del guards[next(iter(guards))]
+    return names, guards
+
+
+def _publish_names(hosts, names):
+    for mac, host in hosts.items():
+        historical = names.get(mac) if host.get("mac") == mac else None
+        current = host.get("dns_name")
+        host["last_verified_dns_name"] = historical
+        if current:
+            host["display_name"], host["display_name_source"] = current, "dns_current"
+        elif historical:
+            host["display_name"], host["display_name_source"] = historical, "dns_last_verified"
+        elif host.get("name"):
+            host["display_name"], host["display_name_source"] = host["name"], "tr064_name"
+        else:
+            host["display_name"], host["display_name_source"] = mac, "mac"
+
+
 class DnsIdentityResolver:
     """Optional DNS enrichment scoped to a current MAC/IP binding."""
 
-    def __init__(self):
+    def __init__(self, store=None):
+        self._store = store
+        self._loaded = store is None
+        self._dirty = False
+        self._verified_names = {}
         # Both successful and negative results belong to a MAC/IP binding.
         self._cache = {}
-        # Bounded in-memory history prevents a previously accepted old PTR
-        # from immediately being attributed to a different known device.
+        # Bounded persistent IP history prevents a previously accepted old PTR
+        # from immediately being attributed to a different known device,
+        # including after a Home Assistant restart.
         self._last_names = {}
         self._semaphore = asyncio.Semaphore(4)
         self._lock = asyncio.Lock()
 
-    def forget(self, macs):
-        self._cache = {ip: row for ip, row in self._cache.items() if row[0] not in macs}
-        # Retain bounded name/owner history: it protects a future IP owner
-        # from a previously observed stale upstream PTR.
+    async def _load(self):
+        if not self._loaded:
+            data = await self._store.async_load()
+            self._verified_names, self._last_names = _restore_history(data)
+            self._loaded = True
+
+    async def _save(self):
+        if self._store is not None and self._dirty:
+            await self._store.async_save({
+                "by_mac": dict(self._verified_names),
+                "by_ip": {ip: list(row) for ip, row in self._last_names.items()},
+            })
+            self._dirty = False
+
+    async def async_forget(self, macs):
+        """Remove retired devices' display history before registry cleanup."""
+        async with self._lock:
+            await self._load()
+            names = {mac: name for mac, name in self._verified_names.items() if mac not in macs}
+            if names != self._verified_names:
+                self._verified_names = names
+                self._dirty = True
+            # Retain bounded IP/owner guards, not current names, to block stale
+            # PTR reassignment even after a confirmed device removal.
+            await self._save()
+            self._cache = {ip: row for ip, row in self._cache.items() if row[0] not in macs}
 
     async def async_enrich(self, hass, hosts):
         async with self._lock:
+            for host in hosts.values():
+                host["dns_name"] = None
+            try:
+                await self._load()
+            except Exception:
+                # Do not overwrite or bypass persisted ownership guards if
+                # loading failed. Fall back to the original host names.
+                _LOGGER.exception("Could not load DNS identity history")
+                _publish_names(hosts, {})
+                return
             owners = dns_address_owners(hosts)
             now = monotonic()
             self._cache = {
                 ip: record for ip, record in self._cache.items()
                 if owners.get(ip) == record[0] and record[1] > now
             }
-            # Always clear current DNS metadata for ineligible hosts. Do not
-            # change their raw TR-064 name, reported IP, or MAC identity.
-            for host in hosts.values():
-                host["dns_name"] = None
-
             async def lookup(ip, mac):
                 if ip in self._cache:
                     return
@@ -106,17 +190,24 @@ class DnsIdentityResolver:
                     except Exception:
                         _LOGGER.debug("DNS lookup failed for %s", ip, exc_info=True)
                         name = None
+                    name = _valid_name(name)
                     if name:
                         previous = self._last_names.get(ip)
-                        normalized = name.rstrip(".").casefold()
+                        normalized = name.casefold()
                         if previous and previous[0] != mac and previous[1] == normalized:
                             # Forward-confirmed PTR can still be stale upstream.
                             # Retry next scan rather than cache a disputed name.
                             return
-                        self._last_names.pop(ip, None)
-                        self._last_names[ip] = (mac, normalized)
-                        if len(self._last_names) > HISTORY_LIMIT:
-                            del self._last_names[next(iter(self._last_names))]
+                        if _valid_mac(mac):
+                            if previous != (mac, normalized):
+                                self._last_names.pop(ip, None)
+                                self._last_names[ip] = (mac, normalized)
+                                if len(self._last_names) > HISTORY_LIMIT:
+                                    del self._last_names[next(iter(self._last_names))]
+                                self._dirty = True
+                            if self._verified_names.get(mac) != name:
+                                self._verified_names[mac] = name
+                                self._dirty = True
                     self._cache[ip] = (mac, monotonic() + CACHE_TTL, name)
 
             try:
@@ -131,3 +222,9 @@ class DnsIdentityResolver:
                 record = self._cache.get(ip)
                 if record and record[0] == mac:
                     hosts[mac]["dns_name"] = record[2]
+            _publish_names(hosts, self._verified_names)
+            try:
+                await self._save()
+            except Exception:
+                # Keep the dirty flag and retry on the next scan.
+                _LOGGER.exception("Could not save DNS identity history")

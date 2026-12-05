@@ -1,0 +1,115 @@
+"""Exercise cached Network Center push lifecycle without Home Assistant."""
+import ast
+from copy import deepcopy
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
+SOURCE = ROOT / "network_center_publication.py"
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse(SOURCE.read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "NetworkCenterHub")
+        self.builder = Mock(side_effect=lambda hass, coordinator: coordinator.view)
+        ns = {"deepcopy": deepcopy, "callback": lambda fn: fn,
+              "build_snapshot": self.builder, "_LOGGER": logging.getLogger(__name__)}
+        exec(compile(ast.Module(body=[cls], type_ignores=[]), "<publication>", "exec"), ns)
+        self.hub = ns[cls.name](object())
+
+    def coordinator(self, entry_id, value):
+        c = SimpleNamespace(entry=SimpleNamespace(entry_id=entry_id),
+                            view={"network_center": {"nodes": [value]}},
+                            listeners=[])
+        def add(listener):
+            c.listeners.append(listener)
+            return lambda: c.listeners.remove(listener)
+        c.async_add_listener = add
+        return c
+
+    def test_one_projection_per_publication_independent_of_card_count(self):
+        c = self.coordinator("a", "initial")
+        self.hub.add(c)
+        self.assertEqual(self.builder.call_count, 1)
+        first, second = Mock(), Mock()
+        stop_first = self.hub.subscribe("a", first)
+        stop_second = self.hub.subscribe(None, second)
+        self.assertEqual(self.builder.call_count, 1)
+        first.assert_called_once_with(c.view)
+        second.assert_called_once_with(c.view)
+        c.listeners[0]()
+        self.assertEqual(self.builder.call_count, 2)
+        self.assertEqual(first.call_count, 1)
+        c.view["network_center"]["nodes"].append("new")
+        c.listeners[0]()
+        self.assertEqual(self.builder.call_count, 3)
+        self.assertEqual(first.call_count, 2)
+        self.assertEqual(second.call_count, 2)
+        self.assertEqual(first.call_args_list[0].args[0]["network_center"]["nodes"], ["initial"])
+        stop_first()
+        c.view["network_center"]["nodes"].append("later")
+        c.listeners[0]()
+        self.assertEqual(first.call_count, 2)
+        self.assertEqual(second.call_count, 3)
+        stop_second()
+        self.assertFalse(self.hub._subscribers)
+
+    def test_unload_reload_and_multiple_entries(self):
+        a, b = self.coordinator("a", "A"), self.coordinator("b", "B")
+        auto, selected = Mock(), Mock()
+        self.hub.subscribe(None, auto)
+        self.hub.subscribe("a", selected)
+        auto.assert_called_once_with({"error": "missing_data"})
+        self.hub.add(a)
+        self.assertEqual(auto.call_args.args[0], a.view)
+        self.assertEqual(selected.call_args.args[0], a.view)
+        self.hub.add(b)
+        self.assertEqual(auto.call_args.args[0], {"error": "entry_multiple"})
+        self.assertEqual(selected.call_count, 2)
+        self.hub.remove("a")
+        self.assertFalse(a.listeners)
+        self.assertEqual(auto.call_args.args[0], b.view)
+        self.assertEqual(selected.call_args.args[0], {"error": "missing_data"})
+        self.hub.remove("b")
+        self.assertFalse(b.listeners)
+        self.assertEqual(auto.call_args.args[0], {"error": "missing_data"})
+        replacement = self.coordinator("a", "A again")
+        self.hub.add(replacement)
+        self.assertEqual(auto.call_args.args[0], replacement.view)
+        self.assertEqual(selected.call_args.args[0], replacement.view)
+
+    def test_snapshot_failure_and_recovery(self):
+        c = self.coordinator("a", "A")
+        self.hub.add(c)
+        receive = Mock()
+        self.hub.subscribe("a", receive)
+        self.builder.side_effect = RuntimeError("projection failed")
+        with self.assertLogs(__name__, "ERROR"):
+            c.listeners[0]()
+        self.assertEqual(receive.call_args.args[0], {"error": "missing_data"})
+        self.builder.side_effect = lambda hass, coordinator: coordinator.view
+        c.listeners[0]()
+        self.assertEqual(receive.call_args.args[0], c.view)
+
+    def test_subscription_handler_only_reads_cached_projection(self):
+        tree = ast.parse(SOURCE.read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "ws_subscribe_network_center")
+        fn.decorator_list = []
+        ns = {"NETWORK_CENTER_HUB": "hub"}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<ws>", "exec"), ns)
+        c = self.coordinator("a", "A")
+        self.hub.add(c)
+        connection = SimpleNamespace(send_result=Mock(), send_event=Mock(), subscriptions={})
+        ns[fn.name](SimpleNamespace(data={"hub": self.hub}), connection,
+                    {"id": 3, "entry_id": "a"})
+        connection.send_result.assert_called_once_with(3)
+        connection.send_event.assert_called_once_with(3, c.view)
+        self.assertEqual(self.builder.call_count, 1)
+        connection.subscriptions[3]()
+        self.assertFalse(self.hub._subscribers)

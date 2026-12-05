@@ -13,6 +13,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
+from .rmon_cache import RmonCache
+from .switch_port_devices import PortDeviceProjection
 from .discovery.switch_monitoring import _read_monitoring, select_target
 from .switch_monitoring_model import (
     CounterHistory, uint, optional_registry_plan, MAX_SAMPLE_GAP,
@@ -21,6 +23,10 @@ from .switch_monitoring_model import (
 
 _LOGGER = logging.getLogger(__name__)
 SWITCH_SCAN_INTERVAL = timedelta(seconds=60)
+STARTUP_SAMPLE_INTERVAL = timedelta(seconds=10)
+STARTUP_DEFER_INTERVAL = timedelta(seconds=5)
+STARTUP_MAX_SECONDS = 120
+STARTUP_MAX_ATTEMPTS = 4
 MAX_PARALLEL_SWITCHES = 2
 SNMP_LOCK_WAIT = 15
 
@@ -56,10 +62,36 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         self.parent = parent
         self.entry = entry
         self.history = CounterHistory()
+        self._port_devices = PortDeviceProjection()
         # Generation only in memory; no settings or secrets in published data.
         self._generations = {}
         self._last_observed = {}
         self._revision = 0
+        self._initial_refresh_requested = False
+        self._startup_started = None
+        self._startup_attempts = 0
+        self._startup_finished = False
+        self._startup_deferred = False
+
+    def port_devices(self, mac, index):
+        """Read existing topology evidence; never trigger discovery."""
+        snapshot = (self.data or {}).get(mac, {})
+        if (snapshot.get("monitoring_refresh_status") != "observed"
+                or not self.parent.last_update_success):
+            return None
+        interfaces = snapshot.get("interfaces", {})
+        row = interfaces.get(index, {})
+        if row.get("if_oper_status") != "up" or row.get("interface_scope") != "physical_connector":
+            return None
+        records = self.parent.refresh_diagnostics.records
+        # These are last observed neighbors, not real-time cable detection.
+        lldp_ok = records.get("snmp", {}).get(mac, {}).get("result") == "success"
+        fdb_ok = records.get("fdb", {}).get(mac, {}).get("result") == "success"
+        if not (lldp_ok or fdb_ok):
+            return None
+        return self._port_devices.get(
+            self.parent.get_combined_topology_snapshot(), mac, interfaces,
+            interface_labels(interfaces), lldp_ok=lldp_ok, fdb_ok=fdb_ok).get(index)
 
     def target(self, mac):
         host = (self.parent.data or {}).get(mac, {})
@@ -88,12 +120,69 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             self._revision += 1
             for mac in invalid:
                 self.history.forget(mac)
+                self._port_devices.forget(mac)
                 self._generations.pop(mac, None)
                 self._last_observed.pop(mac, None)
             self.data = {mac: value for mac, value in previous.items() if mac not in invalid}
             self.async_update_listeners()
 
+    def _finish_startup_cycle(self, result):
+        """Use the existing HA scheduler, with a bounded initial fast phase."""
+        if self._startup_finished or self._startup_started is None:
+            return
+        if not self._startup_deferred:
+            self._startup_attempts += 1
+        targets = self.targets()
+
+        def ready(mac):
+            sample = result.get(mac, {})
+            if (sample.get("result") != "ok"
+                    or sample.get("monitoring_refresh_status") != "observed"):
+                return False
+            rows = sample.get("interfaces", {})
+            # A switch with no active interfaces needs no traffic baseline.
+            if not rows:
+                return False
+            active = [row for row in rows.values() if row.get("if_oper_status") == "up"]
+            return not active or any(
+                "rx_rate_mbps" in row or "tx_rate_mbps" in row for row in active)
+
+        if (monotonic() - self._startup_started >= STARTUP_MAX_SECONDS
+                or self._startup_attempts >= STARTUP_MAX_ATTEMPTS
+                or (targets and all(ready(mac) for mac in targets))):
+            self._startup_finished = True
+            self.update_interval = SWITCH_SCAN_INTERVAL
+        elif not targets:
+            self.update_interval = SWITCH_SCAN_INTERVAL
+        else:
+            self.update_interval = (STARTUP_DEFER_INTERVAL if self._startup_deferred
+                                    else STARTUP_SAMPLE_INTERVAL)
+
     async def _async_update_data(self):
+        if not self._startup_finished and self._startup_started is None and self.targets():
+            self._startup_started = monotonic()
+        self._startup_deferred = False
+        diagnostics = getattr(self.parent, "refresh_diagnostics", None)
+        if diagnostics is not None:
+            diagnostics.optional_begin("switch_monitoring")
+        try:
+            result = await self._async_measure()
+        except asyncio.CancelledError:
+            if diagnostics is not None:
+                diagnostics.optional_finish("switch_monitoring", "cancelled")
+            raise
+        except Exception:
+            self._finish_startup_cycle({})
+            if diagnostics is not None:
+                diagnostics.optional_finish("switch_monitoring", "failed")
+            raise
+        self._finish_startup_cycle(result)
+        if diagnostics is not None:
+            diagnostics.optional_finish("switch_monitoring", "completed")
+        return result
+
+    async def _async_measure(self):
+        diagnostics = getattr(self.parent, "refresh_diagnostics", None)
         targets = self.targets()
         self.history.retain(targets)
         self._generations = {mac: generation for mac, generation in self._generations.items()
@@ -110,25 +199,56 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
             async with semaphore:
                 if self.target(mac) != target:
                     return mac, target, {"result": "target_changed"}
+                started = monotonic()
                 try:
                     snapshot = await asyncio.to_thread(
                         lambda: asyncio.run(_read_monitoring(ip, settings)))
                 except Exception:
                     snapshot = {"result": "snmp_error"}
+                if diagnostics is not None:
+                    diagnostics.record_snmp_activity("monitoring", mac, mode="independent",
+                        elapsed_seconds=round(monotonic()-started, 3),
+                        result=snapshot.get("result"))
             return mac, target, snapshot
+
+        # Topology and monitoring must never compete within one SNMP session.
+        # The same coordinator lock serializes independent network readers.
+        samples = []
+        remaining = targets
 
         # A busy local lock is not a failed SNMP measurement. Wait for the
         # topology reader, with a bound so polling cannot hang indefinitely.
         lock = self.parent._snmp_scan_lock
-        try:
-            async with asyncio.timeout(SNMP_LOCK_WAIT):
-                await lock.acquire()
-        except TimeoutError:
-            return self._deferred_snapshot(targets, revision)
-        try:
-            samples = await asyncio.gather(*(sample(mac, target) for mac, target in targets.items()))
-        finally:
-            lock.release()
+        if remaining:
+            lock_started = monotonic()
+            if self.parent.snmp_topology_pending():
+                if diagnostics is not None:
+                    diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                        result="deferred", reason="topology_priority",
+                        elapsed_seconds=round(monotonic()-lock_started, 3))
+                return self._deferred_snapshot(targets, revision)
+            try:
+                async with asyncio.timeout(SNMP_LOCK_WAIT):
+                    await lock.acquire()
+            except TimeoutError:
+                if diagnostics is not None:
+                    diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                        result="deferred", elapsed_seconds=round(monotonic()-lock_started, 3))
+                return self._deferred_snapshot(targets, revision)
+            if diagnostics is not None:
+                diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                    result="acquired", elapsed_seconds=round(monotonic()-lock_started, 3))
+            try:
+                if self.parent.snmp_topology_pending():
+                    if diagnostics is not None:
+                        diagnostics.record_snmp_activity("monitoring_lock", "cycle",
+                            result="deferred", reason="topology_priority",
+                            elapsed_seconds=round(monotonic()-lock_started, 3))
+                    return self._deferred_snapshot(targets, revision)
+                samples.extend(await asyncio.gather(
+                    *(sample(mac, target) for mac, target in remaining.items())))
+            finally:
+                lock.release()
         # A concurrent main scan might have removed or changed a target.
         if revision != self._revision:
             self.history.retain(())
@@ -139,6 +259,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         for mac, target, snapshot in samples:
             if self.target(mac) != target:
                 self.history.forget(mac)
+                self._port_devices.forget(mac)
                 self._generations.pop(mac, None)
                 self._last_observed.pop(mac, None)
                 continue
@@ -154,6 +275,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
 
     def _deferred_snapshot(self, targets, revision):
         """Keep bounded last observations on local contention, not on SNMP failure."""
+        self._startup_deferred = True
         now = monotonic()
         result = {}
         if revision == self._revision:
@@ -241,11 +363,20 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         snapshot = self._snapshot()
         attributes = {"source": snapshot.get("source"), "observed_at": snapshot.get("completed_at"),
-                      "monitoring_refresh_status": snapshot.get("monitoring_refresh_status")}
+                      "monitoring_refresh_status": snapshot.get("monitoring_refresh_status"),
+                      "switch_mac": self._mac, "switch_monitoring_kind": self._metric,
+                      "shared_if_mib_columns": snapshot.get("shared_if_mib_columns")}
         if self._index is not None:
             row = self._row()
             if self._metric == "status":
                 attributes.update(row)
+                if self._attr_translation_key == "switch_physical_port":
+                    attributes["switch_port_label"] = self._attr_translation_placeholders["port"]
+                if row.get("interface_scope") == "physical_connector":
+                    try:
+                        attributes["port_devices"] = self.coordinator.port_devices(self._mac, self._index)
+                    except Exception:
+                        _LOGGER.debug("Optional port device projection unavailable", exc_info=True)
             else:
                 attributes.update({key: row.get(key) for key in
                                    ("if_index", "if_name", "if_description", "interface_scope",
@@ -257,9 +388,28 @@ class SwitchMonitoringSensor(CoordinatorEntity, SensorEntity):
         return {key: value for key, value in attributes.items() if value is not None}
 
 
+def schedule_initial_monitoring(hass, entry, coordinator):
+    """Start one early refresh when the first verified targets become available.
+
+    The existing coordinator schedule performs bounded fast startup sampling.
+    No startup wait, persisted counter baseline or synthetic observations.
+    """
+    if coordinator._initial_refresh_requested or not coordinator.targets():
+        return
+    coordinator._initial_refresh_requested = True
+    entry.async_create_background_task(
+        hass, coordinator.async_request_refresh(),
+        f"{DOMAIN}_switch_monitoring_initial", eager_start=False,
+    )
+
+
 def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
     """Subscribe before the first interval; discover supported entities dynamically."""
     coordinator = SwitchMonitoringCoordinator(hass, entry, parent)
+    # Passive consumers may subscribe to the already active monitoring coordinator.
+    parent.switch_monitoring_coordinator = coordinator
+    cache = parent.rmon_cache = RmonCache(parent)
+    entry.async_on_unload(cache.close)
     registered = set()
     registry = er.async_get(hass)
     optional_metrics = {metric for metric, spec in METRICS.items() if not spec[3]}
@@ -306,6 +456,7 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
                     ))
         if new:
             async_add_entities(new)
+        cache.schedule(hass, entry, coordinator)
 
     @callback
     def parent_updated():
@@ -313,6 +464,10 @@ def async_setup_switch_monitoring(hass, entry, parent, async_add_entities):
         retained_optional.difference_update({key for key in retained_optional
                                              if key[0] in parent.retired_macs})
         coordinator.invalidate()
+        cache.invalidate()
+        cache.notify()
+        schedule_initial_monitoring(hass, entry, coordinator)
 
     entry.async_on_unload(parent.async_add_listener(parent_updated))
     entry.async_on_unload(coordinator.async_add_listener(add_entities))
+    schedule_initial_monitoring(hass, entry, coordinator)

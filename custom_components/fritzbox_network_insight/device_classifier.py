@@ -32,14 +32,21 @@ def classify_device(
     # FRITZ!Box interface_type (Ethernet/WLAN) is a link type, NOT a device type.
     declared = str(host.get("detected_device_type") or "").strip().lower()
     source = str(host.get("detected_device_type_source") or "").strip()
-    if declared in DEVICE_TYPES and source:
+    mesh_role = str(host.get("mesh_role") or "").strip().lower()
+    # An inferred SNMP bridge role must not override an explicit AVM role.
+    if declared in DEVICE_TYPES and source and not (
+        source == "snmp_switch_evidence" and mesh_role in {"master", "slave"}
+    ):
+        confidence = host.get("device_type_confidence")
         return {
             "device_type": declared,
             "device_type_source": source,
-            "device_type_confidence": "detected",
+            "device_type_confidence": (
+                confidence if source == "snmp_switch_evidence" and confidence == "high"
+                else "detected"
+            ),
         }
 
-    mesh_role = str(host.get("mesh_role") or "").strip().lower()
     if mesh_role in {"master", "slave"}:
         return {
             "device_type": "router" if mesh_role == "master" else "repeater",

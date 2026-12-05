@@ -19,6 +19,8 @@ REQUIRED = {
     "mac_vendors.csv", "translations/de.json", "translations/en.json",
     "brand/icon.png", "brand/icon@2x.png",
     "www/fritz-network-insight-map-card.js",
+    "www/fritz-network-insight-switch-card.js",
+    "www/fritz-network-insight-health-card.js",
     "www/fritz-network-insight-topology-dialog.js",
     "www/translations/de.js", "www/translations/en.js",
 }

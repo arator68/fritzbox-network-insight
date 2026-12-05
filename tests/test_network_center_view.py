@@ -85,6 +85,22 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertFalse(nodes[W]["signal"]["derived_grade"])
         self.assertIsNone(nodes[E]["signal"])
 
+    def test_offline_display_name_is_backend_history_not_current_dns(self):
+        self.hosts[O].update({
+            "name": "notebook-example-test", "dns_name": None,
+            "last_verified_dns_name": "notebook.example.test",
+            "display_name": "notebook.example.test",
+            "display_name_source": "dns_last_verified",
+        })
+        self.hosts[R]["display_name"] = "router.example.test"
+        nodes = {n["id"]: n for n in self.view()["nodes"]}
+        self.assertEqual(nodes[O]["name"], "notebook.example.test")
+        self.assertFalse(nodes[O]["online"])
+        self.assertNotIn("dns_name", nodes[O])
+        self.assertEqual(nodes[O]["last_verified_dns_name"], "notebook.example.test")
+        self.assertEqual(nodes[O]["display_name_source"], "dns_last_verified")
+        self.assertEqual(nodes[R]["name"], "FRITZ!Box 7590 AX")
+
     def test_component_edges_only_from_selected_connections(self):
         view = self.view()
         self.assertEqual(len(view["component_edges"]), 1)

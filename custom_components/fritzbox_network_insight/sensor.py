@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .router_device import router_device_info, router_mac, router_display_name, prune_router_host_discovery, router_identity
 from .router_monitoring import FritzBoxRouterMetricSensor, FIELDS
+from .router_metrics_coordinator import async_start_router_monitoring
 from .refresh_diagnostics import SOURCES
 from .coordinator import FritzBoxDataUpdateCoordinator
 from .entity_id_migration import (
@@ -25,11 +26,9 @@ from .entity_id_migration import (
     migrate_legacy_device_entity_id,
 )
 from .discovery_result import ManualDiscoveryResultSensor, DiscoveryTimestampSensor
-from .wlan_device_attributes import wlan_details_attribute
 from .lan_port_metadata import avm_lan_metrics
 from .device_connection_sensors import CONNECTION_FIELDS, FritzBoxDeviceConnectionSensor
-from .wlan_metric_sensors import WLAN_METRICS, metric_observation, existing_wlan_entities
-from .wlan_connection_metadata import connection_metadata
+from .wlan_metric_sensors import WLAN_METRICS, existing_wlan_entities
 from .switch_monitoring_sensors import async_setup_switch_monitoring
 
 VISIBLE_WLAN_METRICS = (
@@ -151,15 +150,12 @@ async def async_setup_entry(
         host = (coordinator.data or {}).get(mac)
         if host is None:
             return []
-        details = coordinator.device_details.get(mac)
-        rows = (wlan_details_attribute(details, host.get("interface_type"))
-                if _is_wlan(host) and host.get("active") is True and details is not None
-                else [])
+        observations = coordinator.get_device_wlan_view(mac).get("metrics", {})
         result: list[SensorEntity] = []
         for key in VISIBLE_WLAN_METRICS:
             identity = (mac, key)
             if identity not in registered_wlan_metrics and (
-                identity in retained_wlan_metrics or metric_observation(rows, key) is not None
+                identity in retained_wlan_metrics or key in observations
             ):
                 registered_wlan_metrics.add(identity)
                 result.append(FritzBoxWlanMetricSensor(coordinator, mac, key))
@@ -169,10 +165,7 @@ async def async_setup_entry(
         host = (coordinator.data or {}).get(mac)
         if host is None:
             return []
-        details = coordinator.device_details.get(mac)
-        observations = connection_metadata(
-            mac, host, details, coordinator.data or {}, coordinator.mesh_topology
-        )
+        observations = coordinator.get_device_wlan_view(mac).get("metadata", {})
         result: list[SensorEntity] = []
         for key in ("band", "peer"):
             identity = (mac, key)
@@ -224,6 +217,7 @@ async def async_setup_entry(
         if mac != router:
             entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
             entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+            entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
         entities.extend(_wlan_entities(mac))
         entities.extend(_wlan_metadata_entities(mac))
         known_macs.add(mac)
@@ -272,6 +266,7 @@ async def async_setup_entry(
                 if mac != router_mac(coordinator, entry):
                     new_entities.append(ManualDiscoveryResultSensor(coordinator, entry, mac))
                     new_entities.append(DiscoveryTimestampSensor(coordinator, entry, mac))
+                    new_entities.append(FritzBoxHostUpdateTimestampSensor(coordinator, mac))
             # Restore existing sensors even if the host is offline or its
             # interface type is not yet known. First observations still gate
             # creation of entirely new sensors.
@@ -280,7 +275,14 @@ async def async_setup_entry(
         if new_entities:
             async_add_entities(new_entities)
 
+    @callback
+    def _add_new_router_metrics():
+        new = _router_metric_entities()
+        if new:
+            async_add_entities(new)
+
     entry.async_on_unload(coordinator.async_add_listener(_add_new_hosts))
+    async_start_router_monitoring(hass, entry, coordinator, _add_new_router_metrics)
     async_setup_switch_monitoring(hass, entry, coordinator, async_add_entities)
 
 
@@ -345,13 +347,7 @@ class FritzBoxWlanMetricSensor(
 
     @property
     def _observation(self) -> dict[str, Any] | None:
-        host = (self.coordinator.data or {}).get(self._mac)
-        if not _is_wlan(host) or host.get("active") is not True:
-            return None
-        details = self.coordinator.device_details.get(self._mac)
-        if details is None:
-            return None
-        return metric_observation(wlan_details_attribute(details, host.get("interface_type")), self._metric)
+        return self.coordinator.get_device_wlan_view(self._mac).get("metrics", {}).get(self._metric)
 
     @property
     def available(self) -> bool:
@@ -402,14 +398,7 @@ class FritzBoxWlanConnectionSensor(
 
     @property
     def _observation(self) -> dict[str, Any] | None:
-        host = (self.coordinator.data or {}).get(self._mac)
-        return connection_metadata(
-            self._mac,
-            host,
-            self.coordinator.device_details.get(self._mac),
-            self.coordinator.data or {},
-            self.coordinator.mesh_topology,
-        ).get(self._field)
+        return self.coordinator.get_device_wlan_view(self._mac).get("metadata", {}).get(self._field)
 
     @property
     def available(self) -> bool:
@@ -571,6 +560,9 @@ class FritzBoxHostStatusSensor(
             "name": host["name"],
             "ip_address": host["ip_address"],
             "dns_name": host.get("dns_name"),
+            "last_verified_dns_name": host.get("last_verified_dns_name"),
+            "display_name": host.get("display_name"),
+            "display_name_source": host.get("display_name_source"),
             "device_type": host.get("device_type"),
             "device_type_source": host.get("device_type_source"),
             "device_type_confidence": host.get("device_type_confidence"),
@@ -627,7 +619,7 @@ class FritzBoxHostStatusSensor(
             ]
             if lan_ports:
                 attributes["lan_switch_ports"] = lan_ports
-            wlan_values = wlan_details_attribute(details, host.get("interface_type"))
+            wlan_values = self.coordinator.get_device_wlan_view(self._mac).get("rows", [])
             if wlan_values:
                 attributes["wlan_details"] = wlan_values
         return attributes
@@ -767,6 +759,41 @@ class FritzBoxCombinedTopologySensor(
                 or len(snapshot["direct_links"]) > 16
             ),
         }
+
+
+class FritzBoxHostUpdateTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):
+    """Last successful TR-064 observation of this MAC, not proof of reachability."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_translation_key = "host_update_timestamp"
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, coordinator, mac):
+        super().__init__(coordinator)
+        self._mac = mac
+        compact_mac = mac.replace(":", "").lower()
+        self._attr_unique_id = f"host_{compact_mac}_update_timestamp"
+        self.entity_id = f"sensor.fritzbox_network_insight_{compact_mac}_update_timestamp"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, mac)},
+            connections={("mac", mac)},
+        )
+
+    @property
+    def native_value(self):
+        host = (self.coordinator.data or {}).get(self._mac)
+        if not host or host.get("mac") != self._mac:
+            return None
+        value = host.get("tr064_observed_at")
+        if not isinstance(value, str):
+            return None
+        try:
+            observed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        return observed if observed.utcoffset() is not None else None
 
 
 class FritzBoxRefreshTimestampSensor(CoordinatorEntity[FritzBoxDataUpdateCoordinator], SensorEntity):

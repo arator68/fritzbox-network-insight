@@ -1,7 +1,8 @@
 """On-demand read-only standard SNMP monitoring diagnostics.
 
 Shared read-only reader for diagnostics and independently scheduled monitoring.
-RFC 2863 (IF-MIB), RFC 3635 (EtherLike-MIB), RFC 3418 (SNMPv2-MIB).
+RFC 2863 (IF-MIB), RFC 3635 (EtherLike-MIB), RFC 3418 (SNMPv2-MIB),
+RFC 4188 (BRIDGE-MIB).
 """
 from __future__ import annotations
 
@@ -12,11 +13,13 @@ import ipaddress
 from time import monotonic
 
 from ..device import normalize_mac
+from .snmp_columns import JOINT_COLUMNS, async_read_bulk_column, count_column_event
 
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_TABLE = "1.3.6.1.2.1.2.2.1"
 IFX_TABLE = "1.3.6.1.2.1.31.1.1.1"
 ETHER_TABLE = "1.3.6.1.2.1.10.7.2.1"
+BRIDGE_PORT_IF_INDEX = "1.3.6.1.2.1.17.1.4.1.2"
 MAX_INTERFACES = 128
 MAX_ROWS = 256
 COLUMN_TIMEOUT = 4
@@ -131,12 +134,14 @@ def assemble_interfaces(columns):
     return result, "ok"
 
 
-async def collect_standard_monitoring(read_scalar, read_column):
+async def collect_standard_monitoring(read_scalar, read_column, *, columns_ready=None, shared_sample_times=None):
     """Build one timestamped snapshot with independent per-column outcomes."""
     started = datetime.now(timezone.utc).isoformat()
     uptime_started = monotonic()
     uptime, uptime_status = await read_scalar(SYS_UPTIME)
     uptime_sample = monotonic()
+    if columns_ready is not None:
+        columns_ready.set()
     sample_times = {}
     values = {}
     statuses = {"sys_up_time": uptime_status}
@@ -148,15 +153,27 @@ async def collect_standard_monitoring(read_scalar, read_column):
             raw, status = await read_column(base)
             after = monotonic()
         if status == "ok":
-            sample_times[field] = (before + after) / 2
+            sample_times[field] = (shared_sample_times or {}).get(base, (before + after) / 2)
             values[field], status = parse_column(base, kind, raw)
         statuses[field] = status
 
-    await asyncio.gather(*(probe(field, *spec) for field, spec in COLUMNS.items()))
+    # BRIDGE-MIB is keyed by bridge-port number, not ifIndex. Keep it
+    # separate from IF-MIB columns and use only exact reported values.
+    await asyncio.gather(
+        *(probe(field, *spec) for field, spec in COLUMNS.items()),
+        probe("bridge_port_if_index", BRIDGE_PORT_IF_INDEX, "positive"),
+    )
     end_uptime, end_status = await read_scalar(SYS_UPTIME)
     end_sample = monotonic()
     statuses["sys_up_time_end"] = end_status
     rows, interface_status = assemble_interfaces(values)
+    if statuses.get("bridge_port_if_index") == "ok":
+        mapping = values.get("bridge_port_if_index", {})
+        for row in rows:
+            ports = sorted(port for port, index in mapping.items()
+                           if index == row["if_index"] and 0 < port <= 65535)
+            if ports:
+                row["bridge_port_numbers"] = ports
     result = {
         "result": "ok" if rows else "partial" if uptime is not None else "unavailable",
         "source": "snmp_v3_standard_mibs",
@@ -177,10 +194,47 @@ async def collect_standard_monitoring(read_scalar, read_column):
     return result
 
 
-async def _read_monitoring(ip, settings):
+async def async_monitor_session(engine, user, target, *, joint=None, columns_ready=None):
+    """Measure counters and uptime inside the caller's authenticated session."""
+    from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, get_cmd
+
+    async def scalar(oid):
+        try:
+            error, status, _, bindings = await asyncio.wait_for(
+                get_cmd(engine, user, target, ContextData(), ObjectType(ObjectIdentity(oid)),
+                        lookupMib=False), COLUMN_TIMEOUT)
+            if error or status:
+                return None, "snmp_error"
+            for name, value in bindings:
+                if str(name).lstrip(".") == oid:
+                    parsed = parse_value(value, "uint32")
+                    return parsed, "ok" if parsed is not None else "no_valid_values"
+            return None, "empty"
+        except TimeoutError:
+            return None, "timeout"
+        except Exception:
+            return None, "snmp_error"
+
+    async def column(base):
+        if joint is not None and base in JOINT_COLUMNS:
+            rows, status = await joint.read(
+                engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
+            if status == "ok":
+                return rows, status
+            # Keep independent monitoring compatibility when the shared read fails.
+            count_column_event("monitoring_bulk_fallbacks")
+        return await async_read_bulk_column(
+            engine, user, target, base, timeout=COLUMN_TIMEOUT, max_rows=MAX_ROWS)
+
+    return await collect_standard_monitoring(
+        scalar, column, columns_ready=columns_ready,
+        shared_sample_times=joint.sample_times if joint is not None else None)
+
+
+async def _read_monitoring(ip, settings, *, session_reader=None, scan_timeout=SCAN_TIMEOUT):
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
-        UdpTransportTarget, UsmUserData, get_cmd, bulk_walk_cmd,
+        UdpTransportTarget, UsmUserData, get_cmd,
         usmDESPrivProtocol, usmHMACSHAAuthProtocol, usmHMACMD5AuthProtocol,
         usmHMAC192SHA256AuthProtocol, usmAesCfb128Protocol,
     )
@@ -196,51 +250,8 @@ async def _read_monitoring(ip, settings):
         target = await UdpTransportTarget.create((str(ip), 161), timeout=2, retries=0)
         engine = SnmpEngine()
 
-        async def scalar(oid):
-            try:
-                error, status, _, bindings = await asyncio.wait_for(
-                    get_cmd(engine, user, target, ContextData(), ObjectType(ObjectIdentity(oid)),
-                            lookupMib=False), COLUMN_TIMEOUT)
-                if error or status:
-                    return None, "snmp_error"
-                for name, value in bindings:
-                    if str(name).lstrip(".") == oid:
-                        parsed = parse_value(value, "uint32")
-                        return parsed, "ok" if parsed is not None else "no_valid_values"
-                return None, "empty"
-            except TimeoutError:
-                return None, "timeout"
-            except Exception:
-                return None, "snmp_error"
-
-        async def column(base):
-            async def read():
-                rows = []
-                async for error, status, _, bindings in bulk_walk_cmd(
-                    engine, user, target, ContextData(), 0, 12,
-                    ObjectType(ObjectIdentity(base)), lexicographicMode=False,
-                    lookupMib=False,
-                ):
-                    if error or status:
-                        return [], "snmp_error"
-                    for oid, value in bindings:
-                        if not str(oid).lstrip(".").startswith(base + "."):
-                            return rows, "ok" if rows else "empty"
-                        if type(value).__name__ in EXCEPTIONS:
-                            continue
-                        rows.append((oid, value))
-                        if len(rows) > MAX_ROWS:
-                            return [], "row_limit"
-                return rows, "ok" if rows else "empty"
-
-            try:
-                return await asyncio.wait_for(read(), COLUMN_TIMEOUT)
-            except TimeoutError:
-                return [], "timeout"
-            except Exception:
-                return [], "snmp_error"
-
-        return await asyncio.wait_for(collect_standard_monitoring(scalar, column), SCAN_TIMEOUT)
+        return await asyncio.wait_for(
+            (session_reader or async_monitor_session)(engine, user, target), scan_timeout)
     except TimeoutError:
         return {"result": "timeout"}
     except Exception:
@@ -292,9 +303,11 @@ async def async_switch_monitoring_diagnostics(coordinators, entry_id, requested_
         return {"result": error}
     # Avoid simultaneous automatic and manual standard monitoring scans.
     # No coordinator state is modified by this request.
-    if coordinator._snmp_scan_lock.locked():
+    if coordinator.snmp_topology_pending() or coordinator._snmp_scan_lock.locked():
         return {"result": "snmp_busy"}
     async with coordinator._snmp_scan_lock:
+        if coordinator.snmp_topology_pending():
+            return {"result": "snmp_busy"}
         try:
             result = await asyncio.to_thread(lambda: asyncio.run(_read_monitoring(ip, settings)))
         except Exception:

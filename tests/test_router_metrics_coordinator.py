@@ -1,0 +1,64 @@
+"""Router metric reads and publication must not wait on host presence."""
+import ast
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
+TREE = ast.parse((ROOT / "router_metrics_coordinator.py").read_text())
+
+
+class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        cls = next(n for n in TREE.body if isinstance(n, ast.ClassDef))
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_update_data")
+        ns = {"asyncio": asyncio, "_LOGGER": Mock()}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<metrics>", "exec"), ns)
+        self.update = ns[fn.name]
+        self.client = SimpleNamespace(get_router_metrics=Mock(), router_metrics={"uptime": 1})
+        self.diagnostics = Mock()
+        self.parent = SimpleNamespace(client=self.client, _optional_slots=asyncio.Semaphore(2),
+                                      refresh_diagnostics=self.diagnostics)
+        self.coordinator = SimpleNamespace(parent=self.parent,
+            hass=SimpleNamespace(async_add_executor_job=AsyncMock(return_value={"uptime": 2})))
+
+    async def test_publish_only_current_observations(self):
+        self.assertEqual(await self.update(self.coordinator), {"uptime": 2})
+        self.assertEqual(self.client.router_metrics, {"uptime": 2})
+        self.coordinator.hass.async_add_executor_job.assert_awaited_once_with(self.client.get_router_metrics)
+        self.diagnostics.optional_finish.assert_called_once_with("router_metrics", "completed")
+
+    async def test_failed_or_empty_reads_clear_old_measurements(self):
+        self.coordinator.hass.async_add_executor_job.side_effect = OSError("timeout")
+        self.assertEqual(await self.update(self.coordinator), {})
+        self.assertEqual(self.client.router_metrics, {})
+        self.diagnostics.optional_finish.assert_called_with("router_metrics", "failed")
+        self.coordinator.hass.async_add_executor_job.side_effect = None
+        self.coordinator.hass.async_add_executor_job.return_value = {}
+        self.assertEqual(await self.update(self.coordinator), {})
+        self.diagnostics.optional_finish.assert_called_with("router_metrics", "no_observations")
+
+    async def test_cancellation_does_not_publish(self):
+        self.coordinator.hass.async_add_executor_job.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.update(self.coordinator)
+        self.assertEqual(self.client.router_metrics, {"uptime": 1})
+        self.diagnostics.optional_finish.assert_called_once_with("router_metrics", "cancelled")
+
+    def test_initial_refresh_is_entry_owned_and_nonblocking(self):
+        fn = next(n for n in TREE.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "async_start_router_monitoring")
+        ns = {"DOMAIN": "test"}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<setup>", "exec"), ns)
+        entry = SimpleNamespace(async_on_unload=Mock(), async_create_background_task=Mock())
+        c = SimpleNamespace(async_add_listener=Mock(return_value="remove"),
+                            async_request_refresh=Mock(return_value="refresh"))
+        listener = Mock()
+        ns[fn.name](None, entry, SimpleNamespace(router_monitoring=c), listener)
+        c.async_add_listener.assert_called_once_with(listener)
+        entry.async_on_unload.assert_called_once_with("remove")
+        entry.async_create_background_task.assert_called_once_with(
+            None, "refresh", "test_router_metrics_initial", eager_start=False)

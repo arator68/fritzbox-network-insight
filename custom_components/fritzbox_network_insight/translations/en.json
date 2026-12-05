@@ -165,11 +165,14 @@
       "discovery_timestamp": {
         "name": "Last device discovery"
       },
+      "host_update_timestamp": {
+        "name": "Last device update"
+      },
       "startup_duration": {
         "name": "Last setup duration"
       },
       "refresh_tr064": {
-        "name": "Last TR-064 scan"
+        "name": "Last device update (TR-064)"
       },
       "refresh_mesh": {
         "name": "Last mesh refresh"
@@ -420,7 +423,9 @@
       "snmp_encryption": "Encryption failed.",
       "snmp_unknown_user": "Unknown SNMP user.",
       "snmp_timeout": "No SNMP response.",
-      "snmp_protocol_error": "SNMP protocol or local library error."
+      "snmp_protocol_error": "SNMP protocol or local library error.",
+      "snmp_busy": "SNMP is busy or a topology refresh has priority. Please try again.",
+      "snmp_target_changed": "The device or SNMP configuration has changed or is no longer available. Please select it again."
     },
     "abort": {
       "no_devices": "No devices available."
@@ -468,6 +473,42 @@
     }
   },
   "services": {
+    "rmon_cached_history": {
+      "name": "Cached RMON history",
+      "description": "Read the integration's cached RMON history without sending SNMP requests.",
+      "fields": {
+        "if_index": {
+          "name": "Interface index",
+          "description": "Optional observed ifIndex. Prepared history for this port."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known SNMPv3-enabled switch."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    },
+    "rmon_diagnostics": {
+      "name": "RMON history diagnostics",
+      "description": "Read available RMON history controls and sample previews once. Does not enable or configure RMON.",
+      "fields": {
+        "if_index": {
+          "name": "Interface index",
+          "description": "Optional observed ifIndex. Prepared history for this port."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known SNMPv3-enabled switch."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    },
     "switch_monitoring_diagnostics": {
       "name": "Switch monitoring diagnostics",
       "description": "Read standard SNMP counters and interface properties once from a configured SNMPv3 device. No sensor creation, topology changes or periodic polling.",
@@ -481,6 +522,14 @@
           "description": "Required if multiple FRITZ!Box entries are loaded."
         }
       }
+    }
+  },
+  "exceptions": {
+    "snmp_busy": {
+      "message": "SNMP is busy or a topology refresh has priority. Please try again."
+    },
+    "snmp_target_changed": {
+      "message": "The device or SNMP configuration has changed or is no longer available. Please select it again."
     }
   }
 }

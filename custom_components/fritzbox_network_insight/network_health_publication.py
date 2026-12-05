@@ -1,0 +1,144 @@
+"""Passive Network Health publication, separate from topology and polling."""
+from copy import deepcopy
+from datetime import datetime, timezone
+from time import monotonic
+import logging
+from collections.abc import Mapping
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import callback
+
+from .const import DOMAIN
+from .network_center_publication import NetworkCenterHub
+from .network_center_view import _signal
+from .network_health_view import build_health_view, build_link_health
+from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
+from .network_health_freshness import build_freshness
+from .network_health_topology import TopologyConflictCache, build_topology_health
+from .network_health_rmon import build_rmon_health
+from .network_health_history import collect_observations
+from .network_health_history_store import HealthHistoryStore
+from .rmon_cache import MAX_CACHE_AGE
+from .router_device import router_mac
+
+_LOGGER = logging.getLogger(__name__)
+HEALTH_HUB = "_fritzbox_network_insight_health_hub"
+
+
+def build_snapshot(coordinator, topology_cache=None, history_store=None):
+    hosts = coordinator.data or {}
+    scan_ok = coordinator.last_update_success is True
+    signals = {}
+    if scan_ok:
+        for mac, host in hosts.items():
+            if (host.get("status_active", host.get("active")) is True
+                    and str(host.get("interface_type") or "").strip().lower()
+                    in {"802.11", "wlan", "wifi", "wi-fi"}):
+                signals[mac] = _signal(coordinator.get_device_wlan_view(mac).get("rows", []))
+    configured = coordinator.entry.options.get("snmp_devices", {})
+    enabled = {mac for mac, settings in configured.items()
+               if isinstance(settings, Mapping) and settings.get("enabled", True)} if isinstance(configured, Mapping) else set()
+    monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
+    monitoring = (monitor.data or {}) if monitor is not None and monitor.last_update_success else {}
+    health = build_health_view(
+        hosts, coordinator.refresh_diagnostics.records, signals,
+        router=router_mac(coordinator, coordinator.entry), scan_ok=scan_ok,
+        enabled_snmp=enabled, monitoring=monitoring,
+    )
+    health["freshness"] = build_freshness(hosts, coordinator.refresh_diagnostics.records,
+                                          enabled, datetime.now(timezone.utc))
+    health["link_stability"] = build_link_health(
+        hosts, monitoring, enabled, scan_ok, window_seconds=LINK_WINDOW_SECONDS,
+        warning_changes=LINK_WARNING_CHANGES)
+    try:
+        cache = topology_cache if topology_cache is not None else TopologyConflictCache()
+        health["topology_conflicts"] = cache.project(coordinator, hosts, health["freshness"], scan_ok)
+    except Exception:
+        # A diagnostic projection must not suppress the other health sections.
+        _LOGGER.exception("Network Health topology conflict projection failed")
+        health["topology_conflicts"] = build_topology_health(hosts, None, health["freshness"], scan_ok)
+    try:
+        health["rmon_utilization"] = build_rmon_health(
+            hosts, monitoring, enabled, scan_ok, getattr(coordinator, "rmon_cache", None),
+            now_mono=monotonic(), now_ms=int(datetime.now(timezone.utc).timestamp() * 1000),
+            control_max_age=MAX_CACHE_AGE)
+    except Exception:
+        # Keep unrelated health sections available if the cache cannot be projected.
+        _LOGGER.exception("Network Health RMON utilization projection failed")
+        health["rmon_utilization"] = build_rmon_health(
+            hosts, {}, enabled, False, None, now_mono=0, now_ms=0,
+            control_max_age=MAX_CACHE_AGE)
+    if history_store is not None:
+        try:
+            health["history"] = history_store.observe(
+                collect_observations(health, signals), datetime.now(timezone.utc))
+        except Exception:
+            _LOGGER.exception("Network Health history publication failed")
+    return {"network_health": health}
+
+
+class NetworkHealthHub(NetworkCenterHub):
+    """Own independent cache and listeners; reuse tested subscription lifecycle."""
+
+    def __init__(self, hass):
+        super().__init__(hass)
+        self.history_stores = {}
+
+    async def async_remove(self, entry_id):
+        self.remove(entry_id)
+        store = self.history_stores.pop(entry_id, None)
+        if store is not None:
+            await store.async_flush()
+
+    def add(self, coordinator, history_store):
+        entry_id = coordinator.entry.entry_id
+        self.remove(entry_id, notify=False)
+        self.history_stores[entry_id] = history_store
+        topology_cache = TopologyConflictCache()
+
+        @callback
+        def publish():
+            try:
+                snapshot = deepcopy(build_snapshot(coordinator, topology_cache, history_store))
+            except Exception:
+                _LOGGER.exception("Network Health snapshot publication failed")
+                snapshot = {"error": "missing_data"}
+            if self.snapshots.get(entry_id) != snapshot:
+                self.snapshots[entry_id] = snapshot
+                self._notify()
+
+        unsubscribers = [coordinator.async_add_listener(publish)]
+        monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
+        if monitor is not None:
+            unsubscribers.append(monitor.async_add_listener(publish))
+
+        def unsubscribe():
+            for remove in unsubscribers:
+                remove()
+
+        self._listeners[entry_id] = unsubscribe
+        publish()
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/subscribe_network_health",
+    vol.Optional("entry_id"): str,
+})
+@callback
+def ws_subscribe_network_health(hass, connection, msg):
+    hub = hass.data[HEALTH_HUB]
+    connection.send_result(msg["id"])
+    connection.subscriptions[msg["id"]] = hub.subscribe(
+        msg.get("entry_id"), lambda snapshot: connection.send_event(msg["id"], snapshot))
+
+
+async def async_register_network_health(hass, coordinator):
+    hub = hass.data.get(HEALTH_HUB)
+    if hub is None:
+        hub = hass.data[HEALTH_HUB] = NetworkHealthHub(hass)
+        websocket_api.async_register_command(hass, ws_subscribe_network_health)
+    store = HealthHistoryStore(hass, coordinator.entry.entry_id)
+    await store.async_load()
+    hub.add(coordinator, store)
+    coordinator.entry.async_on_unload(lambda: hub.remove(coordinator.entry.entry_id))

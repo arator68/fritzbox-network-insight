@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. Version 0.2.0 is the first regular release candidate; until it is published, only use explicitly selected tested pre-releases. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.3.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -63,7 +63,27 @@ Known devices identified as switches with configured SNMPv3 access can be monito
 
 Physical ports are named compactly only when the evidence is sufficient; logical interfaces remain separate. Port measurements describe the interface, not necessarily an individual connected device. Missing or invalid rate inputs do not produce invented rates. A locally deferred poll may retain the last valid measurement for a bounded time with its original timestamp.
 
-The TP-Link TL-SG3428 has been tested in practice. Other compatible managed switches may work without manufacturer-specific code, but have not yet been individually verified. Availability of measurements depends on the device and supported MIBs.
+The TP-Link SG3428 and SG3210 have been tested in practice with the 0.3.0 development builds. Other compatible managed switches may work without manufacturer-specific code, but are not individually verified. Availability of measurements depends on the device and supported MIBs.
+
+## Switch Monitor and Network Health
+
+Both cards are included in version 0.3.0 and can be added independently to a dashboard.
+
+### Switch Monitor
+
+![Switch Monitor with port grid, traffic, port details and RMON history](docs/images/switch-monitor-sg3428.png)
+
+View physical ports, last observed LLDP neighbors and FDB reachability, RX/TX rates, port details and Recorder or RMON history. Deferred SNMP polls retain bounded last-valid port observations with a visible notice.
+
+[Switch Monitor setup and practical examples (SG3428 and SG3210)](docs/SWITCH_MONITOR_CARD.md)
+
+### Network Health
+
+![Network Health summary tiles](docs/images/health-overview.png)
+
+A read-only overview of infrastructure reachability, data-source results, Wi-Fi signal quality, port errors, data freshness, link stability, reported topology conflicts, sustained RMON utilization and persistent warning history. Configure overview tiles and details independently.
+
+[Network Health setup, interpretation and illustrated details](docs/NETWORK_HEALTH_CARD.md)
 
 ## What you get in Home Assistant
 
@@ -79,7 +99,7 @@ Use entities and attributes in dashboards, templates and automations. Individual
 
 A locally reachable FRITZ!Box with enabled TR-064 access and an authorized user is required. Additional sources are optional. Switch monitoring requires a compatible switch with a local read-only SNMPv3 user using authentication and encryption (authPriv). SNMPv1/v2c is not configured by the current integration.
 
-The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics and a dedicated graphical switch view are planned, not current features.
+The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics are not available. The Switch Monitor displays only observed physical interfaces.
 
 ## Installation and updates
 
@@ -92,13 +112,13 @@ Requires Home Assistant 2026.11 or later for the native Marketplace.
 
    `https://github.com/arator68/fritzbox-network-insight`
 
-3. Connect GitHub if prompted. For normal use, leave **Include pre-releases** disabled and select the published regular release. Enable pre-releases only if you deliberately want to test a development build. Until a regular release is published, no stable version is available.
+3. Connect GitHub if prompted. For normal use, leave **Include pre-releases** disabled and select the published regular release. Enable pre-releases only if you deliberately want to test a development build.
 4. Install the selected version and restart Home Assistant. For a new installation, add **FRITZ!Box Network Insight** under **Settings → Devices & services → Add integration** and configure the FRITZ!Box address and an authorized TR-064 user.
 5. Subsequent versions can be selected in Marketplace or under **Settings → Updates** after repository metadata is refreshed.
 
 Do not delete an existing integration or its devices and entities when adopting Marketplace. If the repository cannot be added or no suitable published release is offered, inspect the repository information and use the manual method below if an appropriate release asset exists. Do not install an arbitrary source snapshot.
 
-See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/MARKETPLACE_RELEASES.md) for details and current limitations. This is a custom repository, not a claim of listing in the official Marketplace or HACS default catalog.
+See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/main/docs/MARKETPLACE_RELEASES.md) for details and current limitations. This is a custom repository, not a claim of listing in the official Marketplace or HACS default catalog.
 
 ### Manual installation (fallback)
 
@@ -111,7 +131,7 @@ The release package includes the integration, card, translations and vendor data
 
 Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
 
-Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.2.0 is newer than 0.2.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
+Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.3.0 is newer than 0.3.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
 
 ## Configuration help
 
@@ -133,6 +153,8 @@ type: custom:fritz-network-insight-map-card
 
 Select the appropriate integration instance in the card editor when necessary. The card uses the integration's read-only topology data; no independent topology inference is performed in the frontend.
 
+The optional [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) and [Network Health](docs/NETWORK_HEALTH_CARD.md) guides explain their additional dashboard resources and visual editors.
+
 ## Development and quality checks
 
 - `develop`: current tested development line; successful validation of the current head publishes a versioned GitHub pre-release.
@@ -140,7 +162,7 @@ Select the appropriate integration instance in the card editor when necessary. T
 - `release/*`: frozen release candidates with full validation and installable CI artifacts; no automatic public release.
 - `main`: protected default branch for stable releases and public project metadata. Stable release drafts are prepared only by explicitly requested, validated workflows and require approval before publication.
 
-The [Validate workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) runs Python compilation, JavaScript syntax checks, the complete regression test suite and Hassfest. New tests are discovered automatically.
+The [Validate workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) runs Python compilation, JavaScript syntax checks, the complete regression test suite and Hassfest. New tests are discovered automatically. The independent HACS Validation workflow checks Marketplace metadata without ignored checks.
 
 Read the [development status](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/DEVELOPMENT_STATUS.md) for verified features, completed practical tests, limitations and remaining work.
 

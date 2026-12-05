@@ -144,6 +144,7 @@ async def purge_device_data(coordinator, macs):
             await coordinator.port_history_store.async_save(history)
         if filtered_telemetry != telemetry:
             await coordinator.switch_port_telemetry_store.async_save(filtered_telemetry)
+        await coordinator._dns_resolver.async_forget(macs)
         coordinator.device_identifications = identifications
         coordinator.discovery_summaries = summaries
         coordinator.topology_observations = lldp
@@ -167,7 +168,6 @@ async def purge_device_data(coordinator, macs):
     coordinator._port_status_monitor.forget(macs)
     coordinator._topology_refresh.forget(macs)
     coordinator.refresh_diagnostics.forget(macs)
-    coordinator._dns_resolver.forget(macs)
     # Force the next real discovery to replace old diagnostic snapshots.
     coordinator._mesh_last_attempt = 0.0
     coordinator._wlan_last_attempt = 0.0

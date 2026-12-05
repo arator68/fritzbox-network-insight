@@ -165,11 +165,14 @@
       "discovery_timestamp": {
         "name": "Letzte Geräteerkennung"
       },
+      "host_update_timestamp": {
+        "name": "Letzte Geräteaktualisierung"
+      },
       "startup_duration": {
         "name": "Letzte Initialisierungsdauer"
       },
       "refresh_tr064": {
-        "name": "Letzter TR-064-Scan"
+        "name": "Letzte Geräteaktualisierung (TR-064)"
       },
       "refresh_mesh": {
         "name": "Letzte Mesh-Aktualisierung"
@@ -420,7 +423,9 @@
       "snmp_encryption": "Verschlüsselung fehlgeschlagen.",
       "snmp_unknown_user": "SNMP-Benutzer unbekannt.",
       "snmp_timeout": "Keine SNMP-Antwort.",
-      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler."
+      "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler.",
+      "snmp_busy": "SNMP ist belegt oder eine Topologieabfrage hat Vorrang. Bitte erneut versuchen.",
+      "snmp_target_changed": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
@@ -468,6 +473,42 @@
     }
   },
   "services": {
+    "rmon_cached_history": {
+      "name": "Gespeicherter RMON-Verlauf",
+      "description": "Liest den zentral gespeicherten RMON-Verlauf ohne SNMP-Abfrage.",
+      "fields": {
+        "if_index": {
+          "name": "Schnittstellenindex",
+          "description": "Optionaler beobachteter ifIndex. Aufbereiteter Verlauf dieses Ports."
+        },
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse eines bekannten Switches mit aktiviertem SNMPv3."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrags-ID",
+          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        }
+      }
+    },
+    "rmon_diagnostics": {
+      "name": "RMON-Verlaufsdiagnose",
+      "description": "Verfügbare RMON-Verlaufskonfigurationen und Messwertvorschau einmalig auslesen. Keine Aktivierung oder Konfiguration von RMON.",
+      "fields": {
+        "if_index": {
+          "name": "Schnittstellenindex",
+          "description": "Optionaler beobachteter ifIndex. Aufbereiteter Verlauf dieses Ports."
+        },
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse eines bekannten Switches mit aktiviertem SNMPv3."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrags-ID",
+          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        }
+      }
+    },
     "switch_monitoring_diagnostics": {
       "name": "Switch-Überwachungsdiagnose",
       "description": "Standardisierte SNMP-Zähler und Schnittstelleneigenschaften eines konfigurierten SNMPv3-Geräts einmalig auslesen. Keine Sensoranlage, Topologieänderung oder regelmäßige Abfrage.",
@@ -481,6 +522,14 @@
           "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
         }
       }
+    }
+  },
+  "exceptions": {
+    "snmp_busy": {
+      "message": "SNMP ist belegt oder eine Topologieabfrage hat Vorrang. Bitte erneut versuchen."
+    },
+    "snmp_target_changed": {
+      "message": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
     }
   }
 }

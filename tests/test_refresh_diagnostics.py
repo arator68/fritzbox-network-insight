@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight/refresh_diagnostics.py"
 spec = importlib.util.spec_from_file_location("refresh_diagnostics_test", path)
@@ -62,3 +63,62 @@ class RefreshDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("last_completed", snapshot)
         tracker.finish("fdb", "switch")
         self.assertEqual(tracker.snapshot("fdb")["result"], "success")
+
+
+    def test_regular_cycle_timing_and_phase_copy(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("tr064")
+        tracker.finish("tr064")
+        with patch.object(module, "monotonic", return_value=100):
+            tracker.begin_cycle()
+            tracker.mark_cycle("tr064")
+        with patch.object(module, "monotonic", return_value=104):
+            tracker.mark_cycle("snmp_topology")
+        with patch.object(module, "monotonic", return_value=116):
+            tracker.finish_cycle("success")
+        cycle = tracker.snapshot("tr064")["refresh_cycle"]
+        self.assertEqual(cycle["duration_seconds"], 16)
+        self.assertEqual(cycle["phases_seconds"], {"tr064": 4, "snmp_topology": 12})
+        cycle["phases_seconds"]["tr064"] = 999
+        self.assertEqual(tracker.snapshot("tr064")["refresh_cycle"]["phases_seconds"]["tr064"], 4)
+        with patch.object(module, "monotonic", return_value=176):
+            tracker.begin_cycle()
+            tracker.finish_cycle("failed")
+        cycle = tracker.snapshot("tr064")["refresh_cycle"]
+        self.assertEqual(cycle["start_interval_seconds"], 76)
+        self.assertEqual(cycle["result"], "failed")
+
+
+    def test_optional_timing_does_not_change_main_cycle(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("tr064")
+        tracker.finish("tr064")
+        with patch.object(module, "monotonic", return_value=100):
+            tracker.begin_cycle()
+            tracker.mark_cycle("tr064")
+            tracker.optional_begin("wlan")
+        with patch.object(module, "monotonic", return_value=110):
+            tracker.finish_cycle("success")
+        with patch.object(module, "monotonic", return_value=130):
+            tracker.optional_finish("wlan", "completed")
+        snapshot = tracker.snapshot("tr064")
+        self.assertEqual(snapshot["refresh_cycle"]["duration_seconds"], 10)
+        self.assertEqual(snapshot["optional_refreshes"]["wlan"]["duration_seconds"], 30)
+        snapshot["optional_refreshes"]["wlan"]["result"] = "changed"
+        self.assertEqual(tracker.snapshot("tr064")["optional_refreshes"]["wlan"]["result"], "completed")
+
+
+    def test_snmp_activity_keeps_joint_and_independent_records_separate(self):
+        tracker = module.RefreshDiagnostics()
+        tracker.attempt("tr064")
+        tracker.finish("tr064")
+        tracker.record_snmp_activity("joint", "switch", shared_if_mib_columns=5,
+                                     shared_column_results={"oid": "ok"})
+        tracker.record_snmp_activity("monitoring", "switch", mode="independent")
+        rows = tracker.snapshot("tr064")["snmp_activity"]
+        self.assertEqual(rows["joint"]["switch"]["shared_if_mib_columns"], 5)
+        rows["joint"]["switch"]["shared_column_results"]["oid"] = "changed"
+        self.assertEqual(tracker.snapshot("tr064")["snmp_activity"]["joint"]["switch"]
+                         ["shared_column_results"]["oid"], "ok")
+        tracker.forget({"switch"})
+        self.assertEqual(tracker.snapshot("tr064")["snmp_activity"]["joint"], {})

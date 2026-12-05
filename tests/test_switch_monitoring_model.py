@@ -92,6 +92,43 @@ class CounterTests(unittest.TestCase):
                                        if_connector_present=connector))
             self.assertEqual(row["interface_scope"], expected)
 
+    def test_conflicting_connector_without_corroboration_is_not_physical(self):
+        # Observed on a logical Ethernet interface: both type and connector
+        # report physical, but speed values contradict one another.
+        row = self.row(None, sample(10, 1, 1, if_name="Vlan-interface1",
+            if_description="Vlan-interface1", if_high_speed_mbps=0,
+            if_speed_bps=1_000_000_000, dot3_duplex_status=None))
+        self.assertEqual(row["interface_scope"], "unknown")
+        self.assertEqual(row["interface_scope_source"], "conflicting_speed_without_corroboration")
+        self.assertTrue(row["if_connector_present"])
+        self.assertEqual(row["reported_speed_bps"], 1_000_000_000)
+        # Renaming the interface cannot change the result.
+        row["if_name"] = "arbitrary-label"
+        self.assertEqual(m.interface_classification(row)[0], "unknown")
+        self.assertEqual(m.interface_labels({1: row})[1][0], "switch_if_status")
+
+    def test_explicit_logical_if_type_overrides_connector(self):
+        for kind in (24, 53, 131, 135, 136, 161):
+            row = self.row(None, sample(10, 1, 1, if_type=kind))
+            self.assertEqual(row["interface_scope"], "no_physical_connector")
+            self.assertEqual(row["interface_scope_source"], "if_type_logical")
+
+    def test_bridge_mapping_retains_idle_physical_port_with_speed_conflict(self):
+        row = self.row(None, sample(10, 1, 1, if_high_speed_mbps=0,
+            if_speed_bps=1_000_000_000, dot3_duplex_status=None,
+            if_oper_status="down", bridge_port_numbers=[6]))
+        self.assertEqual(row["interface_scope"], "physical_connector")
+        self.assertEqual(row["interface_scope_source"], "connector_and_bridge_port")
+
+    def test_etherlike_corroboration_and_zero_speed_when_down(self):
+        for changes in ({"dot3_fcs_errors": "0"}, {"dot3_duplex_status": "full"}):
+            row = self.row(None, sample(10, 1, 1, if_high_speed_mbps=0,
+                if_speed_bps=1_000_000_000, **({"dot3_duplex_status": None} | changes)))
+            self.assertEqual(row["interface_scope_source"], "connector_and_etherlike")
+        row = self.row(None, sample(10, 1, 1, if_high_speed_mbps=0,
+            if_speed_bps=0, if_oper_status="down", dot3_duplex_status=None))
+        self.assertEqual(row["interface_scope"], "physical_connector")
+
     def test_history_isolated_by_mac_and_generation(self):
         h = m.CounterHistory()
         h.observe("A", "ip1", sample(10, 10, 10))

@@ -51,6 +51,19 @@ def setup_fixture(records, host, rows, metadata=None):
         refresh_diagnostics=SimpleNamespace(snapshot=lambda source: None),
         last_update_success=True,
     )
+    # Simulate the coordinator publication, not recalculation by sensor getters.
+    published = {}
+    def publish():
+        published.clear()
+        for mac, row in coordinator.data.items():
+            observations = coordinator.device_details.get(mac) or []
+            selected = {key: value for key in metrics.WLAN_METRICS
+                        if is_wlan(row) and row.get("active") is True
+                        and (value := metrics.metric_observation(observations, key)) is not None}
+            published[mac] = {"rows": observations, "metrics": selected,
+                              "metadata": metadata or {}}
+    coordinator.get_device_wlan_view = lambda mac: published.get(mac, {})
+    publish()
     coordinator.async_add_listener = Mock(return_value=lambda: None)
     entry = SimpleNamespace(entry_id="entry", async_on_unload=Mock())
     registry = SimpleNamespace(async_remove=Mock())
@@ -73,10 +86,11 @@ def setup_fixture(records, host, rows, metadata=None):
         migrate_legacy_status_entity_id=lambda *args, **kwargs: None,
         migrate_legacy_device_entity_id=lambda *args, **kwargs: None,
         async_setup_switch_monitoring=lambda *args: None,
+        async_start_router_monitoring=lambda *args: None,
     )
     for name in ("FritzBoxDeviceCountSensor", "FritzBoxTopologySensor", "FritzBoxFdbTopologySensor",
                  "FritzBoxCombinedTopologySensor", "ManualDiscoveryResultSensor", "DiscoveryTimestampSensor",
-                 "FritzBoxHostStatusSensor", "FritzBoxDeviceConnectionSensor"):
+                 "FritzBoxHostStatusSensor", "FritzBoxDeviceConnectionSensor", "FritzBoxHostUpdateTimestampSensor"):
         ns[name] = dummy
     names = {"async_setup_entry", "FritzBoxWlanMetricSensor", "FritzBoxWlanConnectionSensor"}
     nodes = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
@@ -85,6 +99,7 @@ def setup_fixture(records, host, rows, metadata=None):
     import asyncio
     asyncio.run(ns["async_setup_entry"](SimpleNamespace(data={DOMAIN: {"entry": coordinator}}), entry, add))
     def refresh():
+        publish()
         coordinator.async_add_listener.call_args.args[0]()
     def sensors():
         return {entity._attr_unique_id: entity for entity in added if hasattr(entity, "_attr_unique_id")}

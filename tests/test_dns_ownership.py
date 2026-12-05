@@ -3,7 +3,9 @@ import ast
 import importlib.util
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
+from copy import deepcopy
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "custom_components/fritzbox_network_insight"
@@ -167,3 +169,106 @@ class DnsResolverTests(IsolatedAsyncioTestCase):
         hosts = await self.enrich({A: host(A), B: host(B, OTHER)})
         self.assertIsNone(hosts[A]["dns_name"])
         self.assertEqual(hosts[B]["dns_name"], "other.example.test")
+
+
+class PersistentDnsTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.data = None
+        async def load():
+            return deepcopy(self.data)
+        async def save(data):
+            self.data = deepcopy(data)
+        self.store = SimpleNamespace(async_load=AsyncMock(side_effect=load),
+                                     async_save=AsyncMock(side_effect=save))
+        self.hass = FakeHass()
+        self.hass.answers[IP] = "notebook.example.test"
+        self.resolver = dns.DnsIdentityResolver(self.store)
+
+    async def test_offline_and_restart_keep_display_name_not_current_dns(self):
+        online = {A: host(A, name="notebook-example-test")}
+        await self.resolver.async_enrich(self.hass, online)
+        self.assertEqual(online[A]["display_name"], "notebook.example.test")
+        self.assertEqual(online[A]["display_name_source"], "dns_current")
+        offline = {A: host(A, active=False, name="notebook-example-test")}
+        await self.resolver.async_enrich(self.hass, offline)
+        self.assertIsNone(offline[A]["dns_name"])
+        self.assertEqual(offline[A]["last_verified_dns_name"], "notebook.example.test")
+        self.assertEqual(offline[A]["display_name"], "notebook.example.test")
+        self.assertEqual(offline[A]["display_name_source"], "dns_last_verified")
+        self.assertEqual(offline[A]["name"], "notebook-example-test")
+        restart = dns.DnsIdentityResolver(self.store)
+        await restart.async_enrich(self.hass, offline)
+        self.assertEqual(offline[A]["display_name"], "notebook.example.test")
+        self.assertIsNone(offline[A]["dns_name"])
+        self.assertEqual(self.hass.calls, [IP])
+        self.store.async_save.assert_awaited_once()
+
+    async def test_rename_and_new_ip_update_same_mac(self):
+        await self.resolver.async_enrich(self.hass, {A: host(A)})
+        self.hass.answers[OTHER] = "renamed.example.test"
+        moved = {A: host(A, OTHER)}
+        await self.resolver.async_enrich(self.hass, moved)
+        self.assertEqual(moved[A]["display_name"], "renamed.example.test")
+        self.assertEqual(self.data["by_mac"], {A: "renamed.example.test"})
+
+    async def test_ip_reuse_after_restart_does_not_transfer_stale_ptr(self):
+        await self.resolver.async_enrich(self.hass, {A: host(A)})
+        restart = dns.DnsIdentityResolver(self.store)
+        self.hass.answers[IP] = "NOTEBOOK.example.test."
+        hosts = {A: host(A, active=False), B: host(B, name="new-device")}
+        await restart.async_enrich(self.hass, hosts)
+        self.assertIsNone(hosts[B]["dns_name"])
+        self.assertIsNone(hosts[B]["last_verified_dns_name"])
+        self.assertEqual(hosts[B]["display_name"], "new-device")
+        self.assertEqual(hosts[A]["display_name"], "notebook.example.test")
+        self.hass.answers[IP] = "new.example.test"
+        await restart.async_enrich(self.hass, hosts)
+        self.assertEqual(hosts[B]["display_name"], "new.example.test")
+        self.assertEqual(hosts[A]["display_name"], "notebook.example.test")
+
+    async def test_never_verified_offline_device_has_original_name(self):
+        hosts = {A: host(A, active=False, name="unknown-example-test")}
+        await self.resolver.async_enrich(self.hass, hosts)
+        self.assertEqual(hosts[A]["display_name"], "unknown-example-test")
+        self.assertIsNone(hosts[A]["last_verified_dns_name"])
+        self.assertEqual(self.hass.calls, [])
+        self.store.async_save.assert_not_awaited()
+
+    async def test_removal_deletes_display_history_but_keeps_stale_ptr_guard(self):
+        await self.resolver.async_enrich(self.hass, {A: host(A)})
+        await self.resolver.async_forget({A})
+        self.assertEqual(self.data["by_mac"], {})
+        self.assertEqual(self.data["by_ip"][IP][0], A)
+        restart = dns.DnsIdentityResolver(self.store)
+        hosts = {A: host(A, active=False, name="old-label"), B: host(B, name="new-label")}
+        await restart.async_enrich(self.hass, hosts)
+        self.assertEqual(hosts[A]["display_name"], "old-label")
+        self.assertEqual(hosts[B]["display_name"], "new-label")
+        self.assertIsNone(hosts[B]["dns_name"])
+
+    async def test_load_failure_does_not_overwrite_guard_or_query_dns(self):
+        self.store.async_load.side_effect = OSError("disk unavailable")
+        hosts = {A: host(A, name="original")}
+        await self.resolver.async_enrich(self.hass, hosts)
+        self.assertEqual(hosts[A]["display_name"], "original")
+        self.assertIsNone(hosts[A]["dns_name"])
+        self.assertEqual(self.hass.calls, [])
+        self.store.async_save.assert_not_awaited()
+
+    async def test_save_failure_retries_without_another_dns_lookup(self):
+        self.store.async_save.side_effect = OSError("disk unavailable")
+        await self.resolver.async_enrich(self.hass, {A: host(A)})
+        self.store.async_save.side_effect = None
+        hosts = {A: host(A, active=False)}
+        await self.resolver.async_enrich(self.hass, hosts)
+        self.assertEqual(hosts[A]["display_name"], "notebook.example.test")
+        self.assertEqual(self.store.async_save.await_count, 2)
+        self.assertEqual(self.hass.calls, [IP])
+
+    def test_sanitize_invalid_history(self):
+        names, guards = dns._restore_history({
+            "by_mac": {A: "valid.example.test", B: 123, "invalid": "bad.test", C: "bad name"},
+            "by_ip": {IP: [A, "VALID.example.test."], OTHER: ["bad-mac", "bad.test"], "invalid": [A, "valid.test"]},
+        })
+        self.assertEqual(names, {A: "valid.example.test"})
+        self.assertEqual(guards, {IP: (A, "valid.example.test")})

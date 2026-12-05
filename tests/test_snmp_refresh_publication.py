@@ -159,7 +159,7 @@ class SnmpRefreshPublicationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_automatic_scan_defers_publication(self):
         fn = next(n for n in self.cls.body if isinstance(n, ast.AsyncFunctionDef)
-                  and n.name == "_async_refresh_snmp_topology")
+                  and n.name == "_async_apply_automatic_snmp")
         calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Attribute)
                  and node.func.attr == "async_record_manual_discovery"]

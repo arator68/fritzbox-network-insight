@@ -6,6 +6,7 @@ import ipaddress
 import json
 from collections.abc import Mapping
 from typing import Any
+from time import monotonic
 
 from . import DiscoveryEvidence
 from ..device_status import SnmpResponse
@@ -13,7 +14,10 @@ from .entity_mib import async_read_entity_identity
 from .standard_identity import async_read_standard_identity
 from .lldp import async_read_lldp
 from .fdb import async_read_fdb
-from .port_telemetry import async_read_port_telemetry
+from .port_telemetry import async_read_if_names, async_read_port_telemetry
+from .snmp_columns import COLUMN_STATS, JointColumns
+from .switch_monitoring import async_monitor_session
+from ..switch_monitoring_model import epoch_valid
 
 SYS_DESCR = "1.3.6.1.2.1.1.1.0"
 SYS_OBJECT_ID = "1.3.6.1.2.1.1.2.0"
@@ -30,6 +34,9 @@ class SnmpDiscoveryAdapter:
         self.results: dict[str, dict[str, str]] = {}
         self.responses: dict[str, SnmpResponse] = {}
         self.progress: dict[str, dict[str, str]] = {}
+        self.monitoring_requested = False
+        self.monitoring_snapshot = None
+        self.scan_diagnostics = {}
 
     async def async_discover(
         self, host: Mapping[str, Any]
@@ -52,6 +59,20 @@ class SnmpDiscoveryAdapter:
     async def _async_discover_worker(
         self, host: Mapping[str, Any], *, topology_only: bool = False
     ) -> DiscoveryEvidence | None:
+        mac = str(host.get("mac") or "").upper()
+        stats = {"mode": "joint" if self.monitoring_requested and not topology_only
+                 else "event" if topology_only else "topology",
+                 "topology_getnext_fallbacks": 0, "monitoring_bulk_fallbacks": 0}
+        started = monotonic()
+        token = COLUMN_STATS.set(stats)
+        try:
+            return await self._async_discover_measured(host, topology_only=topology_only, stats=stats)
+        finally:
+            stats["worker_seconds"] = round(monotonic() - started, 3)
+            self.scan_diagnostics[mac] = dict(stats)
+            COLUMN_STATS.reset(token)
+
+    async def _async_discover_measured(self, host, *, topology_only, stats):
         mac = str(host.get("mac") or "").upper()
         progress = {"phase": "validation"}
         self.progress[mac] = progress
@@ -91,6 +112,9 @@ class SnmpDiscoveryAdapter:
             )
             # Lazy MIB loading in get_cmd/walk_cmd is also on this worker.
             engine = SnmpEngine()
+            joint = None
+            monitor_task = None
+            shared_names = None
             try:
                 progress["phase"] = "system_oids"
                 error_indication, error_status, _, var_binds = await asyncio.wait_for(
@@ -114,21 +138,73 @@ class SnmpDiscoveryAdapter:
                 response = SnmpResponse.observed(str(ip))
                 lldp_diagnostics: dict[str, Any] = {}
                 progress["phase"] = "topology_walks" if topology_only else "discovery_walks"
+                # One fresh ifName walk per authenticated discovery session.
+                # Never reuse a previous scan or another switch's identities.
+                if self.monitoring_requested and not topology_only:
+                    joint = JointColumns()
+                    ready = asyncio.Event()
+
+                    async def monitor():
+                        monitor_started = monotonic()
+                        try:
+                            snapshot = await asyncio.wait_for(
+                                async_monitor_session(engine, user, target, joint=joint,
+                                                      columns_ready=ready), timeout=10)
+                            stats["monitoring_result"] = snapshot.get("result")
+                            return snapshot
+                        except TimeoutError:
+                            stats["monitoring_result"] = "timeout"
+                            return None
+                        except Exception:
+                            stats["monitoring_result"] = "failed"
+                            return None
+                        finally:
+                            stats["monitoring_seconds"] = round(monotonic() - monitor_started, 3)
+                            ready.set()
+
+                    monitor_task = asyncio.create_task(monitor())
+                    # The shared measurements must start after monitoring's
+                    # initial uptime sample, within the same measurement epoch.
+                    await ready.wait()
+                topology_started = monotonic()
+                bulk_reader = joint.read if joint is not None else None
+                shared_names = asyncio.create_task(
+                    async_read_if_names(engine, user, target, bulk_reader=bulk_reader))
                 if topology_only:
                     fdb, ports = await asyncio.gather(
-                        async_read_fdb(engine, user, target),
-                        async_read_port_telemetry(engine, user, target),
+                        async_read_fdb(engine, user, target, shared_names=shared_names, bulk_reader=bulk_reader),
+                        async_read_port_telemetry(engine, user, target, shared_names=shared_names, bulk_reader=bulk_reader),
                     )
                     neighbors, identity, standard_identity = [], {}, {}
                 else:
                     neighbors, fdb, ports, identity, standard_identity = await asyncio.gather(
                         async_read_lldp(engine, user, target, lldp_diagnostics),
-                        async_read_fdb(engine, user, target),
-                        async_read_port_telemetry(engine, user, target),
+                        async_read_fdb(engine, user, target, shared_names=shared_names, bulk_reader=bulk_reader),
+                        async_read_port_telemetry(engine, user, target, shared_names=shared_names, bulk_reader=bulk_reader),
                         async_read_entity_identity(engine, user, target),
                         async_read_standard_identity(engine, user, target),
                     )
+                stats["topology_walk_seconds"] = round(monotonic() - topology_started, 3)
+                stats["fdb_read"] = fdb.get("diagnostics", {})
+                if monitor_task is not None:
+                    snapshot = await monitor_task
+                    if (snapshot is not None and snapshot.get("result") == "ok"
+                            and epoch_valid(snapshot)):
+                        snapshot["shared_if_mib_columns"] = len(
+                            joint.reused & joint.sample_times.keys())
+                        self.monitoring_snapshot = snapshot
+                    stats["monitoring_snapshot_valid"] = self.monitoring_snapshot is not None
             finally:
+                for task in (monitor_task, shared_names):
+                    if task is not None and not task.done():
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+                if joint is not None:
+                    await joint.close()
+                    stats["shared_if_mib_columns"] = len(joint.reused & joint.sample_times.keys())
+                    stats["shared_column_attempts"] = len(joint.read_results)
+                    stats["shared_column_results"] = dict(joint.read_results)
+                    stats["shared_column_read_seconds_sum"] = round(sum(joint.read_durations.values()), 3)
                 engine.close_dispatcher()
             progress["phase"] = "encode_results"
             self.results[mac] = {
