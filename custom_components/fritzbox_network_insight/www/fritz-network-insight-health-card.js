@@ -25,8 +25,8 @@
     TEXT[l].port_errors=PORT_TEXT[l].title;
   }
   const FRESH_TEXT={
-    de:{title:"Datenaktualität",fresh:"Aktuell",stale:"Veraltet",pending:"Abfrage läuft",unknown:"Unbekannt",empty:"Keine Beobachtungen",limit:"Warngrenze",scope:"Letzte erfolgreiche Beobachtung je Ziel · Bewertung bei vorhandenen Aktualisierungen",minute:"Min."},
-    en:{title:"Data freshness",fresh:"Current",stale:"Stale",pending:"Query pending",unknown:"Unknown",empty:"No observations",limit:"Warning threshold",scope:"Last successful observation per target · assessed on existing updates",minute:"min"}
+    de:{title:"Datenaktualität",fresh:"Aktuell",stale:"Veraltet",pending:"Abfrage läuft",unknown:"Unbekannt",empty:"Keine Beobachtungen",limit:"Warngrenze",result:"Letzte Abfrage",scope:"Letzte erfolgreiche Beobachtung je Ziel · Bewertung bei vorhandenen Aktualisierungen",minute:"Min."},
+    en:{title:"Data freshness",fresh:"Current",stale:"Stale",pending:"Query pending",unknown:"Unknown",empty:"No observations",limit:"Warning threshold",result:"Latest query",scope:"Last successful observation per target · assessed on existing updates",minute:"min"}
   };
   for(const l of ["de","en"]){
     EDITOR_TEXT[l].show_freshness_tile=FRESH_TEXT[l].title;
@@ -130,7 +130,7 @@
             const source=t(x.source==="wlan"?"wlan_source":x.source==="fdb"?"fdb":x.source);
             const name=source+(x.target==="router"?"":" · "+esc(x.name));
             const state='<span class="result '+(x.status==="stale"?"warn":x.status==="fresh"?"ok":"neutral")+'">'+ft(x.status)+'</span>';
-            const note=[t("last")+": "+esc(this._date(x.last_success)),ft("limit")+": "+esc(x.limit_seconds/60)+" "+ft("minute"),x.pending&&x.status!=="pending"?ft("pending"):"",x.empty?ft("empty"):""].filter(Boolean).join(" · ");
+            const note=[t("last")+": "+esc(this._date(x.last_success)),ft("limit")+": "+esc(x.limit_seconds/60)+" "+ft("minute"),ft("result")+": "+t(x.result)].filter(Boolean).join(" · ");
             return row(name,state,note);
           }).join("");
           body+='<section><h3>'+ft("title")+'</h3><small>'+ft("scope")+'</small>'+(items||ft("unknown"))+'</section>';
