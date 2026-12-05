@@ -13,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
+from .snmp_scheduler import Job, Kind, Status
 from .rmon_cache import RmonCache
 from .switch_port_devices import PortDeviceProjection
 from .discovery.switch_monitoring import _read_monitoring, select_target
@@ -245,8 +246,38 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                             result="deferred", reason="topology_priority",
                             elapsed_seconds=round(monotonic()-lock_started, 3))
                     return self._deferred_snapshot(targets, revision)
-                samples.extend(await asyncio.gather(
-                    *(sample(mac, target) for mac, target in remaining.items())))
+                # During the migration the old guard still covers all readers.
+                # Dispatch only actual transport work; publication stays outside.
+                entries = list(remaining.items())
+                for offset in range(0, len(entries), MAX_PARALLEL_SWITCHES):
+                    batch = entries[offset:offset+MAX_PARALLEL_SWITCHES]
+                    async def read_group(group=batch):
+                        return await asyncio.gather(
+                            *(sample(mac, target) for mac, target in group))
+
+                    def current(group=batch):
+                        return (revision == self._revision
+                                and all(self.target(mac) == target
+                                        and mac not in self.parent.retired_macs
+                                        for mac, target in group))
+
+                    due = monotonic()
+                    outcome = await self.parent.snmp_dispatch.submit(Job(
+                        key=(Kind.MONITORING, revision, tuple(mac for mac, _ in batch)),
+                        kind=Kind.MONITORING,
+                        endpoints=tuple(str(target[0]) for _, target in batch),
+                        due=due, budget=32, operation=read_group,
+                        current=current, latest_start=due+SNMP_LOCK_WAIT))
+                    if outcome.status == Status.SUCCESS:
+                        samples.extend(outcome.value)
+                    elif outcome.status in {Status.TIMEOUT, Status.FAILED}:
+                        samples.extend((mac, target, {"result": "timeout" if
+                            outcome.status == Status.TIMEOUT else "snmp_error"})
+                            for mac, target in batch)
+                    else:
+                        # No successful current result is available for this
+                        # group; retain only the established bounded old data.
+                        return self._deferred_snapshot(targets, revision)
             finally:
                 lock.release()
         # A concurrent main scan might have removed or changed a target.
