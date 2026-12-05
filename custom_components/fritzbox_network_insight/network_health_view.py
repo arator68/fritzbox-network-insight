@@ -97,6 +97,47 @@ def build_port_health(hosts, monitoring, enabled_snmp, scan_ok):
             "items": items}
 
 
+def build_link_health(hosts, monitoring, enabled_snmp, scan_ok, *, window_seconds, warning_changes):
+    """Display observed physical link transitions, not a diagnosis of a bad cable."""
+    items = []
+    observed_switches = unknown_switches = 0
+    for mac in sorted(enabled_snmp):
+        host = hosts.get(mac, {})
+        if host.get("device_type") != "switch":
+            continue
+        snapshot = monitoring.get(mac, {})
+        if (not scan_ok or snapshot.get("result") not in {"ok", "partial"}
+                or snapshot.get("monitoring_refresh_status") != "observed"
+                or not snapshot.get("interfaces")):
+            unknown_switches += 1
+            continue
+        observed_switches += 1
+        for index, row in sorted(snapshot["interfaces"].items()):
+            if (row.get("interface_scope") != "physical_connector"
+                    or row.get("if_admin_status") == "down"):
+                continue
+            link = row.get("if_oper_status")
+            link = link if link in {"up", "down"} else None
+            observation = snapshot.get("port_link_stability", {}).get(index, {})
+            count, elapsed = observation.get("changes"), observation.get("observed_seconds")
+            valid = (row.get("if_admin_status") == "up" and link is not None
+                     and type(count) is int and count >= 0
+                     and type(elapsed) is int and 0 <= elapsed <= window_seconds)
+            status = ("warning" if count >= warning_changes else
+                      "ok" if elapsed >= window_seconds else "observing") if valid else "unknown"
+            items.append({"mac": mac, "name": host.get("display_name") or host.get("name") or mac,
+                          "if_index": index, "interface": row.get("if_name") or row.get("if_description") or str(index),
+                          "link": link, "status": status, "changes": count if valid else None,
+                          "observed_seconds": elapsed if valid else None,
+                          "last_change_observed_at": _stamp(observation.get("last_change_observed_at")) if valid else None,
+                          "observed_at": _stamp(snapshot.get("completed_at"))})
+    return {"total": len(items), "window_seconds": window_seconds, "warning_changes": warning_changes,
+            **{status: sum(x["status"] == status for x in items)
+               for status in ("warning", "ok", "observing", "unknown")},
+            "observed_switches": observed_switches, "unknown_switches": unknown_switches,
+            "items": items}
+
+
 def build_health_view(hosts, records, signals, *, router, scan_ok, enabled_snmp, monitoring=None):
     """No I/O, no inferred topology, no cumulative success-rate claim.
 
