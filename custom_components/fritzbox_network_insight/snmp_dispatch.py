@@ -1,21 +1,32 @@
 """Wake-driven adapter for the standalone SNMP scheduler.
 
-The dispatcher acquires the legacy transport guard for migrated operations.
-Callers must not hold that guard while submitting. Operations must not wait
-for the device lifecycle lock: callers apply results after receiving them.
-The guard remains for unmigrated readers.
+The dispatcher owns transport execution and periodic producer scheduling.
+Producers submit raw reads and apply results outside the dispatch pump.
+The optional guard is retained for isolated compatibility tests.
 """
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
+from math import floor, isfinite
 from time import monotonic
 
-from .snmp_scheduler import EndpointOwners, Job, Outcome, SnmpScheduler
+from .snmp_scheduler import EndpointOwners, Job, Outcome, PeriodicDue, SnmpScheduler
 
 # Only pending work needs a fallback wake (e.g. another entry releases an
 # endpoint). No periodic network activity is initiated by this driver.
 PENDING_RECHECK_SECONDS = 0.25
+
+
+@dataclass
+class _Producer:
+    cadence: PeriodicDue
+    operation: Callable
+    task: asyncio.Task | None = None
+    missed: int = 0
+    runs: int = 0
+    errors: int = 0
 
 
 class SnmpDispatch:
@@ -28,6 +39,77 @@ class SnmpDispatch:
         self._closed = False
         self._guard = guard
         self._clock = clock
+        self._producers: dict[str, _Producer] = {}
+        self._producer_timer = None
+
+    def register_periodic(self, name, interval, operation, *, immediate=False):
+        """One fixed-rate producer per source, anchored to the shared frame.
+
+        The operation may return a positive startup-only delay. Running
+        producers are never replayed or overlapped at missed ticks.
+        """
+        if self._closed or name in self._producers:
+            return
+        if not isfinite(interval) or interval <= 0:
+            raise ValueError("invalid producer interval")
+        now = self._clock()
+        next_due = self.core.anchor + (floor((now-self.core.anchor)/interval)+1)*interval
+        self._producers[name] = _Producer(PeriodicDue(
+            now if immediate else next_due, interval), operation)
+        self._arm_producers()
+
+    def request_periodic(self, name):
+        """Bring a source forward once (e.g. configuration or first targets)."""
+        producer = self._producers.get(name)
+        if self._closed or producer is None:
+            return
+        if producer.task is None or producer.task.done():
+            producer.cadence.next_due = min(producer.cadence.next_due, self._clock())
+            self._arm_producers()
+
+    def _arm_producers(self):
+        if self._producer_timer is not None:
+            self._producer_timer.cancel()
+            self._producer_timer = None
+        if self._closed or not self._producers:
+            return
+        due = min(row.cadence.next_due for row in self._producers.values())
+        self._producer_timer = asyncio.get_running_loop().call_later(
+            max(0, due-self._clock()), self._tick_producers)
+
+    def _tick_producers(self):
+        if self._closed:
+            return
+        now = self._clock()
+        for name, row in self._producers.items():
+            first = row.cadence.take_due(now)
+            if first is None:
+                continue
+            ticks = floor((now-first)/row.cadence.interval)+1
+            # Re-anchor even after a startup or explicit early request.
+            interval = row.cadence.interval
+            row.cadence.next_due = self.core.anchor + (
+                floor((now-self.core.anchor)/interval)+1)*interval
+            if row.task is not None and not row.task.done():
+                row.missed += ticks
+                continue
+            row.missed += ticks-1
+            row.runs += 1
+            row.task = self._create_task(self._run_producer(row))
+        self._arm_producers()
+
+    async def _run_producer(self, row):
+        try:
+            delay = await row.operation()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            row.errors += 1
+        else:
+            if (not self._closed and isinstance(delay, (int, float))
+                    and isfinite(delay) and delay > 0):
+                row.cadence.next_due = self._clock()+delay
+                self._arm_producers()
 
     async def submit(self, job: Job) -> Outcome:
         """Wait for a receipt; drain invalidated work before releasing caller guard.
@@ -101,7 +183,16 @@ class SnmpDispatch:
         """Close admission and await real completion before entry removal."""
         self._closed = True
         self._wake.set()
+        if self._producer_timer is not None:
+            self._producer_timer.cancel()
+            self._producer_timer = None
+        tasks = [row.task for row in self._producers.values()
+                 if row.task is not None and not row.task.done()]
+        for task in tasks:
+            task.cancel()
         await self.core.close()
+        if tasks:
+            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
         if self._pump is not None:
             # A config-entry task may already have been cancelled by HA.
             # gather consumes its terminal cancellation without suppressing
@@ -109,7 +200,15 @@ class SnmpDispatch:
             await asyncio.shield(asyncio.gather(self._pump, return_exceptions=True))
 
     def snapshot(self):
-        return self.core.snapshot()
+        result = self.core.snapshot()
+        now = self._clock()
+        result["periodic_sources"] = {name: {
+            "interval_seconds": row.cadence.interval,
+            "next_due_in_seconds": max(0, row.cadence.next_due-now),
+            "running": row.task is not None and not row.task.done(),
+            "runs": row.runs, "missed_ticks": row.missed, "errors": row.errors,
+        } for name, row in self._producers.items()}
+        return result
 
 
 async def async_drained_read(awaitable, timeout):
