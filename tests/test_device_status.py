@@ -135,7 +135,8 @@ class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock
         tree = ast.parse((path.parent / "discovery" / "manual.py").read_text())
         classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-        guard = __import__("runpy").run_path(str(path.parent / "discovery" / "snmp_guard.py"))
+        from test_snmp_guard import guard as guard_module
+        guard = vars(guard_module)
         ns = {"asyncio": asyncio, "dataclass": dataclass, "field": field,
               "Any": Any, "SnmpResponse": module.SnmpResponse,
               "DiscoveryAdapter": object, "SnmpDeferred": guard["SnmpDeferred"],
