@@ -1,4 +1,4 @@
-"""Manual SNMP operations use the same per-entry lock and topology priority."""
+"""Manual SNMP operations use the shared dispatcher and bounded admission."""
 import asyncio
 import importlib
 from pathlib import Path
@@ -14,6 +14,8 @@ package.__path__ = [str(ROOT)]
 sys.modules[PKG] = package
 guard = importlib.import_module(PKG + ".discovery.snmp_guard")
 manual = importlib.import_module(PKG + ".discovery.manual")
+scheduler = importlib.import_module(PKG + ".snmp_scheduler")
+dispatch = importlib.import_module(PKG + ".snmp_dispatch")
 discovery = importlib.import_module(PKG + ".discovery")
 MAC = "00:11:22:33:44:55"
 OTHER = "00:11:22:33:44:66"
@@ -28,20 +30,24 @@ class ManualSnmpTests(unittest.IsolatedAsyncioTestCase):
             entry=types.SimpleNamespace(options={"snmp_devices": {MAC: dict(self.settings)}}),
             snmp_topology_pending=Mock(return_value=False), _snmp_scan_lock=asyncio.Lock())
 
+        self.c.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(), guard=self.c._snmp_scan_lock)
+        self.addAsyncCleanup(self.c.snmp_dispatch.close)
+
     async def probe(self, operation, **kwargs):
         return await guard.async_guarded_snmp(
             self.c, MAC, self.host, self.settings, operation, **kwargs)
 
-    async def test_priority_and_changed_target_prevent_probe(self):
+    async def test_due_topology_does_not_skip_probe_and_changed_target_is_rejected(self):
         read = AsyncMock(return_value="ok")
-        self.c.snmp_topology_pending.side_effect = [False, True]
-        with self.assertRaises(guard.SnmpDeferred):
-            await self.probe(read)
-        self.c.snmp_topology_pending.side_effect = None
+        self.c.snmp_topology_pending.return_value = True
+        self.assertEqual(await self.probe(read), "ok")
+        read.assert_awaited_once()
+        read.reset_mock()
         self.c.data[MAC]["ip_address"] = "192.168.1.3"
         with self.assertRaises(guard.SnmpTargetChanged):
             await self.probe(read)
         read.assert_not_awaited()
+        self.c.snmp_topology_pending.assert_not_called()
         self.assertFalse(self.c._snmp_scan_lock.locked())
 
     async def test_busy_slot_returns_deferred_without_read(self):
@@ -122,11 +128,27 @@ class ManualSnmpTests(unittest.IsolatedAsyncioTestCase):
         ssdp = types.SimpleNamespace(name="ssdp", async_discover=AsyncMock(return_value=None))
         runner = manual.ManualDiscoveryRunner((ssdp, snmp), snmp_coordinator=self.c,
             snmp_devices=self.c.entry.options["snmp_devices"])
-        self.c.snmp_topology_pending.return_value = True
-        with self.assertRaises(guard.SnmpDeferred):
-            await runner.async_run(self.c.data, MAC)
+        async with self.c._snmp_scan_lock:
+            with patch.object(guard, "LOCK_WAIT", .02):
+                with self.assertRaises(guard.SnmpDeferred):
+                    await runner.async_run(self.c.data, MAC)
         snmp.async_discover.assert_not_awaited()
         self.c.entry.options["snmp_devices"][MAC]["enabled"] = False
         result = await runner.async_run(self.c.data, MAC)
         self.assertEqual(result.status, "no_response")
         snmp.async_discover.assert_not_awaited()
+
+
+    async def test_configuration_test_can_read_disabled_saved_target(self):
+        self.settings["enabled"] = False
+        self.c.entry.options["snmp_devices"][MAC]["enabled"] = False
+        read = AsyncMock(return_value="ok")
+        self.assertEqual(await self.probe(read, kind=scheduler.Kind.CONFIG_TEST, timeout=12), "ok")
+        self.assertIn("config_test", self.c.snmp_dispatch.snapshot()["last_by_kind"])
+
+    async def test_ambiguous_ip_never_reaches_transport(self):
+        self.c.data[OTHER] = {"mac": OTHER, "ip_address": self.host["ip_address"]}
+        read = AsyncMock()
+        with self.assertRaises(guard.SnmpTargetChanged):
+            await self.probe(read)
+        read.assert_not_awaited()
