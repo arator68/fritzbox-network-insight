@@ -51,6 +51,8 @@ Optional YAML configuration keys:
 | `show_freshness_details` | Datenaktualität-Details / Data freshness details |
 | `show_link_stability_tile` | Verbindungsstabilität / Link stability |
 | `show_link_stability_details` | Verbindungsstabilität-Details / Link stability details |
+| `show_topology_conflicts_tile` | Topologiekonflikte / Topology conflicts |
+| `show_topology_conflicts_details` | Topologiekonflikte-Details / Topology conflict details |
 
 Set any option to `false` to hide only that display area. Connection and
 missing-data messages remain visible irrespective of these settings.
@@ -92,3 +94,7 @@ The backend assesses the age of the last successful observation independently pe
 ## Link stability / Verbindungsstabilität
 
 The existing periodic switch monitoring supplies observed up/down transitions on verified physical ports with administrative status up. A warning means at least three observed transitions within the previous 600 seconds. A single observed transition is not a warning. A port without a full observation window is shown as observing, unless the threshold has already been reached. Unknown or invalid port measurements and unavailable switch snapshots are not classified as stable. A constant down state is not itself a link stability warning. The backend tracks a bounded, runtime-only window per switch MAC and interface index; invalid epochs, target changes, missing measurements, interface identity changes and sample gaps over 180 seconds reset the affected baseline. No transition is inferred between samples, including from an unchanged state with a different last-change timestamp. Detection times are observation times, not precise event times. Administratively down ports and unverified physical interfaces are excluded. Normal host presence changes, WLAN roaming and FDB port moves are outside this first policy. A sleeping device can still cause real physical link changes; a warning is not evidence of a fault. No extra SNMP queries, timers, persisted history, entities or topology changes.
+
+## Topology conflicts / Topologiekonflikte
+
+Read-only projection of the existing central graph's conflict categories. Multiple WLAN parents reported for one client produce a warning; unknown connection types on explicitly connected Mesh links produce informational notices. Unresolved Mesh link count is a separate informational coverage indicator, not a count of physical faults. A failed, pending, stale or missing Mesh observation, or a failed host scan, yields unknown. Zero warnings means no reported conflicts of these supported categories, not proof of a fault-free topology. FDB reachability, multiple learned MAC addresses on one port and WLAN traffic traversing Ethernet are not conflicts. No new LLDP/FDB conflict inference, port reassignment, topology rules, network requests, entities or timers. The central conflict projection is cached per integration entry until the combined topology evidence changes. No change to existing card layout or other sections.
