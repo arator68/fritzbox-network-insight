@@ -45,6 +45,8 @@ Optional YAML configuration keys:
 | `show_wlan_details` | Schwache WLAN-Signale / Weak Wi-Fi signals |
 | `show_source_details` | Abfragediagnose / Refresh diagnostics |
 | `show_status_hints` | Statushinweise / Status hints |
+| `show_port_errors_tile` | Portfehler / Port errors |
+| `show_port_errors_details` | Portfehler-Details / Port error details |
 
 Set any option to `false` to hide only that display area. Connection and
 missing-data messages remain visible irrespective of these settings.
@@ -65,5 +67,16 @@ missing-data messages remain visible irrespective of these settings.
   successful timestamp. Optional sources without observations are neutral;
   ICMP no-response alone does not establish an outage.
 
-No aggregate health score, port error trend, new device query or persistent
-history in this stage. Existing monitoring and diagnosis remain unchanged.
+Port errors / Portfehler: the existing periodic SNMP monitoring provides Counter32
+increments for RX/TX errors, RX/TX discards and optional FCS errors. Only continuous,
+verified physical interfaces with valid sampling intervals are assessed. The first
+sample, restart, changed link, counter discontinuity, missing markers, decreasing
+counters and failed/deferred monitoring do not establish a healthy interval.
+A positive observed increment is a warning, not proof of an outage. FCS is not
+added to RX errors; overlapping counters are displayed separately. The four
+IF-MIB counters must be measured to report no new errors; FCS is optional when
+not reported. Unknown or partially measured ports and switches without current
+samples are explicitly counted. Administratively down or operationally down
+ports and non-verified physical interfaces are not assessed. No new SNMP requests,
+interval changes, entities or persisted baselines. No aggregate health score or
+persistent health history.
