@@ -56,7 +56,8 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             OTHER: {"device_type": "switch", "ip_address": "192.168.1.2"},
             THIRD: {"device_type": "printer", "ip_address": "192.168.1.3"}},
             _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True,
-            snmp_topology_pending=Mock(return_value=False))
+            snmp_topology_pending=Mock(return_value=False),
+            record_switch_monitoring_response=Mock(), forget_switch_monitoring_responses=Mock())
 
         def select(entries, entry_id, mac):
             host = self.parent.data.get(mac)
@@ -75,13 +76,60 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "STARTUP_DEFER_INTERVAL": timedelta(seconds=5),
               "STARTUP_MAX_SECONDS": 120, "STARTUP_MAX_ATTEMPTS": 4,
               "monotonic": lambda: self.clock,
-              "_read_monitoring": self.read}
+              "_read_monitoring": self.read,
+              "SnmpResponse": SimpleNamespace(observed=lambda ip: SimpleNamespace(
+                  ip=ip, observed_monotonic=self.clock, observed_at=str(self.clock)))}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
         self.coordinator = ns[node.name](None, self.entry, self.parent)
 
     async def poll(self):
         self.coordinator.data = await self.coordinator._async_update_data()
         return self.coordinator.data
+
+    async def test_only_fresh_accepted_samples_publish_reachability(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        published = self.parent.record_switch_monitoring_response
+        self.assertEqual(published.call_count, 2)
+        for call in published.call_args_list:
+            mac, target, response = call.args
+            self.assertIn(mac, (MAC, OTHER))
+            self.assertEqual(response.ip, target[0])
+            self.assertEqual(response.observed_monotonic, 10)
+        published.reset_mock()
+        self.clock = 70
+        self.parent.snmp_topology_pending.return_value = True
+        await self.poll()
+        published.assert_not_called()
+        self.parent.snmp_topology_pending.return_value = False
+        for failure in ("timeout", "snmp_error", "unavailable"):
+            self.read.return_value = {"result": failure}
+            await self.poll()
+            published.assert_not_called()
+        self.clock = 130
+        self.read.return_value = {"result": "partial", "interfaces": [],
+                                  "snmp_agent_uptime_ticks": 0}
+        await self.poll()
+        self.assertEqual(published.call_count, 2)
+        self.assertTrue(all(call.args[2].observed_monotonic == 130
+                            for call in published.call_args_list))
+
+    async def test_changed_target_during_read_is_not_published(self):
+        async def read(ip, settings):
+            if ip.endswith(".1"):
+                self.parent.data[MAC]["ip_address"] = "192.168.1.4"
+            return snapshot(10, 100)
+        self.read.side_effect = read
+        await self.poll()
+        published = self.parent.record_switch_monitoring_response
+        self.assertEqual([call.args[0] for call in published.call_args_list], [OTHER])
+
+    async def test_invalidation_forgets_monitoring_reachability(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.parent.last_update_success = False
+        self.coordinator.invalidate()
+        self.parent.forget_switch_monitoring_responses.assert_called_once_with({MAC, OTHER})
 
     async def test_startup_second_sample_after_ten_seconds_then_normal_interval(self):
         self.read.return_value = snapshot(10, 100)
@@ -335,3 +383,63 @@ class InitialMonitoringTests(unittest.TestCase):
         coordinator.async_request_refresh.assert_called_once_with()
         entry.async_create_background_task.assert_called_once_with(
             None, "refresh", "test_switch_monitoring_initial", eager_start=False)
+
+
+class MonitoringEvidenceBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxDataUpdateCoordinator")
+        methods = [node for node in cls.body if isinstance(node, ast.FunctionDef)
+                   and node.name in {"record_switch_monitoring_response", "forget_switch_monitoring_responses"}]
+        ns = {"SnmpResponse": object}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<boundary>", "exec"), ns)
+        self.record = ns["record_switch_monitoring_response"]
+        self.settings = {"enabled": True, "auth_protocol": "SHA-1"}
+        self.ip = "192.168.1.1"
+        self.response = SimpleNamespace(ip=self.ip)
+        self.parent = SimpleNamespace(
+            data={MAC: {"mac": MAC, "ip_address": self.ip, "device_type": "switch"}},
+            last_update_success=True, retired_macs=set(),
+            entry=SimpleNamespace(options={"snmp_devices": {MAC: self.settings}}),
+            _device_status=SimpleNamespace(record_monitoring_snmp=Mock(), forget_monitoring_snmp=Mock()))
+        self.forget = ns["forget_switch_monitoring_responses"]
+
+    def publish(self, target=None, response=None):
+        self.record(self.parent, MAC, target or (self.ip, dict(self.settings)),
+                    response or self.response)
+
+    def test_accepts_current_unique_identity_and_settings(self):
+        self.publish()
+        self.parent._device_status.record_monitoring_snmp.assert_called_once_with(
+            MAC, self.response, self.settings)
+        self.forget(self.parent, {MAC})
+        self.parent._device_status.forget_monitoring_snmp.assert_called_once_with({MAC})
+
+    def test_rejects_stale_or_ambiguous_evidence(self):
+        for case in ("host_scan_failed", "retired", "duplicate_ip", "wrong_ip",
+                     "wrong_mac", "changed_settings", "disabled", "non_switch", "missing"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "host_scan_failed":
+                    self.parent.last_update_success = False
+                elif case == "retired":
+                    self.parent.retired_macs.add(MAC)
+                elif case == "duplicate_ip":
+                    self.parent.data[OTHER] = {"mac": OTHER, "ip_address": self.ip}
+                elif case == "wrong_ip":
+                    self.response.ip = "192.168.1.99"
+                elif case == "wrong_mac":
+                    self.parent.data[MAC]["mac"] = OTHER
+                elif case == "changed_settings":
+                    self.publish((self.ip, {"enabled": True, "auth_protocol": "SHA256"}))
+                    self.parent._device_status.record_monitoring_snmp.assert_not_called()
+                    continue
+                elif case == "disabled":
+                    self.settings["enabled"] = False
+                elif case == "non_switch":
+                    self.parent.data[MAC]["device_type"] = "printer"
+                elif case == "missing":
+                    self.parent.data.clear()
+                self.publish()
+                self.parent._device_status.record_monitoring_snmp.assert_not_called()
