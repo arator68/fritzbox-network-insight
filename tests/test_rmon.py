@@ -14,10 +14,13 @@ for name, path in ((PKG, ROOT), (PKG + ".discovery", ROOT / "discovery")):
     module.__path__ = [str(path)]
     sys.modules[name] = module
 m = importlib.import_module(PKG + ".discovery.rmon")
+scheduler = importlib.import_module(PKG + ".snmp_scheduler")
+dispatch = importlib.import_module(PKG + ".snmp_dispatch")
+guard = importlib.import_module(PKG + ".discovery.snmp_guard")
 
 
 class RmonTests(unittest.IsolatedAsyncioTestCase):
-    async def test_topology_priority_prevents_manual_rmon_read(self):
+    async def test_manual_rmon_queues_and_respects_admission_deadline(self):
         mac = "00:11:22:33:44:55"
         ip = "192.168.1.2"
         coordinator = types.SimpleNamespace(
@@ -28,13 +31,20 @@ class RmonTests(unittest.IsolatedAsyncioTestCase):
                 "priv_password": "p"}}}),
             _snmp_scan_lock=asyncio.Lock(),
             snmp_topology_pending=Mock(return_value=True))
-        with patch.object(m, "_read_monitoring", AsyncMock()) as reader:
+        coordinator.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+            guard=coordinator._snmp_scan_lock)
+        self.addAsyncCleanup(coordinator.snmp_dispatch.close)
+        with patch.object(m, "_read_monitoring", AsyncMock(return_value={"result": "history_observed"})) as reader:
             response = await m.async_rmon_diagnostics({"entry": coordinator}, None, mac, 1)
-            self.assertEqual(response["result"], "snmp_busy")
-            coordinator.snmp_topology_pending.side_effect = [False, True]
-            response = await m.async_rmon_diagnostics({"entry": coordinator}, None, mac, 1)
-            self.assertEqual(response["result"], "snmp_busy")
-            reader.assert_not_awaited()
+            self.assertEqual(response["result"], "history_observed")
+            reader.assert_awaited_once()
+            reader.reset_mock()
+            async with coordinator._snmp_scan_lock:
+                with patch.object(guard, "LOCK_WAIT", .02):
+                    response = await m.async_rmon_diagnostics({"entry": coordinator}, None, mac, 1)
+                self.assertEqual(response["result"], "snmp_busy")
+                reader.assert_not_awaited()
+            coordinator.snmp_topology_pending.assert_not_called()
             self.assertFalse(coordinator._snmp_scan_lock.locked())
 
     async def test_controls_only_never_reads_history(self):
