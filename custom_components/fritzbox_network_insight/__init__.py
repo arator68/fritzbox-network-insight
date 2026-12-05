@@ -26,6 +26,7 @@ from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
 from .network_center_publication import async_register_network_center
+from .network_health_publication import async_register_network_health
 from .rmon_publication import async_register_rmon, RMON_HUB
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +107,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             StaticPathConfig(
                 "/fritzbox_network_insight/fritz-network-insight-switch-card.js",
                 str(card_path.parent / "fritz-network-insight-switch-card.js"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/fritzbox_network_insight/fritz-network-insight-health-card.js",
+                str(card_path.parent / "fritz-network-insight-health-card.js"),
                 cache_headers=False,
             ),
             *[StaticPathConfig(
@@ -348,6 +354,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
     async_register_network_center(hass, coordinator)
     async_register_rmon(hass, coordinator)
+    async_register_network_health(hass, coordinator)
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 
