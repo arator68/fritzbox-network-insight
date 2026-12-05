@@ -198,7 +198,7 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
         async def sample(mac, target):
             ip, settings = target
             async with semaphore:
-                if self.target(mac) != target:
+                if self.target(mac) != target or mac in self.parent.retired_macs:
                     return mac, target, {"result": "target_changed"}
                 started = monotonic()
                 try:
@@ -212,74 +212,38 @@ class SwitchMonitoringCoordinator(DataUpdateCoordinator):
                         result=snapshot.get("result"))
             return mac, target, snapshot
 
-        # Topology and monitoring must never compete within one SNMP session.
-        # The same coordinator lock serializes independent network readers.
+        # Dispatch rather than rejecting a due monitoring cycle merely
+        # because topology is due. The pump owns the legacy transport guard.
         samples = []
-        remaining = targets
+        entries = list(targets.items())
+        for offset in range(0, len(entries), MAX_PARALLEL_SWITCHES):
+            batch = entries[offset:offset+MAX_PARALLEL_SWITCHES]
 
-        # A busy local lock is not a failed SNMP measurement. Wait for the
-        # topology reader, with a bound so polling cannot hang indefinitely.
-        lock = self.parent._snmp_scan_lock
-        if remaining:
-            lock_started = monotonic()
-            if self.parent.snmp_topology_pending():
-                if diagnostics is not None:
-                    diagnostics.record_snmp_activity("monitoring_lock", "cycle",
-                        result="deferred", reason="topology_priority",
-                        elapsed_seconds=round(monotonic()-lock_started, 3))
+            async def read_group(group=batch):
+                return await asyncio.gather(
+                    *(sample(mac, target) for mac, target in group))
+
+            def current(group=batch):
+                return (revision == self._revision
+                        and any(self.target(mac) == target
+                                and mac not in self.parent.retired_macs
+                                for mac, target in group))
+
+            due = monotonic()
+            outcome = await self.parent.snmp_dispatch.submit(Job(
+                key=(Kind.MONITORING, due, revision, offset),
+                kind=Kind.MONITORING,
+                endpoints=tuple(str(target[0]) for _, target in batch),
+                due=due, budget=32, operation=read_group,
+                current=current, latest_start=due+SNMP_LOCK_WAIT))
+            if outcome.status == Status.SUCCESS:
+                samples.extend(outcome.value)
+            elif outcome.status in {Status.TIMEOUT, Status.FAILED}:
+                samples.extend((mac, target, {"result": "timeout" if
+                    outcome.status == Status.TIMEOUT else "snmp_error"})
+                    for mac, target in batch)
+            else:
                 return self._deferred_snapshot(targets, revision)
-            try:
-                async with asyncio.timeout(SNMP_LOCK_WAIT):
-                    await lock.acquire()
-            except TimeoutError:
-                if diagnostics is not None:
-                    diagnostics.record_snmp_activity("monitoring_lock", "cycle",
-                        result="deferred", elapsed_seconds=round(monotonic()-lock_started, 3))
-                return self._deferred_snapshot(targets, revision)
-            if diagnostics is not None:
-                diagnostics.record_snmp_activity("monitoring_lock", "cycle",
-                    result="acquired", elapsed_seconds=round(monotonic()-lock_started, 3))
-            try:
-                if self.parent.snmp_topology_pending():
-                    if diagnostics is not None:
-                        diagnostics.record_snmp_activity("monitoring_lock", "cycle",
-                            result="deferred", reason="topology_priority",
-                            elapsed_seconds=round(monotonic()-lock_started, 3))
-                    return self._deferred_snapshot(targets, revision)
-                # During the migration the old guard still covers all readers.
-                # Dispatch only actual transport work; publication stays outside.
-                entries = list(remaining.items())
-                for offset in range(0, len(entries), MAX_PARALLEL_SWITCHES):
-                    batch = entries[offset:offset+MAX_PARALLEL_SWITCHES]
-                    async def read_group(group=batch):
-                        return await asyncio.gather(
-                            *(sample(mac, target) for mac, target in group))
-
-                    def current(group=batch):
-                        return (revision == self._revision
-                                and all(self.target(mac) == target
-                                        and mac not in self.parent.retired_macs
-                                        for mac, target in group))
-
-                    due = monotonic()
-                    outcome = await self.parent.snmp_dispatch.submit(Job(
-                        key=(Kind.MONITORING, revision, tuple(mac for mac, _ in batch)),
-                        kind=Kind.MONITORING,
-                        endpoints=tuple(str(target[0]) for _, target in batch),
-                        due=due, budget=32, operation=read_group,
-                        current=current, latest_start=due+SNMP_LOCK_WAIT))
-                    if outcome.status == Status.SUCCESS:
-                        samples.extend(outcome.value)
-                    elif outcome.status in {Status.TIMEOUT, Status.FAILED}:
-                        samples.extend((mac, target, {"result": "timeout" if
-                            outcome.status == Status.TIMEOUT else "snmp_error"})
-                            for mac, target in batch)
-                    else:
-                        # No successful current result is available for this
-                        # group; retain only the established bounded old data.
-                        return self._deferred_snapshot(targets, revision)
-            finally:
-                lock.release()
         # A concurrent main scan might have removed or changed a target.
         if revision != self._revision:
             self.history.retain(())
