@@ -1,13 +1,19 @@
 # Changelog
 
-## 0.4.0 – development
+## 0.4.0 – Central SNMP scheduler and Switch Monitor improvements
 
 - Fix switch presence resolution: successful independent SNMP switch monitoring now contributes a separate, bounded 120-second reachability observation. Retain the original TR-064 inactivity flag, prefer verified current evidence, and never renew on deferred or failed measurements. A confirmed newer wired-port loss still retires older evidence. No additional queries or entities.
 - Add an administrator-only Clear history button to Network Health with confirmation, entry-scoped deletion of resolved episodes, immediate verified persistence, and retention of active/unconfirmed episodes.
 - Coordinate periodic and explicit SNMP operations through a common scheduler; fixed-rate monitoring/topology cadence, bounded admission and real-worker draining, independent RMON port cache and scheduler diagnostics. Preserve existing source intervals and evidence rules.
 
-- Development resumed from the published stable 0.3.0 baseline.
-- Planned: investigate the upstream PySNMP AES-CFB CryptographyDeprecationWarning separately; no dependency or monitoring change yet.
+- Extend the existing scheduler diagnostic with per-kind counters, maximum wait times and last non-successful outcome; no new entities or polling changes.
+- Show the existing localized LLDP/FDB device information in selected port details, including on touchscreens; preserve mouse tooltips and evidence distinctions.
+- Compact responsive port tiles (maximum 80 CSS px), default column cap 24; existing explicit column settings, height and LED behavior remain.
+
+### Updating and limitations
+- Back up Home Assistant; retain the configuration entry, devices, entities and dashboard resources. Restart after updating; refresh cached card assets if necessary. 0.4.0 supersedes 0.4.0-dev.*.
+- Development candidate verified overnight (10 h 02 min, 3431/3431 started groups successful), per-kind diagnostics and combined startup verified; desktop/tablet card tests confirmed on one installation. Dedicated real integration reload, injected fault, separate clean install and exhaustive entity-ID comparison are not documented. Scheduler queue expiry is not a network failure; RMON sampling intervals can vary. See the release checklist.
+- Existing hardware-dependent data availability, conservative topology rules and SNMPv3-only configuration remain. The upstream PySNMP AES-CFB deprecation warning remains a separate dependency issue; no dependency change in this release.
 
 ## 0.3.0 – Switch Monitor and Network Health
 
