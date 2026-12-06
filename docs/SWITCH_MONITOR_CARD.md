@@ -40,7 +40,7 @@ Included from version 0.3.0. / Ab Version 0.3.0 enthalten. After installation an
 ```yaml
 type: custom:fritz-network-insight-switch-card
 title: Switch Monitor
-columns: 12
+columns: 24
 history_hours: 24
 animate_leds: true
 ```
@@ -59,6 +59,10 @@ observed monitoring sample blink. The CSS animation is decorative, not actual
 packet timing; idle, down, unknown and deferred ports do not blink. No extra
 polling, timers or entities. Reduced-motion preferences are respected.
 Existing advanced YAML options are preserved.
+
+DE: Portkacheln sind maximal 80 CSS-Pixel breit und linksbündig. Je nach verfügbarer Kartenbreite brechen sie automatisch um. `columns` legt die maximale Spaltenzahl fest (2–24, Standard 24); explizit gespeicherte Werte bleiben erhalten. Höhe und Innenabstände bleiben unverändert.
+
+EN: Port tiles are at most 80 CSS pixels wide and left-aligned, wrapping automatically to fit the available card width. `columns` caps the number of columns (2–24, default 24); explicit saved values are preserved. Tile height and padding are unchanged.
 The selection uses MAC and explicit ifIndex attributes, not entity names.
 An optional `port_rows` list of lists contains actual observed ifIndex
 values in the desired physical order, never guessed port numbers. Unknown
@@ -100,6 +104,10 @@ front-panel placement.
 DE: Beim Überfahren eines Ports zeigt die Karte den zuletzt beobachteten LLDP-Nachbarn und separat per FDB erreichbare Geräte. Bei genau einem eindeutigen LLDP-Nachbarn wird die Anzahl weiterer erreichbarer Geräte angezeigt. FDB-Erreichbarkeit ist kein Nachweis einer direkten Kabelverbindung.
 
 EN: Port tooltips show last observed LLDP neighbors separately from FDB-reachable devices. For a single unambiguous LLDP neighbor, only the count of additional reachable devices is shown. FDB reachability is not evidence of direct cabling.
+
+DE: Durch Antippen oder Anklicken eines Ports erscheinen dieselben Geräteinformationen oben in den Portdetails. Der Tooltip bleibt bei Mausbedienung erhalten. Bei fehlender oder zurückgestellter Beobachtung wird kein Gerät als aktuell angezeigt. Keine zusätzlichen Abfragen.
+
+EN: Tap or click a port to see the same device information at the top of its port details. Mouse tooltips remain available. Missing or deferred observations do not display a device as current. No additional queries.
 
 ## Deferred monitoring / Zurückgestelltes Monitoring
 
