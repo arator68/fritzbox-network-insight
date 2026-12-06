@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.3.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.4.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -68,7 +68,7 @@ Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SN
 
 ## Switch Monitor und Gesundheitsübersicht
 
-Beide Karten sind in Version 0.3.0 enthalten und unabhängig zum Dashboard hinzufügbar.
+Beide Karten wurden mit Version 0.3.0 eingeführt und sind unabhängig zum Dashboard hinzufügbar. Version 0.4.0 ergänzt LLDP-/FDB-Portdetails für Touchscreens, kompakte Portkacheln, sicheres Löschen erledigter Gesundheitsereignisse, zentrale SNMP-Abfragesteuerung und Diagnosezähler je Abfrageart.
 
 ### Switch Monitor
 
@@ -130,7 +130,7 @@ Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es han
 
 Das Release enthält Integration, Karte, Übersetzungen und Herstellerdaten. Die Version im Paketmanifest entspricht dem Release-Tag. Veröffentliche keine Zugangsdaten oder unbereinigten Diagnosedaten.
 
-Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.3.0 ist neuer als 0.3.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
+Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.4.0 ist neuer als 0.4.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
 
 ## Konfigurationshilfe
 
