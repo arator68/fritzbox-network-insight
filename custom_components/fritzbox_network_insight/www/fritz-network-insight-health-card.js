@@ -61,8 +61,8 @@
     TEXT[l].rmon_utilization=RMON_HEALTH_TEXT[l].title;
   }
   const HISTORY_TEXT={
-    de:{title:"Gesundheitsverlauf",active:"Aktiv",unconfirmed:"Nicht überprüfbar",resolved:"Behoben",unknown:"Unbekannt",started:"Erkannt am",changed:"Letzte Zustandsänderung",duration:"Zeit zwischen Meldungen",gap:"Messunterbrechung · Dauer nicht sicher bestimmbar",details:"Was ist passiert?",scope:"Nur Zustandsänderungen bereits erkannter Warnungen · Zeitpunkte der Erkennung",none:"Noch keine erkannten Warnungsvorgänge",storage:"Verlauf wird derzeit nur im Arbeitsspeicher gehalten",capacity:"Speichergrenze für offene Vorgänge erreicht",limit:"Angezeigte Vorgänge",router_query:"FRITZ!Box-Abfrage fehlgeschlagen",component_offline:"Netzwerkkomponente offline",fdb_query:"FDB-Abfrage fehlgeschlagen",weak_wifi:"Schwaches WLAN-Signal",port_health:"Portfehler und Discards",freshness:"Veraltete Daten",link_stability:"Häufige Link-Wechsel",topology_conflicts:"Topologiekonflikte",rmon_utilization:"Anhaltend hohe RMON-Auslastung",router:"FRITZ!Box",result:"Abfrageergebnis",value:"Signal",source:"Datenquelle",last_success:"Letzter Erfolg",changes:"Beobachtete Link-Wechsel",warning:"Warnungen",devices:"Betroffene Geräte",parents:"Zugangspunkte",latest_percent:"Letztes Intervall",peak_percent:"Maximum",mean_percent:"Mittelwert",coverage_seconds:"Messdauer"},
-    en:{title:"Health history",active:"Active",unconfirmed:"Unconfirmed",resolved:"Resolved",unknown:"Unknown",started:"Detected at",changed:"Last state change",duration:"Time between detections",gap:"Observation gap · duration cannot be established reliably",details:"What happened?",scope:"State changes of detected warnings only · detection timestamps",none:"No warning episodes detected yet",storage:"History is currently held in memory only",capacity:"Open episode storage limit reached",limit:"Displayed episodes",router_query:"FRITZ!Box query failed",component_offline:"Network component offline",fdb_query:"FDB query failed",weak_wifi:"Weak Wi-Fi signal",port_health:"Port errors and discards",freshness:"Stale data",link_stability:"Frequent link changes",topology_conflicts:"Topology conflicts",rmon_utilization:"Sustained high RMON utilization",router:"FRITZ!Box",result:"Query result",value:"Signal",source:"Data source",last_success:"Last success",changes:"Observed link changes",warning:"Warnings",devices:"Affected devices",parents:"Access points",latest_percent:"Latest interval",peak_percent:"Maximum",mean_percent:"Mean",coverage_seconds:"Sample duration"}
+    de:{title:"Gesundheitsverlauf",clear:"Verlauf leeren",confirm:"Alle behobenen Vorgänge dauerhaft löschen? Offene und nicht überprüfbare Warnungen bleiben erhalten.",clearing:"Wird geleert …",clear_error:"Verlauf konnte nicht dauerhaft gelöscht werden. Bitte erneut versuchen.",active:"Aktiv",unconfirmed:"Nicht überprüfbar",resolved:"Behoben",unknown:"Unbekannt",started:"Erkannt am",changed:"Letzte Zustandsänderung",duration:"Zeit zwischen Meldungen",gap:"Messunterbrechung · Dauer nicht sicher bestimmbar",details:"Was ist passiert?",scope:"Nur Zustandsänderungen bereits erkannter Warnungen · Zeitpunkte der Erkennung",none:"Noch keine erkannten Warnungsvorgänge",storage:"Verlauf wird derzeit nur im Arbeitsspeicher gehalten",capacity:"Speichergrenze für offene Vorgänge erreicht",limit:"Angezeigte Vorgänge",router_query:"FRITZ!Box-Abfrage fehlgeschlagen",component_offline:"Netzwerkkomponente offline",fdb_query:"FDB-Abfrage fehlgeschlagen",weak_wifi:"Schwaches WLAN-Signal",port_health:"Portfehler und Discards",freshness:"Veraltete Daten",link_stability:"Häufige Link-Wechsel",topology_conflicts:"Topologiekonflikte",rmon_utilization:"Anhaltend hohe RMON-Auslastung",router:"FRITZ!Box",result:"Abfrageergebnis",value:"Signal",source:"Datenquelle",last_success:"Letzter Erfolg",changes:"Beobachtete Link-Wechsel",warning:"Warnungen",devices:"Betroffene Geräte",parents:"Zugangspunkte",latest_percent:"Letztes Intervall",peak_percent:"Maximum",mean_percent:"Mittelwert",coverage_seconds:"Messdauer"},
+    en:{title:"Health history",clear:"Clear history",confirm:"Permanently delete all resolved episodes? Active and unconfirmed warnings are retained.",clearing:"Clearing …",clear_error:"History could not be permanently cleared. Please try again.",active:"Active",unconfirmed:"Unconfirmed",resolved:"Resolved",unknown:"Unknown",started:"Detected at",changed:"Last state change",duration:"Time between detections",gap:"Observation gap · duration cannot be established reliably",details:"What happened?",scope:"State changes of detected warnings only · detection timestamps",none:"No warning episodes detected yet",storage:"History is currently held in memory only",capacity:"Open episode storage limit reached",limit:"Displayed episodes",router_query:"FRITZ!Box query failed",component_offline:"Network component offline",fdb_query:"FDB query failed",weak_wifi:"Weak Wi-Fi signal",port_health:"Port errors and discards",freshness:"Stale data",link_stability:"Frequent link changes",topology_conflicts:"Topology conflicts",rmon_utilization:"Sustained high RMON utilization",router:"FRITZ!Box",result:"Query result",value:"Signal",source:"Data source",last_success:"Last success",changes:"Observed link changes",warning:"Warnings",devices:"Affected devices",parents:"Access points",latest_percent:"Latest interval",peak_percent:"Maximum",mean_percent:"Mean",coverage_seconds:"Sample duration"}
   };
   for(const l of ["de","en"]){
     EDITOR_TEXT[l].show_history_tile=HISTORY_TEXT[l].title;
@@ -122,7 +122,7 @@
       this._hass=value;this._render();this._subscribe();
     }
     _stop(){
-      const token=this._subscription;this._subscription=null;
+      const token=this._subscription;this._subscription=null;this._clearRequest=null;this._clearError=false;
       if(token?.unsubscribe)Promise.resolve().then(()=>token.unsubscribe()).catch(()=>{});
     }
     _subscribe(){
@@ -144,13 +144,24 @@
         }catch(e){if(this._subscription===token){this._data=null;this._error="connection_error";this._render();}}
       })();
     }
+    async _clearHistory(){
+      const d=this._data,hh=d?.history,hass=this._hass;
+      if(!this._active||!hass?.user?.is_admin||typeof hass.callWS!=="function"||
+          !d?.entry_id||!hh?.persistent||!hh.resolved||this._clearRequest)return;
+      if(!window.confirm(HISTORY_TEXT[language(hass)].confirm))return;
+      const token={};this._clearRequest=token;this._clearError=false;this._render();
+      try{
+        await hass.callWS({type:"fritzbox_network_insight/clear_health_history",entry_id:d.entry_id});
+      }catch(e){if(this._clearRequest===token)this._clearError=true;}
+      finally{if(this._clearRequest===token){this._clearRequest=null;this._render();}}
+    }
     _date(value){
       return formatTimestamp(value,this._hass);
     }
     _render(){
       if(!this.config)return;
       const l=language(this._hass),d=this._data,t=k=>esc(TEXT[l][k]||TEXT[l].unknown);
-      const signature=JSON.stringify([l,this._hass?.locale,this._hass?.config?.time_zone,this.config.title,DISPLAY_OPTIONS.map(k=>visible(this.config,k)),d,this._error]);
+      const signature=JSON.stringify([l,this._hass?.locale,this._hass?.config?.time_zone,this.config.title,DISPLAY_OPTIONS.map(k=>visible(this.config,k)),d,this._error,this._hass?.user?.is_admin,!!this._clearRequest,!!this._clearError]);
       if(this._signature===signature)return;this._signature=signature;
       const status=k=>'<span class="result '+(k==="success"?"ok":["failed","incomplete","not_accepted"].includes(k)?"warn":"neutral")+'">'+t(k)+'</span>';
       const tile=(key,value,note)=>'<div class="tile"><small>'+t(key)+'</small><strong>'+value+'</strong><small>'+note+'</small></div>';
@@ -251,7 +262,10 @@
             const note=[ht("started")+": "+esc(this._date(x.started_at)),ht("changed")+": "+esc(this._date(x.changed_at)),x.duration_seconds!=null?ht("duration")+": "+esc(x.duration_seconds)+" s":"",x.gap?ht("gap"):""].filter(Boolean).join(" · ");
             return '<div class="history-episode">'+row(target+(x.interface?" · "+esc(x.interface):"")+" · "+ht(x.category),state,note)+(details?'<small>'+ht("details")+" "+details+'</small>':"")+'</div>';
           }).join("");
-          body+='<section><h3>'+ht("title")+'</h3><small>'+ht("scope")+'</small>'+
+          const clearButton=this._hass?.user?.is_admin&&d.entry_id&&hh?
+            '<button type="button" class="history-clear" '+(!hh.persistent||!hh.resolved||this._clearRequest?"disabled":"")+'>'+ht(this._clearRequest?"clearing":"clear")+'</button>':"";
+          body+='<section><div class="history-heading"><h3>'+ht("title")+'</h3>'+clearButton+'</div><small>'+ht("scope")+'</small>'+
+            (this._clearError?'<p role="alert" class="notice">'+ht("clear_error")+'</p>':"")+
             (hh?'<small>'+ht("limit")+": "+esc(hh.items.length)+" / "+esc(hh.total)+'</small>'+(!hh.persistent?'<p class="notice">'+ht("storage")+'</p>':"")+(hh.capacity_reached?'<p class="notice">'+ht("capacity")+'</p>':""):"")+
             (items||ht(hh?"none":"unknown"))+'</section>';
         }
@@ -259,9 +273,10 @@
         if(!body)body='<p class="muted">'+esc(EDITOR_TEXT[l].no_sections)+'</p>';
       }
       this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><h2>'+esc(this.config.title||TEXT[l].title)+'</h2>'+body+'</ha-card>';
+      this.shadowRoot.querySelector?.(".history-clear")?.addEventListener("click",()=>void this._clearHistory());
     }
   }
-  const STYLE=`:host{display:block}ha-card{padding:16px;background:#091925;color:#e5f1fb;border:1px solid #245167;border-radius:16px;box-sizing:border-box}h2,h3{color:#00c4ef;margin:0 0 10px}h2{font-size:20px}h3{font-size:15px}small,.muted{color:#a0bdce;font-size:12px}small{display:block}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.tile,section{background:#102838;border:1px solid #245167;border-radius:10px;padding:12px;min-width:0}.tile strong{display:block;font-size:22px;margin:6px 0;overflow-wrap:anywhere}section{margin:12px 0}.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #245167;overflow-wrap:anywhere}.item:last-child{border-bottom:0}.history-episode{padding:0 0 8px;border-bottom:1px solid #245167}.history-episode:last-child{border-bottom:0}.history-episode>.item{border-bottom:0}.item>div:last-child{text-align:right}.result{font-weight:600}.ok{color:#65df86}.warn,.notice{color:#e8bc5c}.neutral{color:#a0bdce}@media(max-width:600px){ha-card{padding:10px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:8px}.tile strong{font-size:18px}}`;
+  const STYLE=`:host{display:block}ha-card{padding:16px;background:#091925;color:#e5f1fb;border:1px solid #245167;border-radius:16px;box-sizing:border-box}h2,h3{color:#00c4ef;margin:0 0 10px}h2{font-size:20px}h3{font-size:15px}small,.muted{color:#a0bdce;font-size:12px}small{display:block}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.tile,section{background:#102838;border:1px solid #245167;border-radius:10px;padding:12px;min-width:0}.tile strong{display:block;font-size:22px;margin:6px 0;overflow-wrap:anywhere}section{margin:12px 0}.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #245167;overflow-wrap:anywhere}.item:last-child{border-bottom:0}.history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}.history-heading h3{margin:0}.history-clear{font:inherit;font-size:12px;color:#00c4ef;background:transparent;border:1px solid #33718b;border-radius:6px;padding:6px 10px;cursor:pointer}.history-clear:disabled{opacity:.45;cursor:default}.history-clear:focus-visible{outline:2px solid #00c4ef;outline-offset:2px}.history-episode{padding:0 0 8px;border-bottom:1px solid #245167}.history-episode:last-child{border-bottom:0}.history-episode>.item{border-bottom:0}.item>div:last-child{text-align:right}.result{font-weight:600}.ok{color:#65df86}.warn,.notice{color:#e8bc5c}.neutral{color:#a0bdce}@media(max-width:600px){ha-card{padding:10px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:8px}.tile strong{font-size:18px}}`;
   class HealthCardEditor extends HTMLElement {
     setConfig(config){this._config={...config};this._render();this._loadEntries();}
     set hass(hass){

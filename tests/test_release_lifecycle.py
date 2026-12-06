@@ -38,11 +38,13 @@ class ReleaseLifecycleTests(unittest.TestCase):
         self.assertEqual(len(keys), 8)
 
     def test_last_unload_removes_all_registered_services(self):
-        hass = SimpleNamespace(data={DOMAIN: {"current": object()}},
+        current = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()))
+        hass = SimpleNamespace(data={DOMAIN: {"current": current}},
                                config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
                                services=SimpleNamespace(async_remove=Mock()))
         unload = load_function("async_unload_entry", {})
         self.assertTrue(asyncio.run(unload(hass, SimpleNamespace(entry_id="current"))))
+        current.snmp_dispatch.close.assert_awaited_once_with()
         self.assertNotIn(DOMAIN, hass.data)
         tree = ast.parse((ROOT / "__init__.py").read_text())
         registered = {n.args[1].value for n in ast.walk(tree) if isinstance(n, ast.Call)
@@ -54,12 +56,16 @@ class ReleaseLifecycleTests(unittest.TestCase):
     def test_unload_preserves_other_entry_services(self):
         rmon_hub = Mock()
         health_hub = SimpleNamespace(async_remove=AsyncMock())
-        hass = SimpleNamespace(data={DOMAIN: {"current": object(), "other": object()},
+        current = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()))
+        other = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()))
+        hass = SimpleNamespace(data={DOMAIN: {"current": current, "other": other},
                                      RMON_HUB: rmon_hub, HEALTH_HUB: health_hub},
                                config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
                                services=SimpleNamespace(async_remove=Mock()))
         unload = load_function("async_unload_entry", {})
         asyncio.run(unload(hass, SimpleNamespace(entry_id="current")))
+        current.snmp_dispatch.close.assert_awaited_once_with()
+        other.snmp_dispatch.close.assert_not_awaited()
         self.assertEqual(set(hass.data[DOMAIN]), {"other"})
         hass.services.async_remove.assert_not_called()
         rmon_hub.remove.assert_called_once_with("current")

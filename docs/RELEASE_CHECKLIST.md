@@ -1,47 +1,43 @@
-# Release checklist – 0.3.0
+# Release checklist – 0.4.0
 
-Status: release candidate preparation, 2026-12-05. Not published. Stable 0.2.0 remains unchanged until the reviewed release is approved and published. The previous checklist is preserved at [the 0.2.0 release commit](https://github.com/arator68/fritzbox-network-insight/blob/5a475a88cf4de0754d61d82c5b1c08f0c2c625a9/docs/RELEASE_CHECKLIST.md).
+Status: release candidate preparation on 2026-12-06. Stable 0.3.0 remains published; no 0.4.0 stable release or main merge has been approved yet. [Previous 0.3.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/95f31faa5bf730e099139709787ee3d320166d53/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
-- Release branch `release/0.3.0` from develop merge commit `dfe2e3b2c61442913c304ba6b3c4edc994e61269` (PR #95).
-- Main is an ancestor of the frozen develop baseline. No main-only changes were found in the initial comparison.
-- Release preparation changes only documentation, manifest version, documentation URLs and their test expectations; no integration runtime logic changes.
-- No new feature work during candidate testing.
+- Release branch `release/0.4.0` from develop merge commit `351c7969071c2f13e2f6fbe7c1a7026812811419` (PR #100).
+- Main is an ancestor of the frozen develop baseline (113 commits ahead, zero behind).
+- Preparation is limited to version, contextual help URLs and documentation. No runtime feature changes, dependency updates or new feature work during candidate testing.
 
 ## Development evidence
 
-- [x] Development PRs #82–94 merged; automated Validate and HACS checks successful on the final tested changes.
-- [x] Practical Switch Monitor testing on SG3428 and SG3210; Recorder/RMON history, device tooltips, desktop/tablet rendering and retained port display during deferred polling.
-- [x] Network Health and its diagnostic sections tested on the existing HA installation.
-- [x] Persistent history: naturally occurring resolved WLAN warning retained its original information and timestamps after HA restart.
-- [x] Full localized Network Health timestamps verified in German and English.
-- [x] Deferred uptime automated regression tests passed.
-- [ ] Direct HA visual confirmation of deferred uptime; not reproduced by a manual diagnostic. Maintainer approved proceeding without forcing contention.
-- [x] HACS validation passed all ten checks without warnings on PR #93, including both Marketplace categories.
-- [x] PR #95 updates actions/upload-artifact from v4 to v7; development CI passed. The stable artifact step itself still needs execution on the release candidate.
+- [x] PR #100 includes central SNMP scheduling, switch reachability evidence (#98), resolved health-history clearing (#99), and touch-accessible/compact port details (#101).
+- [x] All four checks on combined candidate `8aa2135f` and documentation commit `86b11bf4` successful; develop push Validate and HACS successful.
+- [x] Overnight scheduler observation: 10 h 02 min, 3431/3431 started groups successful, 19 expired, 1 discarded, no pending/overdue/stalled worker, average occupancy 15.35%, maximum completed-cycle busy time 24.99 s. Nightly FRITZ!Box restart confirmed; relationship to expiry/discard not established.
+- [x] Per-kind diagnostics practically verified: 202/202 successful after 34 min 51 s, two live_port expirations unchanged since initial snapshot, consistent totals, no additional missed RMON ticks after the initial one. Maximum RMON History wait 70.09 s; no RMON expirations.
+- [x] Health history showed three resolved WLAN warnings and no switch-offline/FDB/SNMP warning in the displayed history. Clear-history action separately verified.
+- [x] Desktop and tablet compact port grid and visible device details confirmed by maintainer.
+- [x] Combined candidate startup confirmed; 25/25 successful, no expired/failed/timeout/discarded. Subsequent reported startup snapshot also 25/25 successful; one missed RMON tick after startup remains documented.
+- [ ] Dedicated real integration reload and injected fault tests not performed. Automated regressions and full HA restarts do not constitute those practical tests.
+- [ ] Separate clean installation, exhaustive existing entity-ID comparison and dedicated final stable-candidate 24-hour observation not documented. Record maintainer acceptance of any limitations; do not mark unperformed tests as passed.
+- Known upstream PySNMP AES-CFB deprecation warning observed with 0.3.0 remains a separate dependency issue; no dependency update or suppression in this release.
 
 ## Candidate gates before merging to main
 
-- [ ] Review candidate diff against frozen develop; ensure only approved version/documentation changes and matching help URL tests.
-- [ ] Validate exact final candidate commit: compilation, JavaScript checks, all regression tests, Hassfest and independent HACS validation.
-- [ ] Confirm stable package build and artifact upload succeed without the Node.js 20 upload-action warning; inspect inner integration ZIP and manifest version 0.3.0.
-- [ ] Back up the existing HA installation and confirm rollback readiness.
-- [ ] Install the exact candidate ZIP manually (not a public release); restart HA without removing its config entry, devices or entities.
-- [ ] Check existing Network Center/map, switch monitoring and RMON/Recorder history, Network Health/history persistence, and integration logs after restart.
-- [ ] Confirm candidate documentation and screenshot links.
-- [ ] Separate clean installation, exhaustive existing entity-ID comparison and dedicated 24-hour final-candidate observation are not documented. Record any limitations and maintainer acceptance before main merge; do not mark unperformed tests as passed.
-- [ ] Maintainer approval to merge release candidate into main.
-
-Initial candidate CI: 698 tests ran; one failed because the manifest documentation test required the development URL even with a stable manifest. Corrected stable manifest and contextual help links to main and made both URL test expectations version-aware. No functional tests disabled. Final candidate checks pending.
+- [ ] Review candidate diff against frozen develop; only version/help URL/documentation changes.
+- [ ] Exact final release candidate Validate (compilation, JS, regression tests, Hassfest) and independent HACS validation pass.
+- [ ] Stable candidate artifact built/uploaded; inspect inner integration ZIP and manifest version 0.4.0.
+- [ ] Confirm backup and rollback readiness; install the exact stable candidate manually without deleting existing integration entry, devices or entities.
+- [ ] Restart and check Network Center/map, switch monitoring, RMON/Recorder history, health/history persistence, scheduler diagnostics, and filtered integration logs.
+- [ ] Confirm documentation links and record outstanding practical limitations.
+- [ ] Explicit maintainer approval before merging to main.
 
 ## Stable publication
 
-1. Merge the reviewed release branch into main; do not force-push or rewrite history.
+1. Merge the reviewed release branch into main; do not rewrite history.
 2. Confirm successful Validate and HACS runs on the exact main commit.
-3. On main, manually run Validate with stable_version = 0.3.0. Review the unpublished draft, immutable tag and exact integration ZIP.
+3. On main manually run Validate with stable_version = 0.4.0. Review the unpublished draft, immutable tag and exact integration ZIP.
 4. Publish as the regular latest release only after maintainer approval. Verify Marketplace discovery with pre-releases disabled and installation/restart.
 5. Preserve rollback assets. Never move a published tag.
-6. Back-merge stable changes into develop with the next development manifest base and development documentation URLs in the same ref update. Never feed a stable manifest to the develop pre-release workflow.
+6. Back-merge stable changes into develop with the next development manifest base (0.5.0-dev.1) and development help URLs in the same ref update. Never feed a stable manifest to the develop pre-release workflow.
 
-Catalog inclusion is a separate application and is not claimed before acceptance.
+Catalog inclusion is separate and not claimed before acceptance.

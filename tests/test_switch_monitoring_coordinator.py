@@ -8,6 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
+from test_snmp_scheduler import s as scheduler, PKG as SCHEDULER_PKG
+import importlib
+
+dispatch = importlib.import_module(SCHEDULER_PKG + ".snmp_dispatch")
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 spec = importlib.util.spec_from_file_location("switch_monitoring_model_coordinator", ROOT / "switch_monitoring_model.py")
@@ -56,7 +60,11 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             OTHER: {"device_type": "switch", "ip_address": "192.168.1.2"},
             THIRD: {"device_type": "printer", "ip_address": "192.168.1.3"}},
             _snmp_scan_lock=asyncio.Lock(), retired_macs=set(), last_update_success=True,
-            snmp_topology_pending=Mock(return_value=False))
+            snmp_topology_pending=Mock(return_value=False),
+            record_switch_monitoring_response=Mock(), forget_switch_monitoring_responses=Mock())
+
+        self.parent.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+                                                        clock=lambda: self.clock, guard=self.parent._snmp_scan_lock)
 
         def select(entries, entry_id, mac):
             host = self.parent.data.get(mac)
@@ -70,24 +78,84 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
               "interface_labels": model.interface_labels, "_LOGGER": logging.getLogger(__name__),
               "DOMAIN": "test", "SWITCH_SCAN_INTERVAL": timedelta(seconds=60),
               "MAX_PARALLEL_SWITCHES": 2, "asyncio": asyncio, "select_target": select,
+              "Job": scheduler.Job, "Kind": scheduler.Kind, "Status": scheduler.Status,
               "SNMP_LOCK_WAIT": .02, "MAX_SAMPLE_GAP": model.MAX_SAMPLE_GAP,
               "STARTUP_SAMPLE_INTERVAL": timedelta(seconds=10),
               "STARTUP_DEFER_INTERVAL": timedelta(seconds=5),
               "STARTUP_MAX_SECONDS": 120, "STARTUP_MAX_ATTEMPTS": 4,
               "monotonic": lambda: self.clock,
-              "_read_monitoring": self.read}
+              "_read_monitoring": self.read,
+              "SnmpResponse": SimpleNamespace(observed=lambda ip: SimpleNamespace(
+                  ip=ip, observed_monotonic=self.clock, observed_at=str(self.clock)))}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<coordinator>", "exec"), ns)
         self.coordinator = ns[node.name](None, self.entry, self.parent)
+
+    async def asyncTearDown(self):
+        await self.parent.snmp_dispatch.close()
 
     async def poll(self):
         self.coordinator.data = await self.coordinator._async_update_data()
         return self.coordinator.data
 
+    async def test_only_fresh_accepted_samples_publish_reachability(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        published = self.parent.record_switch_monitoring_response
+        self.assertEqual(published.call_count, 2)
+        for call in published.call_args_list:
+            mac, target, response = call.args
+            self.assertIn(mac, (MAC, OTHER))
+            self.assertEqual(response.ip, target[0])
+            self.assertEqual(response.observed_monotonic, 10)
+        published.reset_mock()
+        self.clock = 70
+        async with self.parent._snmp_scan_lock:
+            await self.poll()
+        published.assert_not_called()
+        for failure in ("timeout", "snmp_error", "unavailable"):
+            self.read.return_value = {"result": failure}
+            await self.poll()
+            published.assert_not_called()
+        self.clock = 130
+        self.read.return_value = {"result": "partial", "interfaces": [],
+                                  "snmp_agent_uptime_ticks": 0}
+        await self.poll()
+        self.assertEqual(published.call_count, 2)
+        self.assertTrue(all(call.args[2].observed_monotonic == 130
+                            for call in published.call_args_list))
+
+    async def test_changed_target_during_read_is_not_published(self):
+        async def read(ip, settings):
+            if ip.endswith(".1"):
+                self.parent.data[MAC]["ip_address"] = "192.168.1.4"
+            return snapshot(10, 100)
+        self.read.side_effect = read
+        await self.poll()
+        published = self.parent.record_switch_monitoring_response
+        self.assertEqual([call.args[0] for call in published.call_args_list], [OTHER])
+
+    async def test_invalidation_forgets_monitoring_reachability(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.parent.last_update_success = False
+        self.coordinator.invalidate()
+        self.parent.forget_switch_monitoring_responses.assert_called_once_with({MAC, OTHER})
+
+    async def test_dispatch_reports_real_monitoring_attempts(self):
+        self.read.return_value = snapshot(10, 100)
+        result = await self.poll()
+        self.assertEqual(set(result), {MAC, OTHER})
+        metrics = self.parent.snmp_dispatch.snapshot()
+        self.assertEqual(metrics["counts"]["attempted"], 1)
+        self.assertEqual(metrics["counts"]["success"], 1)
+        self.assertEqual(metrics["last_by_kind"]["monitoring"]["status"], "success")
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
     async def test_startup_second_sample_after_ten_seconds_then_normal_interval(self):
         self.read.return_value = snapshot(10, 100)
         first = await self.poll()
         self.assertNotIn("rx_rate_mbps", first[MAC]["interfaces"][1])
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
         self.clock = 20
         self.read.return_value = snapshot(20, 1350)
         second = await self.poll()
@@ -95,29 +163,29 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(second[mac]["interfaces"][1]["rx_sample_seconds"], 10)
             self.assertEqual(second[mac]["interfaces"][1]["rx_rate_mbps"], .001)
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
         self.parent.snmp_topology_pending.return_value = True
         self.clock = 80
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_deferrals_do_not_consume_measurement_budget(self):
-        self.parent.snmp_topology_pending.return_value = True
-        for now in (10, 15, 20, 25, 30):
-            self.clock = now
-            self.assertEqual(await self.poll(), {})
-            self.assertEqual(self.coordinator.update_interval, timedelta(seconds=5))
+        async with self.parent._snmp_scan_lock:
+            for now in (10, 15, 20, 25, 30):
+                self.clock = now
+                self.assertEqual(await self.poll(), {})
+                self.assertEqual(self.coordinator._startup_delay, 5)
         self.read.assert_not_awaited()
         self.assertEqual(self.coordinator._startup_attempts, 0)
         self.parent.snmp_topology_pending.return_value = False
         self.clock = 35
         self.read.return_value = snapshot(35, 100)
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
         self.clock = 45
         self.read.return_value = snapshot(45, 1350)
         await self.poll()
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_bounds_failed_reads_and_busy_wait(self):
         self.read.return_value = {"result": "timeout"}
@@ -125,28 +193,28 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             self.clock = now
             await self.poll()
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_busy_deadline_restores_normal_interval(self):
-        self.parent.snmp_topology_pending.return_value = True
-        await self.poll()
-        self.clock = 130
-        await self.poll()
+        async with self.parent._snmp_scan_lock:
+            await self.poll()
+            self.clock = 130
+            await self.poll()
         self.read.assert_not_awaited()
         self.assertTrue(self.coordinator._startup_finished)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
 
     async def test_startup_no_targets_does_not_consume_budget(self):
         self.parent.last_update_success = False
         await self.poll()
         self.assertIsNone(self.coordinator._startup_started)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=60))
+        self.assertEqual(self.coordinator._startup_delay, None)
         self.parent.last_update_success = True
         self.clock = 200
         self.read.return_value = snapshot(200, 100)
         await self.poll()
         self.assertEqual(self.coordinator._startup_started, 200)
-        self.assertEqual(self.coordinator.update_interval, timedelta(seconds=10))
+        self.assertEqual(self.coordinator._startup_delay, 10)
 
     async def test_only_switches_and_separate_mac_baselines(self):
         async def read(ip, settings):
@@ -161,7 +229,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         second = await self.poll()
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
         self.assertEqual(second[OTHER]["interfaces"][1]["rx_rate_mbps"], 2)
-        self.assertEqual(self.coordinator.init_kwargs["update_interval"], timedelta(seconds=60))
+        self.assertEqual(self.coordinator.init_kwargs["update_interval"], None)
 
     async def test_monitoring_never_joins_topology_session(self):
         self.parent.async_join_due_snmp_monitoring = AsyncMock(return_value={MAC: snapshot(10, 999)})
@@ -179,36 +247,31 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second[MAC]["interfaces"][1]["rx_sample_seconds"], 60)
         self.assertEqual(second[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
 
-    async def test_due_topology_defers_monitoring_and_preserves_observations(self):
-        self.read.return_value = {**snapshot(10, 100), "completed_at": "original"}
-        first = await self.poll()
-        self.read.reset_mock()
-        self.clock = 70
-        self.parent.snmp_topology_pending.return_value = True
-        deferred = await self.poll()
-        self.read.assert_not_awaited()
-        self.assertEqual(deferred[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
-        self.assertEqual(deferred[MAC]["completed_at"], "original")
-        self.assertEqual(deferred[MAC]["interfaces"], first[MAC]["interfaces"])
-        self.assertFalse(self.parent._snmp_scan_lock.locked())
-        self.parent.snmp_topology_pending.return_value = False
-        self.clock = 130
-        self.read.return_value = snapshot(130, 15100)
-        resumed = await self.poll()
-        self.assertEqual(resumed[MAC]["interfaces"][1]["rx_sample_seconds"], 120)
-        self.assertEqual(resumed[MAC]["interfaces"][1]["rx_rate_mbps"], .001)
-
-    async def test_topology_becomes_due_while_monitoring_waits_for_lock(self):
+    async def test_due_topology_does_not_discard_monitoring_cycle(self):
         self.read.return_value = snapshot(10, 100)
         await self.poll()
         self.read.reset_mock()
         self.clock = 70
-        self.parent.snmp_topology_pending.side_effect = [False, True]
+        self.parent.snmp_topology_pending.return_value = True
+        self.read.return_value = snapshot(70, 7600)
+        observed = await self.poll()
+        self.assertEqual(self.read.await_count, 2)
+        self.assertEqual(observed[MAC]["monitoring_refresh_status"], "observed")
+        self.assertEqual(observed[MAC]["interfaces"][1]["rx_sample_seconds"], 60)
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
+    async def test_topology_becomes_due_while_monitoring_waits_for_guard(self):
+        self.read.return_value = snapshot(10, 100)
+        await self.poll()
+        self.read.reset_mock()
+        self.clock = 70
+        self.parent.snmp_topology_pending.return_value = True
+        self.read.return_value = snapshot(70, 7600)
         await self.parent._snmp_scan_lock.acquire()
         asyncio.get_running_loop().call_soon(self.parent._snmp_scan_lock.release)
         result = await self.poll()
-        self.read.assert_not_awaited()
-        self.assertEqual(result[MAC]["monitoring_refresh_status"], "deferred_snmp_busy")
+        self.assertEqual(self.read.await_count, 2)
+        self.assertEqual(result[MAC]["monitoring_refresh_status"], "observed")
         self.assertFalse(self.parent._snmp_scan_lock.locked())
 
     async def test_busy_lock_waits_then_samples_without_reset(self):
@@ -324,14 +387,75 @@ class InitialMonitoringTests(unittest.TestCase):
         ns = {"DOMAIN": "test"}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<initial>", "exec"), ns)
         schedule = ns[node.name]
+        driver = Mock()
         coordinator = SimpleNamespace(_initial_refresh_requested=False,
-            targets=Mock(return_value={}), async_request_refresh=Mock(return_value="refresh"))
+            targets=Mock(return_value={}), parent=SimpleNamespace(snmp_dispatch=driver))
         entry = SimpleNamespace(async_create_background_task=Mock())
         schedule(None, entry, coordinator)
-        entry.async_create_background_task.assert_not_called()
+        driver.request_periodic.assert_not_called()
         coordinator.targets.return_value = {MAC: ("192.168.1.1", {})}
         schedule(None, entry, coordinator)
         schedule(None, entry, coordinator)
-        coordinator.async_request_refresh.assert_called_once_with()
-        entry.async_create_background_task.assert_called_once_with(
-            None, "refresh", "test_switch_monitoring_initial", eager_start=False)
+        driver.request_periodic.assert_called_once_with("monitoring")
+        entry.async_create_background_task.assert_not_called()
+
+class MonitoringEvidenceBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxDataUpdateCoordinator")
+        methods = [node for node in cls.body if isinstance(node, ast.FunctionDef)
+                   and node.name in {"record_switch_monitoring_response", "forget_switch_monitoring_responses"}]
+        ns = {"SnmpResponse": object}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<boundary>", "exec"), ns)
+        self.record = ns["record_switch_monitoring_response"]
+        self.settings = {"enabled": True, "auth_protocol": "SHA-1"}
+        self.ip = "192.168.1.1"
+        self.response = SimpleNamespace(ip=self.ip)
+        self.parent = SimpleNamespace(
+            data={MAC: {"mac": MAC, "ip_address": self.ip, "device_type": "switch"}},
+            last_update_success=True, retired_macs=set(),
+            entry=SimpleNamespace(options={"snmp_devices": {MAC: self.settings}}),
+            _device_status=SimpleNamespace(record_monitoring_snmp=Mock(), forget_monitoring_snmp=Mock()))
+        self.forget = ns["forget_switch_monitoring_responses"]
+
+    def publish(self, target=None, response=None):
+        self.record(self.parent, MAC, target or (self.ip, dict(self.settings)),
+                    response or self.response)
+
+    def test_accepts_current_unique_identity_and_settings(self):
+        from ipaddress import IPv4Address
+        self.publish((IPv4Address(self.ip), dict(self.settings)))
+        self.parent._device_status.record_monitoring_snmp.assert_called_once_with(
+            MAC, self.response, self.settings)
+        self.forget(self.parent, {MAC})
+        self.parent._device_status.forget_monitoring_snmp.assert_called_once_with({MAC})
+
+    def test_rejects_stale_or_ambiguous_evidence(self):
+        for case in ("host_scan_failed", "retired", "duplicate_ip", "wrong_ip",
+                     "wrong_mac", "changed_settings", "disabled", "non_switch", "missing"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "host_scan_failed":
+                    self.parent.last_update_success = False
+                elif case == "retired":
+                    self.parent.retired_macs.add(MAC)
+                elif case == "duplicate_ip":
+                    self.parent.data[OTHER] = {"mac": OTHER, "ip_address": self.ip}
+                elif case == "wrong_ip":
+                    self.response.ip = "192.168.1.99"
+                elif case == "wrong_mac":
+                    self.parent.data[MAC]["mac"] = OTHER
+                elif case == "changed_settings":
+                    self.publish((self.ip, {"enabled": True, "auth_protocol": "SHA256"}))
+                    self.parent._device_status.record_monitoring_snmp.assert_not_called()
+                    continue
+                elif case == "disabled":
+                    self.settings["enabled"] = False
+                elif case == "non_switch":
+                    self.parent.data[MAC]["device_type"] = "printer"
+                elif case == "missing":
+                    self.parent.data.clear()
+                self.publish()
+                self.parent._device_status.record_monitoring_snmp.assert_not_called()
+

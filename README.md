@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.3.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.4.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -67,7 +67,7 @@ The TP-Link SG3428 and SG3210 have been tested in practice with the 0.3.0 develo
 
 ## Switch Monitor and Network Health
 
-Both cards are included in version 0.3.0 and can be added independently to a dashboard.
+Both cards were introduced in version 0.3.0 and can be added independently to a dashboard. Version 0.4.0 adds touch-accessible LLDP/FDB port details, compact port tiles, safe clearing of resolved health episodes, centralized SNMP scheduling and per-kind diagnostics.
 
 ### Switch Monitor
 
@@ -131,7 +131,7 @@ The release package includes the integration, card, translations and vendor data
 
 Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
 
-Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.3.0 is newer than 0.3.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
+Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.4.0 is newer than 0.4.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
 
 ## Configuration help
 

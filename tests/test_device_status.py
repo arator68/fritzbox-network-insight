@@ -135,7 +135,8 @@ class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock
         tree = ast.parse((path.parent / "discovery" / "manual.py").read_text())
         classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-        guard = __import__("runpy").run_path(str(path.parent / "discovery" / "snmp_guard.py"))
+        from test_snmp_guard import guard as guard_module
+        guard = vars(guard_module)
         ns = {"asyncio": asyncio, "dataclass": dataclass, "field": field,
               "Any": Any, "SnmpResponse": module.SnmpResponse,
               "DiscoveryAdapter": object, "SnmpDeferred": guard["SnmpDeferred"],
@@ -268,3 +269,110 @@ class PortLossTests(unittest.TestCase):
         self.hosts[MAC].update(active=True, tr064_observed_monotonic=NOW+20)
         self.hosts[MAC]["_port_loss"].update(oper_status="up", observed_monotonic=NOW+21)
         self.assertEqual(self.apply_port(NOW+21)["status_source"], "tr064")
+
+class MonitoringReachabilityTests(unittest.TestCase):
+    apply = DeviceStatusTests.apply
+    record = DeviceStatusTests.record
+
+    def setUp(self):
+        DeviceStatusTests.setUp(self)
+        self.hosts[MAC]["device_type"] = "switch"
+
+    def monitor(self, time=NOW, ip=IP):
+        self.resolver.record_monitoring_snmp(
+            MAC, module.SnmpResponse(ip, STAMP, time), self.configured[MAC])
+
+    def test_recorded_incident_avm_inactive_does_not_discard_recent_monitoring(self):
+        # Discovery at 17:37:24; monitoring at 17:43:14;
+        # AVM inactive at 17:43:34; published at 17:43:45.
+        self.hosts[MAC]["active"] = True
+        self.record(time=NOW)
+        self.apply(NOW)
+        self.monitor(NOW + 350)
+        self.hosts[MAC].update(active=False, tr064_observed_monotonic=NOW + 370)
+        host = self.apply(NOW + 381)
+        self.assertTrue(host["status_active"])
+        self.assertEqual(host["status_source"], "snmp")
+        self.assertFalse(host["online_observations"]["tr064"]["active"])
+        self.assertEqual(host["online_observations"]["snmp"]["evidence"], "switch_monitoring")
+        # No renewal without a new positive measurement.
+        self.assertTrue(self.apply(NOW + 469)["status_active"])
+        self.assertFalse(self.apply(NOW + 470)["status_active"])
+        self.assertNotIn("snmp", self.hosts[MAC]["online_observations"])
+
+    def test_latest_valid_response_selected_without_extending_discovery_ttl(self):
+        self.record(time=NOW - 30)
+        self.monitor()
+        self.assertEqual(self.apply()["online_observations"]["snmp"]["evidence"], "switch_monitoring")
+        self.record(time=NOW + 10)
+        self.assertNotIn("evidence", self.apply(NOW + 10)["online_observations"]["snmp"])
+        self.assertTrue(self.apply(NOW + 120)["status_active"])
+        self.assertFalse(self.apply(NOW + 370)["status_active"])
+
+    def test_old_monitoring_evidence_never_uses_discovery_ttl(self):
+        self.monitor()
+        self.assertFalse(self.apply(NOW + module.MONITORING_RESPONSE_TTL)["status_active"])
+
+    def test_settings_change_and_address_ambiguity_retire_monitoring_evidence(self):
+        self.monitor()
+        self.configured[MAC]["auth_protocol"] = "SHA256"
+        self.assertFalse(self.apply()["status_active"])
+        self.configured[MAC].pop("auth_protocol")
+        self.assertFalse(self.apply()["status_active"])
+        self.monitor()
+        self.hosts[OTHER] = {"mac": OTHER, "ip_address": IP}
+        self.assertFalse(self.apply()["status_active"])
+        self.hosts.pop(OTHER)
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_disabled_missing_changed_address_or_non_switch_retires_monitoring(self):
+        for change in ("disabled", "missing", "address", "non_switch"):
+            with self.subTest(change=change):
+                self.setUp()
+                self.monitor()
+                if change == "disabled":
+                    self.configured[MAC]["enabled"] = False
+                elif change == "missing":
+                    host = self.hosts.pop(MAC)
+                    self.resolver.apply(self.hosts, self.configured, NOW)
+                    self.hosts[MAC] = host
+                elif change == "address":
+                    self.hosts[MAC]["ip_address"] = "192.168.1.11"
+                else:
+                    self.hosts[MAC]["device_type"] = "printer"
+                self.assertFalse(self.apply()["status_active"])
+
+    def test_monitoring_future_timestamp_and_forget(self):
+        self.monitor(NOW+1)
+        self.assertFalse(self.apply()["status_active"])
+        self.monitor()
+        self.resolver.forget_monitoring_snmp({MAC})
+        self.assertFalse(self.apply()["status_active"])
+        self.monitor()
+        self.resolver.forget({MAC})
+        self.assertFalse(self.apply()["status_active"])
+
+    def test_monitoring_out_of_order_never_replaces_newer_observation(self):
+        self.monitor()
+        self.monitor(NOW-1, "192.168.1.11")
+        self.assertTrue(self.apply()["status_active"])
+
+
+class MonitoringPortLossTests(unittest.TestCase):
+    setUp = PortLossTests.setUp
+    record = PortLossTests.record
+    prepare = PortLossTests.prepare
+    apply_port = PortLossTests.apply_port
+
+    def test_confirmed_port_loss_retires_both_snmp_sources(self):
+        self.prepare()
+        self.hosts[MAC]["device_type"] = "switch"
+        self.record()
+        self.resolver.record_monitoring_snmp(
+            MAC, module.SnmpResponse(IP, STAMP, NOW+1), self.configured[MAC])
+        self.assertEqual(self.apply_port()["status_source"], "switch_port")
+        self.assertNotIn("snmp", self.hosts[MAC]["online_observations"])
+        self.resolver.record_monitoring_snmp(
+            MAC, module.SnmpResponse(IP, STAMP, NOW+11), self.configured[MAC])
+        self.assertEqual(self.apply_port(NOW+11)["status_source"], "snmp")
+

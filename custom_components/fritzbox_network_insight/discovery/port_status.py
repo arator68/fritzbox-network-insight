@@ -9,6 +9,7 @@ import json
 from time import monotonic
 
 from .port_telemetry import IF_NAME, IF_OPER_STATUS
+from ..snmp_scheduler import Job, Kind, Status
 
 BINDING_TTL = 600
 TRANSITION_WINDOW = 180
@@ -220,7 +221,7 @@ class PortStatusMonitor:
             item[0] not in selected, self.attempts.get((switch, item[1].if_index), float("-inf")), item[1].if_index))[:MAX_PORTS]
                 for switch in switches}
 
-    async def async_update(self, hosts, configured, selected=()):
+    async def async_update(self, hosts, configured, selected=(), *, dispatch=None, current_settings=None):
         """Publish only current authenticated readings; a failed poll yields no reading."""
         for host in hosts.values():
             host.pop("switch_port_observations", None)
@@ -244,29 +245,62 @@ class PortStatusMonitor:
             # path with operStatus=up. Use it once as the transition baseline,
             # without demanding a redundant live up poll. Never replay a
             # snapshot older than a previous attempted live poll.
-            started = monotonic()
-            for mac, binding in entries:
-                key = (switch, mac, binding.if_index, binding.interface_name)
-                previous_attempt = self.attempts.get((switch, binding.if_index), float("-inf"))
-                if (mac in selected and binding.fresh and counts.get(mac) == 1
-                        and _wired(hosts[mac])
-                        and key not in self._states
-                        and binding.monotonic_at > previous_attempt
-                        and 0 <= started - binding.monotonic_at < TRANSITION_WINDOW):
-                    self._states[key] = ("up", None, binding.monotonic_at, None)
-            for index in expected:
-                self.attempts[(switch, index)] = started
-            if self.diagnostics:
+            settings = dict(configured[switch])
+            source = dict(hosts[switch])
+            ip = source.get("ip_address")
+            attempted = False
+
+            def current():
+                return (hosts.get(switch, {}).get("ip_address") == ip
+                        and (current_settings is None or current_settings(switch) == settings)
+                        and all(self.bindings.get((switch, mac)) == binding
+                                for mac, binding in entries))
+
+            async def read():
+                nonlocal attempted
+                attempted = True
+                started = monotonic()
+                for mac, binding in entries:
+                    key = (switch, mac, binding.if_index, binding.interface_name)
+                    previous_attempt = self.attempts.get((switch, binding.if_index), float("-inf"))
+                    if (mac in selected and binding.fresh and counts.get(mac) == 1
+                            and _wired(hosts[mac])
+                            and key not in self._states
+                            and binding.monotonic_at > previous_attempt
+                            and 0 <= started - binding.monotonic_at < TRANSITION_WINDOW):
+                        self._states[key] = ("up", None, binding.monotonic_at, None)
                 for index in expected:
-                    self.diagnostics.attempt("live_port", f"{switch}/{index}")
+                    self.attempts[(switch, index)] = started
+                if self.diagnostics:
+                    for index in expected:
+                        self.diagnostics.attempt("live_port", f"{switch}/{index}")
+                return await asyncio.to_thread(
+                    lambda: asyncio.run(_read_ports(source, settings, expected)))
+
             try:
-                readings = await asyncio.to_thread(
-                    lambda: asyncio.run(_read_ports(hosts[switch], configured[switch], expected)))
+                if dispatch is None:
+                    readings = await read()
+                else:
+                    due = monotonic()
+                    outcome = await dispatch.submit(Job(
+                        key=(Kind.LIVE_PORT, due, switch), kind=Kind.LIVE_PORT,
+                        endpoints=(str(ip),), due=due, budget=6,
+                        operation=read, current=current, latest_start=due+5))
+                    if outcome.status != Status.SUCCESS or not current():
+                        if attempted:
+                            if self.diagnostics:
+                                for index in expected:
+                                    self.diagnostics.finish("live_port", f"{switch}/{index}",
+                                        result="failed" if outcome.status in {Status.TIMEOUT, Status.FAILED}
+                                        else "discarded")
+                            for mac, binding in entries:
+                                self._states.pop((switch, mac, binding.if_index, binding.interface_name), None)
+                        return
+                    readings = outcome.value
             except Exception:
                 if self.diagnostics:
                     for index in expected:
                         self.diagnostics.finish("live_port", f"{switch}/{index}", result="failed")
-                # A failed poll must not leave a newly armed baseline behind.
                 for mac, binding in entries:
                     self._states.pop((switch, mac, binding.if_index, binding.interface_name), None)
                 raise

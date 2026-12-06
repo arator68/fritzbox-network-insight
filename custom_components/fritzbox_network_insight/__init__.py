@@ -374,6 +374,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.config_entries.async_reload(updated_entry.entry_id)
         elif previous.get("snmp_devices") != current.get("snmp_devices"):
             coordinator._snmp_last_attempt = 0.0
+            coordinator.snmp_dispatch.request_periodic("topology")
 
     entry.async_on_unload(entry.add_update_listener(options_updated))
     startup.finish()
@@ -391,6 +392,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the configured integration entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if coordinator is not None:
+            await coordinator.snmp_dispatch.close()
         health_hub = hass.data.get(HEALTH_HUB)
         if health_hub is not None:
             await health_hub.async_remove(entry.entry_id)

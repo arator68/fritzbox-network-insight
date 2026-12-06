@@ -1,74 +1,67 @@
-"""Serialize explicit SNMP probes with the existing topology-priority policy."""
+"""Explicit SNMP probes use the same dispatcher as periodic reads."""
 from __future__ import annotations
 
-import asyncio
+from time import monotonic
 
-LOCK_WAIT = 15
+from ..snmp_scheduler import CYCLE_SECONDS, Job, Kind, Status
+
+# Allow one full scheduling frame plus contention reserve for explicit reads.
+# This is an admission deadline, not a network timeout.
+LOCK_WAIT = CYCLE_SECONDS + 15
 
 
 class SnmpDeferred(Exception):
-    """The SNMP slot is reserved or occupied; no request was sent."""
+    """The request could not be admitted before its queue deadline."""
 
 
 class SnmpTargetChanged(Exception):
-    """The host or its configuration changed before the request could run."""
+    """The host or configuration changed before the result could be used."""
 
 
 def _current_target(coordinator, mac, host, settings):
     if coordinator is None or not coordinator.last_update_success:
         return False
-    current = (coordinator.data or {}).get(mac)
+    hosts = coordinator.data or {}
+    current = hosts.get(mac, {})
     configured = coordinator.entry.options.get("snmp_devices", {})
-    return (current is not None
-            and current.get("ip_address") == host.get("ip_address")
+    ip = host.get("ip_address")
+    return (bool(ip) and current.get("mac") == mac
+            and mac not in getattr(coordinator, "retired_macs", ())
+            and current.get("ip_address") == ip
+            and sum(row.get("ip_address") == ip for row in hosts.values()) == 1
             and isinstance(configured, dict)
             and configured.get(mac) == settings)
 
 
-async def async_guarded_snmp(coordinator, mac, host, settings, operation, *, timeout=None):
-    """Run one explicit probe under the shared lock, without preempting readers.
+async def async_guarded_snmp(coordinator, mac, host, settings, operation, *,
+                             timeout=None, kind=Kind.MANUAL, validate=None):
+    """Submit an explicit read with bounded admission and real-worker draining.
 
-    A cancelled or timed-out await must not release the lock while a thread
-    is still using the SNMP transport. Drain the actual worker first.
+    Configuration tests may intentionally test a disabled but saved target.
+    Other callers must validate eligibility before submitting. No credentials
+    or result payloads are exposed by the scheduler diagnostics.
     """
-    if not _current_target(coordinator, mac, host, settings):
+    host = dict(host)
+    settings = dict(settings)
+
+    def current():
+        return (_current_target(coordinator, mac, host, settings)
+                and (validate is None or validate()))
+
+    if not current():
         raise SnmpTargetChanged
-    if coordinator.snmp_topology_pending():
+    due = monotonic()
+    outcome = await coordinator.snmp_dispatch.submit(Job(
+        key=(kind, mac, object()), kind=kind,
+        endpoints=(str(host["ip_address"]),), due=due,
+        budget=32 if timeout is None else timeout,
+        operation=operation, current=current, latest_start=due+LOCK_WAIT))
+    if outcome.status == Status.DISCARDED or not current():
+        raise SnmpTargetChanged
+    if outcome.status in {Status.EXPIRED, Status.QUEUE_FULL, Status.CLOSED, Status.CANCELLED}:
         raise SnmpDeferred
-    lock = coordinator._snmp_scan_lock
-    try:
-        async with asyncio.timeout(LOCK_WAIT):
-            await lock.acquire()
-    except TimeoutError as err:
-        raise SnmpDeferred from err
-    try:
-        if not _current_target(coordinator, mac, host, settings):
-            raise SnmpTargetChanged
-        if coordinator.snmp_topology_pending():
-            raise SnmpDeferred
-        task = asyncio.create_task(operation())
-        try:
-            if timeout is None:
-                result = await asyncio.shield(task)
-            else:
-                result = await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
-        finally:
-            # wait_for/shield cancel only the caller, not the underlying read.
-            # Even repeated cancellation cannot hand the slot to another scan.
-            cancelled = False
-            while not task.done():
-                try:
-                    await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    cancelled = True
-                except Exception:
-                    break
-            if task.done() and not task.cancelled():
-                task.exception()
-            if cancelled:
-                raise asyncio.CancelledError
-        if not _current_target(coordinator, mac, host, settings):
-            raise SnmpTargetChanged
-        return result
-    finally:
-        lock.release()
+    if outcome.status == Status.TIMEOUT:
+        raise TimeoutError
+    if outcome.status != Status.SUCCESS:
+        raise RuntimeError("SNMP worker failed")
+    return outcome.value

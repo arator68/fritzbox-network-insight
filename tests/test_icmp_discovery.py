@@ -295,7 +295,9 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
             "DOMAIN": "fritzbox_network_insight",
             "show_help_form": help_module.show_help_form,
         }
-        guard = __import__("runpy").run_path(str(ROOT / "discovery" / "snmp_guard.py"))
+        from test_snmp_guard import guard as guard_module, scheduler, dispatch
+        guard = vars(guard_module)
+        ns["Kind"] = scheduler.Kind
         ns.update({key: guard[key] for key in ("async_guarded_snmp", "SnmpDeferred", "SnmpTargetChanged")})
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<management flow>", "exec"), ns)
         self.flow = type("Flow", (), {node.name: ns[node.name] for node in methods})()
@@ -311,10 +313,14 @@ class ManagementSelectorTranslationTests(unittest.IsolatedAsyncioTestCase):
         self.flow._snmp_hosts = lambda: {MAC: {"name": "Switch", "ip_address": "192.168.1.5"},
                                          OTHER: {"name": "NAS", "ip_address": "192.168.1.6"}}
         coordinator = SimpleNamespace(
-            data=self.flow._snmp_hosts(), last_update_success=True,
+            data={mac: {**host, "mac": mac} for mac, host in self.flow._snmp_hosts().items()},
+            last_update_success=True,
             entry=SimpleNamespace(options={"snmp_devices": self.flow._snmp_configs()}),
             snmp_topology_pending=Mock(return_value=False),
             _snmp_scan_lock=__import__("asyncio").Lock())
+        coordinator.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+            guard=coordinator._snmp_scan_lock)
+        self.addAsyncCleanup(coordinator.snmp_dispatch.close)
         self.flow.hass = SimpleNamespace(data={"fritzbox_network_insight": {"entry": coordinator}})
         self.flow._save_snmp = Mock(side_effect=lambda value: value)
         for name in ("init", "repeater_discovery", "repeater_edit", "repeater_test", "snmp_edit"):
