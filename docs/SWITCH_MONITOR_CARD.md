@@ -101,6 +101,10 @@ DE: Beim Überfahren eines Ports zeigt die Karte den zuletzt beobachteten LLDP-N
 
 EN: Port tooltips show last observed LLDP neighbors separately from FDB-reachable devices. For a single unambiguous LLDP neighbor, only the count of additional reachable devices is shown. FDB reachability is not evidence of direct cabling.
 
+DE: Durch Antippen oder Anklicken eines Ports erscheinen dieselben Geräteinformationen oben in den Portdetails. Der Tooltip bleibt bei Mausbedienung erhalten. Bei fehlender oder zurückgestellter Beobachtung wird kein Gerät als aktuell angezeigt. Keine zusätzlichen Abfragen.
+
+EN: Tap or click a port to see the same device information at the top of its port details. Mouse tooltips remain available. Missing or deferred observations do not display a device as current. No additional queries.
+
 ## Deferred monitoring / Zurückgestelltes Monitoring
 
 DE: Bei einer vom Backend zurückgestellten Abfrage bleiben die begrenzt gültigen Portzustände und Geschwindigkeiten mit Hinweis und ursprünglichem Messzeitpunkt sichtbar. LED-Animationen pausieren. Bei tatsächlichen Abfragefehlern oder abgelaufenen Messwerten werden keine alten Werte als aktuell dargestellt.
