@@ -348,7 +348,7 @@
         return '<button class="bar-item'+(isSelected(s)?" selected":"")+(retained?" held":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'"><span class="bar-pair">'+values.map((v,i)=>v===null?'<i class="missing-bar">—</i>':'<i class="'+(i?"tx":"rx")+'" style="height:'+Math.max(0,Math.min(100,v/maximum*100))+'%'+(v>0?";min-height:2px":"")+'"></i>').join("")+'</span><span class="barlabel">'+esc(label(s))+'</span></button>';
       }).join("");
       const attr=current?.attributes||{}, read=k=>live(current)?attr[k]:null, nums=(a,b)=>f(numeric(read(a)))+" / "+f(numeric(read(b)));
-      const details=current?'<div class="detail-grid">'+[
+      const details=current?'<div class="port-devices">'+esc(portDeviceTooltip(current,lang(this._hass)))+'</div><div class="detail-grid">'+[
         [t("status"),esc(known(current))],[t("speed"),f(speed(current)===null?null:speed(current)/1e6,"Mbit/s")],[t("duplex"),esc(read("dot3_duplex_status")??"—")],
         ["RX / TX",f(metric(current,"rx_rate_mbps"))+" / "+f(metric(current,"tx_rate_mbps"),"Mbit/s")],
         [t("util"),f(metric(current,"rx_utilization_percent"))+" / "+f(metric(current,"tx_utilization_percent"),"%")],
@@ -540,6 +540,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
 .green{border-color:#33835a}.amber{border-color:#a17b36}.down{opacity:.7}.unknown{border-style:dashed}
 .legend{justify-content:center;font-size:11px;color:var(--sm-muted);gap:12px;margin-top:8px}
 .green-dot,.tx-text{color:#65df86}.amber-dot{color:#e8bc5c}.gray-dot{color:#9aafbe}.rx-text{color:#00c4ef}
+.port-devices{border:1px solid var(--sm-line);border-radius:8px;padding:8px;margin-bottom:8px;white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
 .stats,.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.stats>div,.detail-grid>div{border:1px solid var(--sm-line);border-radius:8px;background:var(--sm-panel);padding:8px;display:grid;gap:4px}.stats strong{font-size:20px;color:var(--sm-cyan)}.detail-grid strong{font-size:14px;overflow-wrap:anywhere}
 .bar-scroll{overflow:auto}.bars{display:flex;min-width:max-content;gap:4px;padding:6px 1px;border-bottom:1px solid var(--sm-line);background:repeating-linear-gradient(to top,transparent 0 24px,#254457 24px 25px)}
 .bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-item.held .rx,.bar-item.held .tx{opacity:.5}.bar-item.held .barlabel{color:#f2b84b}.held-note{font-size:12px;color:#f2b84b;margin:4px 0}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;height:auto;max-height:240px;display:block}.history text{font-size:11px;fill:var(--sm-muted)}.history-summary{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;padding:4px 0 8px}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
