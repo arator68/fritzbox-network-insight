@@ -1,6 +1,6 @@
 # Release checklist – 0.4.0
 
-Status: release candidate preparation on 2026-12-06. Stable 0.3.0 remains published; no 0.4.0 stable release or main merge has been approved yet. [Previous 0.3.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/95f31faa5bf730e099139709787ee3d320166d53/docs/RELEASE_CHECKLIST.md).
+Status: stable 0.4.0 published on 2026-12-06 after maintainer approval. Main release commit and tag: `e3b53915d49f3a22bd3096290300b1f64ebb3b2e`. Marketplace discovery and installed version 0.4.0 confirmed by screenshot. [Previous 0.3.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/95f31faa5bf730e099139709787ee3d320166d53/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
@@ -23,13 +23,16 @@ Status: release candidate preparation on 2026-12-06. Stable 0.3.0 remains publis
 
 ## Candidate gates before merging to main
 
-- [ ] Review candidate diff against frozen develop; only version/help URL/documentation changes.
-- [ ] Exact final release candidate Validate (compilation, JS, regression tests, Hassfest) and independent HACS validation pass.
-- [ ] Stable candidate artifact built/uploaded; inspect inner integration ZIP and manifest version 0.4.0.
-- [ ] Confirm backup and rollback readiness; install the exact stable candidate manually without deleting existing integration entry, devices or entities.
-- [ ] Restart and check Network Center/map, switch monitoring, RMON/Recorder history, health/history persistence, scheduler diagnostics, and filtered integration logs.
-- [ ] Confirm documentation links and record outstanding practical limitations.
-- [ ] Explicit maintainer approval before merging to main.
+- [x] Candidate diff against frozen develop reviewed: only eight version/help URL/documentation files.
+- [x] Exact final release candidate Validate (compilation, JS, regression tests, Hassfest) and independent HACS validation pass.
+- [x] Stable candidate artifact built/uploaded; installed candidate reports version 0.4.0.
+- [ ] Independent inspection of inner ZIP not documented.
+- [x] Stable candidate manually installed; existing configured integration displayed 72 devices / 1120 entities.
+- [ ] Backup and rollback readiness not explicitly confirmed.
+- [x] Candidate restart, scheduler diagnostics, general card appearance and filtered integration log checked.
+- [ ] Separate exhaustive checks of RMON/Recorder history, health-history persistence and all entity IDs not documented for the final candidate.
+- [x] Manifest and contextual help URLs target main; practical limitations recorded. Exhaustive link review not documented.
+- [x] Explicit maintainer approval before merging to main.
 
 ## Stable publication
 
@@ -41,3 +44,9 @@ Status: release candidate preparation on 2026-12-06. Stable 0.3.0 remains publis
 6. Back-merge stable changes into develop with the next development manifest base (0.5.0-dev.1) and development help URLs in the same ref update. Never feed a stable manifest to the develop pre-release workflow.
 
 Catalog inclusion is separate and not claimed before acceptance.
+
+## Publication evidence
+
+- Candidate `9d11c69b`: 758/758 regression tests, all four Validate/HACS checks passed; artifact 15980866618 built and uploaded. Installed candidate 0.4.0 reported 72 devices and 1120 entities. After restart 25/25 scheduler groups successful, no expired/failed/timeout/discarded/pending/overdue or stalled workers; one known missed RMON tick. Filtered log showed only the known upstream PySNMP AES-CFB deprecation warning. Cards confirmed by maintainer.
+- PR #102 merged with explicit approval. Main Validate 47634417008 and HACS 47634417027 passed. Manual stable Validate 47634634710 passed; immutable tag and draft package created. Maintainer published release; Marketplace screenshot confirms stable badge 0.4.0, updated README and installed version 0.4.0.
+- Separate Marketplace-install restart and log check remain unconfirmed. Published tag and assets remain unchanged. Back-merge prepared with 0.5.0-dev.1 and development help URLs; development CI to verify after ref update.
