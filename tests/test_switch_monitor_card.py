@@ -58,6 +58,16 @@ reloaded._render(true);
 assert.match(reloaded.shadowRoot.innerHTML,/Observed physical ports/);
 assert.match(reloaded.shadowRoot.innerHTML,/Traffic per port/);
 assert.match(reloaded.shadowRoot.innerHTML,/Port details/);
+assert.equal(reloaded.config.columns,8);
+assert.match(reloaded.shadowRoot.innerHTML,/class="ports" style="--columns:8"/);
+assert.match(reloaded.shadowRoot.innerHTML,/grid-template-columns:repeat\(auto-fill,minmax\(44px,80px\)\)/);
+assert.match(reloaded.shadowRoot.innerHTML,/max-width:calc\(var\(--columns\) \* 87px - 5px\)/);
+assert.match(reloaded.shadowRoot.innerHTML,/justify-content:start;gap:7px/);
+assert.equal(h.SwitchCard.getStubConfig().columns,24);
+const compactDefault=new h.SwitchCard();
+compactDefault.setConfig({switch_mac:m});
+assert.equal(compactDefault.config.columns,24);
+
 assert.match(reloaded.shadowRoot.innerHTML,/data-history-source="rmon"/);
 assert.match(reloaded.shadowRoot.innerHTML,/Load history/);
 const secondCard=new h.SwitchCard();
