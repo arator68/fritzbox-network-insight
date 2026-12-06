@@ -161,6 +161,10 @@ class SnmpScheduler:
         self._active_since: float | None = None
         self._draining = False
         self._counts: Counter[str] = Counter()
+        self._counts_by_kind: dict[Kind, Counter[str]] = {}
+        self._max_queue_by_kind: dict[Kind, float] = {}
+        self._max_unstarted_by_kind: dict[Kind, float] = {}
+        self._last_non_success_by_kind: dict[Kind, dict[str, Any]] = {}
         self._last: dict[str, dict[str, Any]] = {}
         self._busy_seconds = 0.0
         self._created_at = clock()
@@ -177,18 +181,36 @@ class SnmpScheduler:
             return asyncio.shield(existing.future)
         future = asyncio.get_running_loop().create_future()
         if self._closed:
-            self._finish_receipt(future, Outcome(Status.CLOSED))
+            self._finish_receipt(future, Outcome(Status.CLOSED), job)
         elif len(self._pending) >= self._capacity:
-            self._finish_receipt(future, Outcome(Status.QUEUE_FULL))
+            self._finish_receipt(future, Outcome(Status.QUEUE_FULL), job)
         elif existing is not None:
-            self._finish_receipt(future, Outcome(Status.DISCARDED))
+            self._finish_receipt(future, Outcome(Status.DISCARDED), job)
         else:
             self._sequence += 1
             self._pending[job.key] = _Ticket(job, future, self._sequence)
         return asyncio.shield(future)
 
-    def _finish_receipt(self, future, outcome):
-        self._counts[outcome.status.value] += 1
+    def _count(self, job: Job, name: str):
+        self._counts[name] += 1
+        self._counts_by_kind.setdefault(job.kind, Counter())[name] += 1
+
+    def _finish_receipt(self, future, outcome, job: Job, *, started=None):
+        self._count(job, outcome.status.value)
+        now = self._clock()
+        # Same due-time basis as last_by_kind.queue_seconds. An unstarted
+        # ticket has no transport admission time; record its wait separately.
+        wait = max(0.0, (now if started is None else started) - job.due)
+        maxima = (self._max_unstarted_by_kind if started is None
+                  else self._max_queue_by_kind)
+        maxima[job.kind] = max(maxima.get(job.kind, 0.0), wait)
+        if outcome.status != Status.SUCCESS:
+            self._last_non_success_by_kind[job.kind] = {
+                "status": outcome.status.value,
+                "attempted": started is not None,
+                "wait_seconds": wait,
+                "cycle_index": max(0, floor((now-self.anchor)/CYCLE_SECONDS)),
+            }
         if not future.done():
             future.set_result(outcome)
 
@@ -197,13 +219,13 @@ class SnmpScheduler:
         ticket = self._pending.pop(key, None)
         if ticket is None:
             return False
-        self._finish_receipt(ticket.future, Outcome(Status.EXPIRED))
+        self._finish_receipt(ticket.future, Outcome(Status.EXPIRED), ticket.job)
         return True
 
     def invalidate(self, key: Hashable):
         ticket = self._pending.pop(key, None)
         if ticket is not None:
-            self._finish_receipt(ticket.future, Outcome(Status.DISCARDED))
+            self._finish_receipt(ticket.future, Outcome(Status.DISCARDED), ticket.job)
         if self._active is not None and self._active.job.key == key:
             self._active.invalidated = True
 
@@ -221,7 +243,7 @@ class SnmpScheduler:
                 self.invalidate(key)
             elif ticket.job.latest_start is not None and now > ticket.job.latest_start:
                 self._pending.pop(key)
-                self._finish_receipt(ticket.future, Outcome(Status.EXPIRED))
+                self._finish_receipt(ticket.future, Outcome(Status.EXPIRED), ticket.job)
 
     def _rank(self, ticket, now):
         job = ticket.job
@@ -277,7 +299,7 @@ class SnmpScheduler:
             if not self._valid(ticket):
                 outcome = Outcome(Status.DISCARDED)
             else:
-                self._counts["attempted"] += 1
+                self._count(job, "attempted")
 
                 async def invoke():
                     return await job.operation()
@@ -328,12 +350,13 @@ class SnmpScheduler:
                 "queue_seconds": max(0.0, started - job.due),
             }
             if elapsed > job.budget:
-                self._counts["budget_overruns"] += 1
+                self._count(job, "budget_overruns")
             self._owners.release(job.endpoints, ticket)
             self._active = None
             self._active_since = None
             self._draining = False
-            self._finish_receipt(ticket.future, outcome)
+            self._finish_receipt(ticket.future, outcome, job,
+                                 started=started if task is not None else None)
             self._drained.set()
         if cancelled:
             raise asyncio.CancelledError
@@ -400,6 +423,16 @@ class SnmpScheduler:
             "draining_worker": self._draining,
             "stalled_worker": bool(active and active_elapsed > active.job.budget),
             "counts": dict(self._counts),
+            "metrics_by_kind": {
+                kind.value: {
+                    "counts": dict(counts),
+                    "max_queue_seconds": self._max_queue_by_kind.get(kind),
+                    "max_unstarted_wait_seconds": self._max_unstarted_by_kind.get(kind),
+                    "last_non_success": (dict(self._last_non_success_by_kind[kind])
+                                         if kind in self._last_non_success_by_kind else None),
+                }
+                for kind, counts in self._counts_by_kind.items()
+            },
             "last_by_kind": {kind: dict(row) for kind, row in self._last.items()},
             "observation_seconds": window,
             "busy_seconds": busy,
