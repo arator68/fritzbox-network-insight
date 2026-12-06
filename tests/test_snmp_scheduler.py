@@ -353,3 +353,93 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.core.run_one()).status, s.Status.SUCCESS)
         self.assertEqual((await receipt).value, "manual")
         self.assertEqual(self.core.snapshot()["last_by_kind"]["manual"]["queue_seconds"], 46)
+
+
+    async def test_metrics_by_kind_count_unique_receipts_and_expiry_paths(self):
+        monitor = self.job("monitor", s.Kind.MONITORING)
+        one = self.core.offer(monitor)
+        duplicate = self.core.offer(monitor)
+        self.clock.now = 3
+        await self.core.run_one()
+        self.assertEqual((await one).status, s.Status.SUCCESS)
+        self.assertEqual((await duplicate).status, s.Status.SUCCESS)
+        expiry = self.core.offer(self.job("live", s.Kind.LIVE_PORT, due=3, latest=8))
+        direct = self.core.offer(self.job("event", s.Kind.EVENT_TOPOLOGY, due=3, latest=8))
+        self.clock.now = 9
+        self.assertTrue(self.core.expire_pending("event"))
+        self.assertFalse(self.core.expire_pending("event"))
+        self.assertIsNone(await self.core.run_one())
+        self.assertEqual((await expiry).status, s.Status.EXPIRED)
+        self.assertEqual((await direct).status, s.Status.EXPIRED)
+        metrics = self.core.snapshot()
+        rows = metrics["metrics_by_kind"]
+        self.assertEqual(rows["monitoring"]["counts"], {"attempted": 1, "success": 1})
+        self.assertEqual(rows["monitoring"]["max_queue_seconds"], 3)
+        self.assertIsNone(rows["monitoring"]["max_unstarted_wait_seconds"])
+        self.assertIsNone(rows["monitoring"]["last_non_success"])
+        for kind in ("live_port", "event_topology"):
+            self.assertEqual(rows[kind]["counts"], {"expired": 1})
+            self.assertIsNone(rows[kind]["max_queue_seconds"])
+            self.assertEqual(rows[kind]["max_unstarted_wait_seconds"], 6)
+            self.assertEqual(rows[kind]["last_non_success"], {
+                "status": "expired", "attempted": False, "wait_seconds": 6,
+                "cycle_index": 0})
+        self.assertEqual(metrics["counts"], {"attempted": 1, "success": 1, "expired": 2})
+
+    async def test_metrics_by_kind_preserve_maximum_and_distinguish_discard(self):
+        first = self.core.offer(self.job("old", s.Kind.RMON_HISTORY, due=0))
+        self.clock.now = 7
+        self.core.invalidate("old")
+        self.assertEqual((await first).status, s.Status.DISCARDED)
+        valid = True
+        async def change():
+            nonlocal valid
+            valid = False
+        active = self.core.offer(self.job("secret", s.Kind.RMON_HISTORY, due=7,
+                                         current=lambda: valid, operation=change))
+        self.clock.now = 12
+        await self.core.run_one()
+        self.assertEqual((await active).status, s.Status.DISCARDED)
+        successful = self.core.offer(self.job("ok", s.Kind.RMON_HISTORY, due=12))
+        self.clock.now = 13
+        await self.core.run_one()
+        self.assertEqual((await successful).status, s.Status.SUCCESS)
+        metrics = self.core.snapshot()
+        row = metrics["metrics_by_kind"]["rmon_history"]
+        self.assertEqual(row["counts"], {"attempted": 2, "discarded": 2, "success": 1})
+        self.assertEqual(row["max_queue_seconds"], 5)
+        self.assertEqual(row["max_unstarted_wait_seconds"], 7)
+        self.assertEqual(row["last_non_success"], {"status": "discarded", "attempted": True,
+                                                  "wait_seconds": 5, "cycle_index": 0})
+        self.assertNotIn("secret", str(metrics))
+        row["counts"]["discarded"] = 99
+        row["last_non_success"]["status"] = "modified"
+        actual = self.core.snapshot()["metrics_by_kind"]["rmon_history"]
+        self.assertEqual(actual["counts"]["discarded"], 2)
+        self.assertEqual(actual["last_non_success"]["status"], "discarded")
+
+    async def test_metrics_by_kind_cover_timeout_failure_and_rejection(self):
+        core = s.SnmpScheduler(self.owners, clock=self.clock, max_pending=1)
+        async def slow():
+            self.clock.now = 20
+        first = core.offer(self.job("timeout", s.Kind.MONITORING, budget=10, operation=slow))
+        rejected = core.offer(self.job("full", s.Kind.MANUAL))
+        self.assertEqual((await rejected).status, s.Status.QUEUE_FULL)
+        await core.run_one()
+        self.assertEqual((await first).status, s.Status.TIMEOUT)
+        failure = core.offer(self.job("fail", s.Kind.TOPOLOGY, due=20,
+                                     operation=AsyncMock(side_effect=RuntimeError("secret"))))
+        await core.run_one()
+        self.assertEqual((await failure).status, s.Status.FAILED)
+        await core.close()
+        self.assertEqual((await core.offer(self.job("closed", s.Kind.CONFIG_TEST))).status, s.Status.CLOSED)
+        snapshot = core.snapshot()
+        rows = snapshot["metrics_by_kind"]
+        self.assertEqual(rows["monitoring"]["counts"],
+                         {"attempted": 1, "timeout": 1, "budget_overruns": 1})
+        self.assertEqual(rows["topology"]["counts"], {"attempted": 1, "failed": 1})
+        self.assertEqual(rows["manual"]["counts"], {"queue_full": 1})
+        self.assertEqual(rows["config_test"]["counts"], {"closed": 1})
+        for key, count in snapshot["counts"].items():
+            self.assertEqual(count, sum(row["counts"].get(key, 0) for row in rows.values()))
+        self.assertNotIn("secret", str(snapshot))
