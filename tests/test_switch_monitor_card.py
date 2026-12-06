@@ -67,6 +67,36 @@ secondCard._render(true);
 assert.match(secondCard.shadowRoot.innerHTML,/Erkannte physische Ports/);
 assert.match(secondCard.shadowRoot.innerHTML,/data-history-source="rmon"/);
 assert.match(secondCard.shadowRoot.innerHTML,/Verlauf laden/);
+// Port device information is visible in the selected details without hovering.
+const touchCard=new h.SwitchCard();
+touchCard.setConfig({switch_mac:m});
+const printer=port("sensor.printer",7,"7","up",{port_devices:{
+  fdb:{count:1,devices:[{mac:"A",name:"Printer <test> & Co"}]}
+}});
+const uplink=port("sensor.uplink",8,"8","up",{port_devices:{
+  lldp:{count:1,devices:[{mac:"B",name:"Switch B"}]},
+  fdb:{count:3,devices:[{mac:"C",name:"NAS"}]}
+}});
+const touchStates={[printer.entity_id]:printer,[uplink.entity_id]:uplink};
+touchCard.hass={language:"de",states:touchStates};
+const touchButtons=[{dataset:{port:printer.entity_id}},{dataset:{port:uplink.entity_id}}];
+touchCard.shadowRoot.querySelectorAll=selector=>selector==="[data-port]"?touchButtons:[];
+touchCard._render(true);
+const deviceDetails=()=>touchCard.shadowRoot.innerHTML.match(/<div class="port-devices">([^]*?)<\/div>/)[1];
+assert.equal(deviceDetails(),"Über Port erreichbare Geräte (FDB): Printer &lt;test&gt; &amp; Co");
+assert.match(touchCard.shadowRoot.innerHTML,/title="[^"]*Printer &lt;test&gt; &amp; Co/);
+touchButtons[1].onclick();
+assert.equal(deviceDetails(),"Zuletzt beobachteter LLDP-Nachbar: Switch B\nWeitere über diesen Port erreichbare Geräte (FDB): 3");
+touchCard.hass={language:"en",states:touchStates};touchCard._render();
+assert.equal(deviceDetails(),"Last observed LLDP neighbor: Switch B\nAdditional devices reachable via port (FDB): 3");
+touchCard.hass={language:"en",states:{...touchStates,[uplink.entity_id]:{
+  ...uplink,attributes:{...uplink.attributes,monitoring_refresh_status:"deferred_snmp_busy"}
+}}};touchCard._render();
+assert.equal(deviceDetails(),"Device unknown");
+touchCard.hass={language:"en",states:{...touchStates,[uplink.entity_id]:{...uplink,state:"down"}}};touchCard._render();
+assert.equal(deviceDetails(),"No active link");
+touchButtons[0].onclick();
+assert.equal(deviceDetails(),"Devices reachable via port (FDB): Printer &lt;test&gt; &amp; Co");
 // LEDs only animate on fresh, measured positive traffic and reported link speed.
 const ledCard=new h.SwitchCard();
 const ledStates={};
