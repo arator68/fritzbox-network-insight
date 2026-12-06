@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 – development
+
+- Development resumed from the published stable 0.4.0 baseline. No new runtime changes yet.
+
 ## 0.4.0 – Central SNMP scheduler and Switch Monitor improvements
 
 - Fix switch presence resolution: successful independent SNMP switch monitoring now contributes a separate, bounded 120-second reachability observation. Retain the original TR-064 inactivity flag, prefer verified current evidence, and never renew on deferred or failed measurements. A confirmed newer wired-port loss still retires older evidence. No additional queries or entities.
