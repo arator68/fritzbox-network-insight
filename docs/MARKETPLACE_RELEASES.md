@@ -1,6 +1,6 @@
 # Stable and development releases / Marketplace
 
-Use a published regular release for everyday installations. Development pre-releases are optional and intended for testing. Version 0.2.0 was the first published regular release (2026-12-03). Stable 0.3.0 was published on 2026-12-05 and includes Switch Monitor and Network Health. Version 0.4.0 is prepared on a release branch; publication requires separate approval. Check GitHub Releases for the actually published version.
+Use a published regular release for everyday installations. Development pre-releases are optional and intended for testing. Version 0.2.0 was the first published regular release (2026-12-03). Stable 0.3.0 was published on 2026-12-05 and includes Switch Monitor and Network Health. Stable 0.4.0 was published on 2026-12-06 and includes the centralized SNMP scheduler and Switch Monitor improvements. Development resumes separately with 0.5.0. Check GitHub Releases for the actually published version.
 
 ## Release workflow
 
@@ -44,3 +44,5 @@ On 2026-12-01, Marketplace adopted an existing manually installed integration us
 See the [official release guide](https://contributors.home-assistant.io/marketplace/guides/releases/) and [Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/).
 
 On 2026-12-05, Marketplace offered stable 0.3.0 over its recorded 0.3.0-dev.1922 installation. The maintainer confirmed the update and Home Assistant restart. A separate post-update Marketplace screenshot and filtered log check are not yet documented. The manually installed 0.3.0 candidate had already passed its practical test.
+
+On 2026-12-06, the maintainer published 0.4.0 after successful main and manual release validation. Marketplace subsequently offered and displayed 0.4.0 installed, with the updated stable badge and README. The manually installed candidate had passed its restart, scheduler and card checks. A separate restart and log check after the Marketplace installation are not yet confirmed.
