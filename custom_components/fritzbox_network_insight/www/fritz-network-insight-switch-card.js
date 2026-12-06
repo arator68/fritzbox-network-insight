@@ -205,7 +205,7 @@
     setConfig(config) {
       const m = config.switch_mac == null ? null : mac(config.switch_mac);
       if (config.switch_mac != null && !m) throw Error("switch_mac must be a MAC address");
-      const columns = config.columns ?? 12;
+      const columns = config.columns ?? 24;
       if (!Number.isInteger(columns) || columns<2 || columns>24) throw Error("columns must be an integer from 2 to 24");
       const rows = config.port_rows;
       if (rows != null && (!Array.isArray(rows) || rows.some(r=>!Array.isArray(r)||!r.length||r.some(i=>!Number.isInteger(i)||i<1))||new Set(rows.flat()).size!==rows.flat().length)) throw Error("port_rows must contain unique observed ifIndex values");
@@ -214,7 +214,7 @@
       this.config={...config,switch_mac:m,columns,port_rows:rows,animate_leds:config.animate_leds??true};
       this._selected=null; this._hours=config.history_hours??24; this._resetHistory(); this._signature=""; this._schedule();
     }
-    static getStubConfig(){return {columns:12,history_hours:24,animate_leds:true};}
+    static getStubConfig(){return {columns:24,history_hours:24,animate_leds:true};}
     static getConfigElement(){return document.createElement(EDITOR_TAG);}
     getCardSize(){return 8;}
     getGridOptions(){return {columns:"full",rows:"auto"};}
@@ -348,7 +348,7 @@
         return '<button class="bar-item'+(isSelected(s)?" selected":"")+(retained?" held":"")+'" data-port="'+esc(s.entity_id)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'"><span class="bar-pair">'+values.map((v,i)=>v===null?'<i class="missing-bar">—</i>':'<i class="'+(i?"tx":"rx")+'" style="height:'+Math.max(0,Math.min(100,v/maximum*100))+'%'+(v>0?";min-height:2px":"")+'"></i>').join("")+'</span><span class="barlabel">'+esc(label(s))+'</span></button>';
       }).join("");
       const attr=current?.attributes||{}, read=k=>live(current)?attr[k]:null, nums=(a,b)=>f(numeric(read(a)))+" / "+f(numeric(read(b)));
-      const details=current?'<div class="detail-grid">'+[
+      const details=current?'<div class="port-devices">'+esc(portDeviceTooltip(current,lang(this._hass)))+'</div><div class="detail-grid">'+[
         [t("status"),esc(known(current))],[t("speed"),f(speed(current)===null?null:speed(current)/1e6,"Mbit/s")],[t("duplex"),esc(read("dot3_duplex_status")??"—")],
         ["RX / TX",f(metric(current,"rx_rate_mbps"))+" / "+f(metric(current,"tx_rate_mbps"),"Mbit/s")],
         [t("util"),f(metric(current,"rx_utilization_percent"))+" / "+f(metric(current,"tx_utilization_percent"),"%")],
@@ -504,7 +504,7 @@
       this.shadowRoot.innerHTML='<style>:host{display:block}label{display:grid;gap:6px;margin:12px 0;font-size:14px}input,select{box-sizing:border-box;width:100%;padding:10px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px}label.led-option{display:flex;align-items:center;gap:10px}input[type=checkbox]{width:auto;margin:0;padding:0}</style>'+
         '<label>'+t("switchLabel")+'<select id="switch"><option value=""'+(!selected?" selected":"")+'>'+t("choose")+'</option>'+options+missing+'</select></label>'+
         '<label>'+t("titleLabel")+'<input id="title" type="text" value="'+esc(c.title||"")+'"></label>'+
-        '<label>'+t("columnsLabel")+'<input id="columns" type="number" min="2" max="24" step="1" value="'+esc(c.columns??12)+'"></label>'+
+        '<label>'+t("columnsLabel")+'<input id="columns" type="number" min="2" max="24" step="1" value="'+esc(c.columns??24)+'"></label>'+
         '<label>'+t("historyLabel")+'<select id="history">'+[1,6,24].map(h=>'<option value="'+h+'"'+((c.history_hours??24)===h?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select></label>'+
         '<label class="led-option"><input id="animate-leds" type="checkbox"'+(c.animate_leds!==false?" checked":"")+'>'+t("animateLeds")+'</label>';
       const field=id=>this.shadowRoot.getElementById(id);
@@ -523,7 +523,7 @@ h2{font-size:20px;margin:0;color:var(--sm-cyan)}small,.muted{color:var(--sm-mute
 .heading,.subheading{justify-content:space-between}.subheading{font-weight:600;margin-bottom:10px;color:var(--sm-cyan)}
 .section{border:1px solid var(--sm-line);border-radius:12px;padding:12px;margin:12px 0;background:var(--sm-panel);min-width:0}
 .history-section{box-sizing:border-box;min-height:360px}
-.ports{display:grid;grid-template-columns:repeat(var(--columns),minmax(44px,1fr));gap:7px;overflow-x:auto;padding:3px 1px 5px}
+.ports{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,80px));max-width:calc(var(--columns) * 87px - 5px);box-sizing:border-box;justify-content:start;gap:7px;overflow-x:auto;padding:3px 1px 5px}
 button,select{font:inherit;color:var(--sm-text);background:#102b3c;border:1px solid var(--sm-line);border-radius:7px;padding:6px 9px;cursor:pointer}
 button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outline-offset:2px}button[aria-pressed=true],button.selected{border-color:var(--sm-cyan);background:#12384b}button:disabled{opacity:.5;cursor:default}
 .port{display:flex;flex-direction:column;align-items:center;min-width:0;gap:4px;padding:5px 2px;background:#0b1c28}.portlabel,.barlabel{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
@@ -540,10 +540,11 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
 .green{border-color:#33835a}.amber{border-color:#a17b36}.down{opacity:.7}.unknown{border-style:dashed}
 .legend{justify-content:center;font-size:11px;color:var(--sm-muted);gap:12px;margin-top:8px}
 .green-dot,.tx-text{color:#65df86}.amber-dot{color:#e8bc5c}.gray-dot{color:#9aafbe}.rx-text{color:#00c4ef}
+.port-devices{border:1px solid var(--sm-line);border-radius:8px;padding:8px;margin-bottom:8px;white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
 .stats,.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.stats>div,.detail-grid>div{border:1px solid var(--sm-line);border-radius:8px;background:var(--sm-panel);padding:8px;display:grid;gap:4px}.stats strong{font-size:20px;color:var(--sm-cyan)}.detail-grid strong{font-size:14px;overflow-wrap:anywhere}
 .bar-scroll{overflow:auto}.bars{display:flex;min-width:max-content;gap:4px;padding:6px 1px;border-bottom:1px solid var(--sm-line);background:repeating-linear-gradient(to top,transparent 0 24px,#254457 24px 25px)}
 .bar-item{width:30px;display:flex;flex-direction:column;align-items:center;padding:2px 1px;gap:4px;border-color:transparent;background:transparent}.bar-pair{display:flex;justify-content:center;align-items:flex-end;gap:2px;height:80px;width:100%}.bar-pair i{display:block;width:8px;border-radius:2px 2px 0 0}.rx{background:#00c4ef}.tx{background:#65df86}.bar-item.held .rx,.bar-item.held .tx{opacity:.5}.bar-item.held .barlabel{color:#f2b84b}.held-note{font-size:12px;color:#f2b84b;margin:4px 0}.bar-pair .missing-bar{width:auto;color:#8aa2b2;font-size:9px;font-style:normal}.history{width:100%;height:auto;max-height:240px;display:block}.history text{font-size:11px;fill:var(--sm-muted)}.history-summary{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;padding:4px 0 8px}.footer{display:block;text-align:left}.empty{padding:10px;color:var(--sm-muted)}
-@media(max-width:600px){ha-card{padding:10px}.section{padding:8px}.ports{grid-template-columns:repeat(auto-fit,minmax(45px,1fr))}}
+@media(max-width:600px){ha-card{padding:10px}.section{padding:8px}}
 `;
   if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,SwitchCardEditor);
   if(!customElements.get(TAG))customElements.define(TAG,SwitchCard);

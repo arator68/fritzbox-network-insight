@@ -385,19 +385,29 @@ async def async_rmon_diagnostics(coordinators, entry_id, requested_mac, if_index
     mac = normalize_mac(requested_mac)
     if (coordinator.data or {}).get(mac, {}).get("device_type") != "switch":
         return {"result": "not_verified_switch"}
-    if coordinator.snmp_topology_pending() or coordinator._snmp_scan_lock.locked():
-        return {"result": "snmp_busy"}
-    async with coordinator._snmp_scan_lock:
-        if coordinator.snmp_topology_pending():
-            return {"result": "snmp_busy"}
-        try:
-            async def session(engine, user, target):
-                return await async_rmon_session(engine, user, target, if_index=if_index)
+    from .snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
+    host = dict(coordinator.data[mac])
+    scan_timeout = 14 if if_index is not None else 12
 
-            result = await asyncio.to_thread(lambda: asyncio.run(
-                _read_monitoring(ip, settings, session_reader=session, scan_timeout=14 if if_index is not None else 12)))
-        except Exception:
-            return {"result": "snmp_error"}
+    async def session(engine, user, target):
+        return await async_rmon_session(engine, user, target, if_index=if_index)
+
+    async def operation():
+        return await asyncio.to_thread(lambda: asyncio.run(
+            _read_monitoring(ip, settings, session_reader=session, scan_timeout=scan_timeout)))
+
+    try:
+        result = await async_guarded_snmp(coordinator, mac, host, settings, operation,
+            timeout=scan_timeout+2,
+            validate=lambda: (coordinator.data or {}).get(mac, {}).get("device_type") == "switch")
+    except SnmpDeferred:
+        return {"result": "snmp_busy"}
+    except SnmpTargetChanged:
+        return {"result": "target_changed"}
+    except TimeoutError:
+        return {"result": "timeout"}
+    except Exception:
+        return {"result": "snmp_error"}
     current, current_ip, current_settings, error = select_target(coordinators, entry_id, requested_mac)
     if (error or current is not coordinator or current_ip != ip or current_settings != settings
             or (coordinator.data or {}).get(mac, {}).get("device_type") != "switch"):

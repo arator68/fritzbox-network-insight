@@ -4,6 +4,7 @@ import importlib
 from pathlib import Path
 import sys
 import types
+import threading
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -14,6 +15,8 @@ for name, path in ((PKG, ROOT), (PKG + ".discovery", ROOT / "discovery")):
     module.__path__ = [str(path)]
     sys.modules[name] = module
 m = importlib.import_module(PKG + ".rmon_cache")
+scheduler = importlib.import_module(PKG + ".snmp_scheduler")
+dispatch = importlib.import_module(PKG + ".snmp_dispatch")
 
 MAC = "00:11:22:33:44:55"
 OTHER = "00:11:22:33:44:66"
@@ -34,6 +37,9 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
             retired_macs=set(), last_update_success=True,
             _snmp_scan_lock=asyncio.Lock(), snmp_topology_pending=Mock(return_value=False),
             refresh_diagnostics=Mock())
+        self.parent.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+            clock=lambda: self.now, guard=self.parent._snmp_scan_lock)
+        self.addAsyncCleanup(self.parent.snmp_dispatch.close)
         self.cache = m.RmonCache(self.parent)
         self.cache.invalidate()
 
@@ -65,71 +71,92 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
             self.now += m.MAX_CACHE_AGE
             self.assertEqual(self.cache.snapshot(MAC, PORT)["result"], "waiting_for_controls")
 
-    async def test_priority_and_startup_skip_without_network_read(self):
-        read = AsyncMock()
-        entry = types.SimpleNamespace(async_create_background_task=Mock())
+    async def test_startup_skip_then_due_topology_does_not_skip_rmon(self):
+        read = AsyncMock(return_value=self.control(PORT))
         monitor = types.SimpleNamespace(_startup_finished=False,
             data={MAC: {"monitoring_refresh_status": "observed"}})
         with patch.object(m, "_read_monitoring", read):
-            self.cache.schedule(None, entry, monitor)
+            await self.cache.async_periodic_refresh(monitor)
+            read.assert_not_awaited()
             monitor._startup_finished = True
             self.parent.snmp_topology_pending.return_value = True
-            self.cache.schedule(None, entry, monitor)
-            await self.cache.read((MAC, None))
-            self.parent.snmp_topology_pending.return_value = False
             async with self.parent._snmp_scan_lock:
-                self.cache.schedule(None, entry, monitor)
-                await self.cache.read((MAC, None))
-            entry.async_create_background_task.assert_not_called()
-            read.assert_not_awaited()
-            self.assertIsNone(self.cache.last_job)
+                pending = asyncio.create_task(self.cache.async_periodic_refresh(monitor))
+                await asyncio.sleep(.01)
+                read.assert_not_awaited()
+                self.assertEqual(self.parent.snmp_dispatch.snapshot()["pending"], 1)
+            await asyncio.wait_for(pending, 2)
+            self.assertGreater(read.await_count, 0)
+            self.assertIn((MAC, None), self.cache.attempts)
+            self.parent.snmp_topology_pending.assert_not_called()
 
-    async def test_scheduler_one_task_and_minimum_interval(self):
-        tasks = []
-        def create(hass, coro, name, **kwargs):
-            task = asyncio.create_task(coro)
-            tasks.append(task)
-            return task
-        entry = types.SimpleNamespace(async_create_background_task=create)
+    async def test_central_producer_one_batch_and_minimum_interval(self):
         monitor = types.SimpleNamespace(_startup_finished=True,
             data={MAC: {"monitoring_refresh_status": "observed"}})
         ports = tuple(range(PORT, PORT+10))
         history = {"result": "history_observed"}
         results = [self.control(*ports)] + [history]*10 + [self.control(*ports)] + [history]*30
         with patch.object(m, "_read_monitoring", AsyncMock(side_effect=results)) as read:
-            self.cache.schedule(None, entry, monitor)
-            self.cache.schedule(None, entry, monitor)
-            self.assertEqual(len(tasks), 1)
-            await tasks[0]
+            async with self.parent._snmp_scan_lock:
+                active = asyncio.create_task(self.cache.async_periodic_refresh(monitor))
+                await asyncio.sleep(.01)
+                await self.cache.async_periodic_refresh(monitor)
+                self.assertIs(self.cache.task, active)
+                read.assert_not_awaited()
+            await active
+            self.assertIsNone(self.cache.task)
             self.assertEqual(read.await_count, 22)
             self.assertEqual(self.cache.snapshot(MAC)["cached_ports"], list(ports))
             self.assertEqual(self.cache.snapshot(OTHER)["cached_ports"], list(ports))
-            self.cache.schedule(None, entry, monitor)
-            self.assertEqual(len(tasks), 1)
+            await self.cache.async_periodic_refresh(monitor)
+            self.assertEqual(read.await_count, 22)
             self.now += m.MIN_JOB_INTERVAL
-            self.cache.schedule(None, entry, monitor)
-            self.assertEqual(len(tasks), 1)
+            await self.cache.async_periodic_refresh(monitor)
+            self.assertEqual(read.await_count, 22)
             self.now += m.PORT_INTERVAL - m.MIN_JOB_INTERVAL
-            self.cache.schedule(None, entry, monitor)
-            self.assertEqual(len(tasks), 2)
-            await tasks[1]
+            await self.cache.async_periodic_refresh(monitor)
             self.assertEqual(read.await_count, 42)
-        self.cache.close()
-        self.cache.schedule(None, entry, monitor)
-        self.assertEqual(len(tasks), 2)
+            self.cache.close()
+            await self.cache.async_periodic_refresh(monitor)
+            self.assertEqual(read.await_count, 42)
 
-    async def test_batch_yields_to_topology_between_reads(self):
+    async def test_batch_yields_to_queued_monitoring_and_topology(self):
+        self.parent.entry.options["snmp_devices"].pop(OTHER)
+        started = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+        order = []
+
         async def sample(*args, **kwargs):
             self.assertTrue(self.parent._snmp_scan_lock.locked())
-            self.parent.snmp_topology_pending.return_value = True
-            return self.control(PORT)
-        with patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
-            await self.cache.read_batch()
-            self.assertEqual(read.await_count, 1)
-            self.assertFalse(self.parent._snmp_scan_lock.locked())
-            self.assertEqual(self.cache.next_job(self.now), (MAC, PORT))
+            if not order:
+                order.append("control")
+                loop.call_soon_threadsafe(started.set)
+                if not release.wait(2):
+                    raise RuntimeError("test worker not released")
+                return self.control(PORT)
+            order.append("history")
+            return {"result": "history_observed"}
 
-    async def test_batch_reads_all_due_ports_without_shared_time_budget(self):
+        async def read_other(kind):
+            order.append(kind.value)
+            return "observed"
+
+        with patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
+            batch = asyncio.create_task(self.cache.read_batch())
+            await asyncio.wait_for(started.wait(), 1)
+            tasks = [asyncio.create_task(self.parent.snmp_dispatch.submit(scheduler.Job(
+                kind, kind, ("192.168.1.2",), self.now, 6,
+                lambda kind=kind: read_other(kind), lambda: True)))
+                for kind in (scheduler.Kind.TOPOLOGY, scheduler.Kind.MONITORING)]
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(batch, *tasks), 2)
+            self.assertEqual(read.await_count, 2)
+        self.assertEqual(order, ["control", "monitoring", "topology", "history"])
+        self.assertFalse(self.parent._snmp_scan_lock.locked())
+
+    async def test_batch_reads_all_due_ports_inside_shared_time_budget(self):
         self.parent.entry.options["snmp_devices"].pop(OTHER)
         self.cache.controls[MAC] = (self.now, self.control(*range(PORT, PORT+10)))
         self.cache.attempts[(MAC, None)] = self.now
@@ -154,9 +181,9 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         self.cache.controls[MAC] = (self.now, self.control(PORT, PORT+1))
         self.cache.attempts[(MAC, None)] = self.now
         async def sample(*args, **kwargs):
-            self.now += m.PORT_INTERVAL+1
+            self.now += 3
             return {"result": "history_observed"}
-        with patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
+        with patch.object(m, "PORT_INTERVAL", 1), patch.object(m, "_read_monitoring", AsyncMock(side_effect=sample)) as read:
             await self.cache.read_batch()
             self.assertEqual(read.await_count, 2)
         self.assertFalse(self.parent._snmp_scan_lock.locked())
@@ -189,3 +216,50 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
             await self.cache.read((MAC, PORT))
         self.assertEqual(self.cache.snapshot(MAC, PORT)["cache_age_seconds"], 60)
         self.parent.refresh_diagnostics.record_snmp_activity.assert_called_once()
+
+
+    async def test_waiting_history_keeps_old_sample_until_next_work_window(self):
+        self.cache.controls[MAC] = (self.now, self.control(PORT))
+        self.cache.history[(MAC, PORT)] = (self.now, {"result": "history_observed", "sample": "old"})
+        self.now += 40
+        result = {"result": "history_observed", "sample": "new"}
+        with patch.object(m, "_read_monitoring", AsyncMock(return_value=result)) as read:
+            pending = asyncio.create_task(self.cache.read((MAC, PORT)))
+            await asyncio.sleep(.01)
+            self.assertFalse(pending.done())
+            self.assertEqual(self.cache.snapshot(MAC, PORT)["sample"], "old")
+            self.assertEqual(self.cache.snapshot(MAC, PORT)["cache_age_seconds"], 40)
+            self.assertNotIn((MAC, PORT), self.cache.attempts)
+            read.assert_not_awaited()
+            self.now += 20
+            self.assertTrue(await asyncio.wait_for(pending, 2))
+        self.assertEqual(self.cache.snapshot(MAC, PORT)["sample"], "new")
+        self.assertEqual(self.cache.snapshot(MAC, PORT)["cache_age_seconds"], 0)
+        self.parent.refresh_diagnostics.record_snmp_activity.assert_called_with(
+            "rmon_cache", MAC, result="history_observed", if_index=PORT,
+            elapsed_seconds=0, queue_seconds=20, cached_ports=1)
+
+    async def test_changed_target_while_queued_is_not_attempted(self):
+        self.cache.controls[MAC] = (self.now, self.control(PORT))
+        with patch.object(m, "_read_monitoring", AsyncMock()) as read:
+            async with self.parent._snmp_scan_lock:
+                pending = asyncio.create_task(self.cache.read((MAC, PORT)))
+                await asyncio.sleep(.01)
+                self.parent.data[MAC]["ip_address"] = "192.168.1.4"
+            self.assertFalse(await asyncio.wait_for(pending, 2))
+            read.assert_not_awaited()
+        self.assertNotIn((MAC, PORT), self.cache.attempts)
+        self.assertEqual(self.cache.snapshot(MAC, PORT)["result"], "waiting_for_controls")
+
+    async def test_close_cancels_pending_read_without_cache_publication(self):
+        self.cache.controls[MAC] = (self.now, self.control(PORT))
+        with patch.object(m, "_read_monitoring", AsyncMock()) as read:
+            async with self.parent._snmp_scan_lock:
+                self.cache.task = asyncio.create_task(self.cache.read((MAC, PORT)))
+                await asyncio.sleep(.01)
+                self.cache.close()
+                with self.assertRaises(asyncio.CancelledError):
+                    await self.cache.task
+                read.assert_not_awaited()
+            self.assertNotIn((MAC, PORT), self.cache.attempts)
+        self.assertEqual(self.cache.snapshot(MAC, PORT)["result"], "invalid_target")

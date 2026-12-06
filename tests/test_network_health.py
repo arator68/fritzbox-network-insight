@@ -569,6 +569,31 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.match(card.shadowRoot.innerHTML,/Time between detections: 60 s/);
   assert.match(card.shadowRoot.innerHTML,/What happened\?/);
   assert.match(card.shadowRoot.innerHTML,/RX errors: 3/);
+  // A read-only viewer cannot clear history; admin must confirm an explicit command.
+  health.entry_id="one";
+  subs[0].receive({network_health:health});
+  assert.doesNotMatch(card.shadowRoot.innerHTML,/<button[^>]*history-clear/);
+  const calls=[];
+  const admin={connection,language:"en",user:{is_admin:true},callWS:async msg=>{calls.push(msg);}};
+  card.hass=admin;
+  assert.match(card.shadowRoot.innerHTML,/<button[^>]*history-clear/);
+  assert.match(card.shadowRoot.innerHTML,/Clear history/);
+  window.confirm=()=>false;
+  await card._clearHistory();
+  assert.equal(calls.length,0);
+  window.confirm=()=>true;
+  await card._clearHistory();
+  assert.deepEqual(calls,[{type:"fritzbox_network_insight/clear_health_history",entry_id:"one"}]);
+  card.hass={...admin,language:"de",callWS:async()=>{throw Error("disk");}};
+  await card._clearHistory();
+  assert.match(card.shadowRoot.innerHTML,/Verlauf konnte nicht dauerhaft gelöscht werden/);
+  health.history={...health.history,resolved:0};
+  subs[0].receive({network_health:health});
+  assert.match(card.shadowRoot.innerHTML,/<button[^>]*history-clear[^>]*disabled/);
+  await card._clearHistory();
+  assert.equal(calls.length,1);
+  health.history={...health.history,resolved:1};
+  subs[0].receive({network_health:health});
   card.hass=cases[0][0];
   assert.ok(card.shadowRoot.innerHTML.includes("05.12.2026, 11:00:00"));
   assert.ok(card.shadowRoot.innerHTML.includes("05.12.2026, 11:01:00"));
@@ -616,11 +641,71 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
         subprocess.run(["node", "-e", script, str(path)], check=True)
         source = path.read_text()
         card_source, editor_source = source.split("class HealthCardEditor extends HTMLElement", 1)
-        for forbidden in ("callWS", "callService", "callApi", "setTimeout", "setInterval"):
+        for forbidden in ("callService", "callApi", "setTimeout", "setInterval"):
             self.assertNotIn(forbidden, card_source)
+        self.assertEqual(card_source.count("callWS("), 1)
+        self.assertIn('type:"fritzbox_network_insight/clear_health_history"', card_source)
         self.assertEqual(editor_source.count("callWS("), 1)
         self.assertIn('service:"network_center_entries"', editor_source)
         for forbidden in ("callService", "callApi", "setTimeout", "setInterval"):
             self.assertNotIn(forbidden, editor_source)
         self.assertIn(path.name, (COMP / "__init__.py").read_text())
         self.assertIn("www/" + path.name, (ROOT / "scripts/build_development_release.py").read_text())
+
+
+class HealthClearCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admin_only_and_entry_scoped_clear(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        tree = ast.parse((COMP / "network_health_publication.py").read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
+                    and n.name == "ws_clear_health_history")
+        node.decorator_list = []
+        ns = {"HEALTH_HUB": "hub", "_LOGGER": Mock()}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<clear>", "exec"), ns)
+        command = ns[node.name]
+        hub = SimpleNamespace(async_clear_resolved=AsyncMock(return_value=4))
+        hass = SimpleNamespace(data={"hub": hub})
+        conn = SimpleNamespace(user=SimpleNamespace(is_admin=False),
+                               send_result=Mock(), send_error=Mock())
+        msg = {"id": 7, "entry_id": "one"}
+        await command(hass, conn, msg)
+        hub.async_clear_resolved.assert_not_awaited()
+        conn.send_error.assert_called_once_with(7, "unauthorized", "Administrator required")
+        conn.user.is_admin = True
+        await command(hass, conn, msg)
+        hub.async_clear_resolved.assert_awaited_once_with("one")
+        conn.send_result.assert_called_once_with(7, {"removed": 4})
+        hub.async_clear_resolved.side_effect = KeyError("two")
+        await command(hass, conn, {"id": 8, "entry_id": "two"})
+        conn.send_error.assert_called_with(8, "not_found", "Integration entry unavailable")
+        hub.async_clear_resolved.side_effect = OSError("disk")
+        await command(hass, conn, msg)
+        conn.send_error.assert_called_with(7, "history_storage_error", "History could not be saved")
+
+    async def test_hub_updates_only_selected_entry_and_keeps_current_health(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        tree = ast.parse((COMP / "network_health_publication.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "NetworkHealthHub")
+        node = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                    and n.name == "async_clear_resolved")
+        ns = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<hub>", "exec"), ns)
+        one = SimpleNamespace(async_clear_resolved=AsyncMock(return_value=1),
+                              snapshot=Mock(return_value={"resolved": 0, "active": 1}))
+        two = SimpleNamespace(async_clear_resolved=AsyncMock())
+        hub = SimpleNamespace(history_stores={"one": one, "two": two},
+                              snapshots={"one": {"network_health": {
+                                  "history": {"resolved": 1, "active": 1}, "components": {"offline": 1}}},
+                                  "two": {"network_health": {"history": {"resolved": 2}}}},
+                              _notify=Mock())
+        self.assertEqual(await ns[node.name](hub, "one"), 1)
+        self.assertEqual(hub.snapshots["one"]["network_health"]["history"], {"resolved": 0, "active": 1})
+        self.assertEqual(hub.snapshots["one"]["network_health"]["components"], {"offline": 1})
+        self.assertEqual(hub.snapshots["two"]["network_health"]["history"], {"resolved": 2})
+        two.async_clear_resolved.assert_not_awaited()
+        hub._notify.assert_called_once()

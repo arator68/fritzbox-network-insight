@@ -7,7 +7,7 @@ from time import monotonic
 
 from .discovery.rmon import async_rmon_session
 from .discovery.switch_monitoring import _read_monitoring, select_target
-from .discovery.snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
+from .snmp_scheduler import Job, Kind, Status
 from .device import normalize_mac
 
 CONTROL_INTERVAL = 900
@@ -26,6 +26,7 @@ class RmonCache:
         self.attempts = {}
         self.generations = {}
         self.last_job = None
+        self._transport_attempts = 0
         self.task = None
         self.closed = False
         self.notify = lambda: None
@@ -77,10 +78,9 @@ class RmonCache:
                     candidates.append((last if last is not None else -1, mac, index, key))
         return min(candidates)[-1] if candidates else None
 
-    def schedule(self, hass, entry, monitoring):
-        # Refresh subscribers' cache validity even on cycles without RMON I/O.
+    async def async_periodic_refresh(self, monitoring):
+        """One centrally scheduled batch; a listener never starts transport I/O."""
         self.notify()
-        # Called by the monitoring publication, never by a browser.
         if self.closed or not monitoring._startup_finished:
             return
         if not any(row.get("monitoring_refresh_status") == "observed"
@@ -89,33 +89,29 @@ class RmonCache:
         now = monotonic()
         if self.task is not None and not self.task.done():
             return
-        if self.last_job is not None and now - self.last_job < MIN_JOB_INTERVAL:
+        if self.last_job is not None and now-self.last_job < MIN_JOB_INTERVAL:
             return
-        if self.parent.snmp_topology_pending() or self.parent._snmp_scan_lock.locked():
+        if self.next_job(now) is None:
             return
-        key = self.next_job(now)
-        if key is not None:
-            self.task = entry.async_create_background_task(
-                hass, self.read_batch(), "fritzbox_network_insight_rmon_cache", eager_start=False)
+        self.task = asyncio.current_task()
+        try:
+            await self.read_batch()
+        finally:
+            self.task = None
 
     async def read_batch(self):
         """Read every due job at most once per pass, including newly discovered controls."""
         started = monotonic()
-        if self.closed or self.parent.snmp_topology_pending() or self.parent._snmp_scan_lock.locked():
+        if self.closed:
             return
         self.last_job = started
         visited = set()
+        attempts_before = self._transport_attempts
         completed = 0
         outcome = "completed"
         while True:
             if self.closed:
                 outcome = "closed"
-                break
-            if self.parent.snmp_topology_pending():
-                outcome = "topology_priority"
-                break
-            if self.parent._snmp_scan_lock.locked():
-                outcome = "snmp_busy"
                 break
             key = self.next_job(monotonic(), excluded=visited)
             if key is None:
@@ -125,12 +121,12 @@ class RmonCache:
                 outcome = "interrupted"
                 break
             completed += 1
-            # Allow queued topology/monitoring work to claim the released lock.
+            # Yield after each bounded group so other sources can enqueue.
             await asyncio.sleep(0)
         self.parent.refresh_diagnostics.record_snmp_activity(
             "rmon_cache_batch", "cycle", result=outcome,
             elapsed_seconds=round(monotonic()-started, 3),
-            attempted_jobs=len(visited), completed_jobs=completed)
+            attempted_jobs=self._transport_attempts-attempts_before, completed_jobs=completed)
 
     def close(self):
         self.closed = True
@@ -142,31 +138,58 @@ class RmonCache:
         mac, index = key
         targets = self.invalidate()
         generation = targets.get(mac)
-        if (self.closed or generation is None or self.parent.snmp_topology_pending()
-                or self.parent._snmp_scan_lock.locked()):
+        if self.closed or generation is None:
             return False
         ip, settings = generation
-        host = dict(self.parent.data[mac])
+        control = self.controls.get(mac)
+        if index is not None and (control is None or index not in self.ports(control[1])
+                                  or monotonic()-control[0] >= MAX_CACHE_AGE):
+            return False
         scan_timeout = 12 if index is None else 14
-        started = monotonic()
+        queued = monotonic()
+        last = self.attempts.get(key)
+        interval = CONTROL_INTERVAL if index is None else PORT_INTERVAL
+        due = queued if last is None else min(queued, last+interval)
+        started = None
+        completed = None
+
+        def current():
+            return (not self.closed and self.generations.get(mac) == generation
+                    and self.targets().get(mac) == generation
+                    and (index is None or (self.controls.get(mac) is control
+                         and 0 <= monotonic()-control[0] < MAX_CACHE_AGE)))
+
         async def session(engine, user, target):
             return await async_rmon_session(engine, user, target,
                                             if_index=index, controls_only=index is None)
 
         async def operation():
-            return await asyncio.to_thread(lambda: asyncio.run(
-                _read_monitoring(ip, settings, session_reader=session,
-                                 scan_timeout=scan_timeout)))
+            nonlocal started, completed
+            started = monotonic()
+            self._transport_attempts += 1
+            try:
+                return await asyncio.to_thread(lambda: asyncio.run(
+                    _read_monitoring(ip, settings, session_reader=session,
+                                     scan_timeout=scan_timeout)))
+            finally:
+                completed = monotonic()
 
-        try:
-            result = await async_guarded_snmp(self.parent, mac, host, settings, operation)
-        except (SnmpDeferred, SnmpTargetChanged):
+        kind = Kind.RMON_CONTROL if index is None else Kind.RMON_HISTORY
+        outcome = await self.parent.snmp_dispatch.submit(Job(
+            key=(kind, mac, index), kind=kind, endpoints=(ip,), due=due,
+            budget=scan_timeout+2, operation=operation, current=current))
+        # Queued/invalid work is not a network attempt or a fresh sample.
+        if self.closed or self.invalidate().get(mac) != generation or not current():
             return False
-        except Exception:
-            result = {"result": "snmp_error"}
-        if self.closed or self.invalidate().get(mac) != generation:
+        if outcome.status == Status.SUCCESS:
+            result = outcome.value
+        elif started is not None and outcome.status in {Status.TIMEOUT, Status.FAILED}:
+            result = {"result": "timeout" if outcome.status == Status.TIMEOUT else "snmp_error"}
+        else:
             return False
-        now = monotonic()
+        if started is None or completed is None:
+            return False
+        now = completed
         self.attempts[key] = now
         status = result.get("result")
         if index is None and status == "controls_observed":
@@ -183,7 +206,8 @@ class RmonCache:
                 self.history.pop(key, None)
         self.parent.refresh_diagnostics.record_snmp_activity(
             "rmon_cache", mac, result=status, if_index=index,
-            elapsed_seconds=round(monotonic()-started, 3),
+            elapsed_seconds=round(completed-started, 3),
+            queue_seconds=round(started-queued, 3),
             cached_ports=sum(k[0] == mac for k in self.history))
         self.notify()
         # A failed read is already rate limited per target. Stop this batch

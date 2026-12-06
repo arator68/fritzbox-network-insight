@@ -1,5 +1,7 @@
 """Test live IF-MIB diagnostics without Home Assistant or network access."""
 import importlib.util
+import importlib
+import asyncio
 import json
 from pathlib import Path
 import sys
@@ -8,7 +10,11 @@ import unittest
 from unittest.mock import patch, AsyncMock
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight" / "discovery"
-PACKAGE = "port_status_test_package"
+BASE_PACKAGE = "port_status_test_package"
+base_package = types.ModuleType(BASE_PACKAGE)
+base_package.__path__ = [str(ROOT.parent)]
+sys.modules[BASE_PACKAGE] = base_package
+PACKAGE = BASE_PACKAGE + ".discovery"
 package = types.ModuleType(PACKAGE)
 package.__path__ = [str(ROOT)]
 sys.modules[PACKAGE] = package
@@ -253,3 +259,43 @@ class PortStatusAsyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(devices[MAC]["switch_port_observations"][0]["presence_monitoring"])
             self.assertFalse(devices[MAC]["switch_port_observations"][0]["transition_armed"])
             self.assertNotIn("_port_loss", devices[MAC])
+
+
+class ScheduledPortTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scheduled_live_port_uses_guard_and_preserves_transition(self):
+        scheduler = importlib.import_module(BASE_PACKAGE + ".snmp_scheduler")
+        dispatch = importlib.import_module(BASE_PACKAGE + ".snmp_dispatch")
+        devices = hosts()
+        monitor = module.PortStatusMonitor()
+        now = 100.0
+        guard = asyncio.Lock()
+        driver = dispatch.SnmpDispatch(scheduler.EndpointOwners(), clock=lambda: now, guard=guard)
+        self.addAsyncCleanup(driver.close)
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=99, timestamp="stamp")
+
+        async def read(*args):
+            self.assertTrue(guard.locked())
+            return {6: "down"}
+
+        with patch.object(module, "monotonic", lambda: now), patch.object(module, "_read_ports", read):
+            await monitor.async_update(devices, {SW: {}}, {MAC}, dispatch=driver,
+                                       current_settings=lambda mac: {})
+        self.assertEqual(devices[MAC]["_port_loss"]["oper_status"], "down")
+        self.assertEqual(driver.snapshot()["last_by_kind"]["live_port"]["status"], "success")
+        self.assertFalse(guard.locked())
+
+    async def test_changed_credentials_prevent_scheduled_live_port(self):
+        scheduler = importlib.import_module(BASE_PACKAGE + ".snmp_scheduler")
+        dispatch = importlib.import_module(BASE_PACKAGE + ".snmp_dispatch")
+        devices = hosts()
+        monitor = module.PortStatusMonitor()
+        driver = dispatch.SnmpDispatch(scheduler.EndpointOwners(), clock=lambda: 100)
+        self.addAsyncCleanup(driver.close)
+        monitor.record_snapshot(SW, snapshot([row()]), devices, now=99, timestamp="stamp")
+        with patch.object(module, "monotonic", lambda: 100), patch.object(module, "_read_ports", AsyncMock()) as read:
+            await monitor.async_update(devices, {SW: {}}, {MAC}, dispatch=driver,
+                                       current_settings=lambda mac: {"enabled": False})
+            read.assert_not_awaited()
+        self.assertNotIn("_port_loss", devices[MAC])
+        self.assertNotIn("switch_port_observations", devices[MAC])
+        self.assertFalse(monitor.attempts)

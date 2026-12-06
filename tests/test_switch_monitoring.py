@@ -16,6 +16,9 @@ discovery = types.ModuleType(PKG + ".discovery")
 discovery.__path__ = [str(ROOT / "discovery")]
 sys.modules[discovery.__name__] = discovery
 m = importlib.import_module(PKG + ".discovery.switch_monitoring")
+scheduler = importlib.import_module(PKG + ".snmp_scheduler")
+dispatch = importlib.import_module(PKG + ".snmp_dispatch")
+guard = importlib.import_module(PKG + ".discovery.snmp_guard")
 NS = types.SimpleNamespace
 MAC = "00:11:22:33:44:55"
 OTHER = "00:11:22:33:44:66"
@@ -114,10 +117,13 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
 
 class TargetTests(unittest.IsolatedAsyncioTestCase):
     def coordinator(self):
-        return NS(last_update_success=True, data={MAC: {"mac": MAC, "ip_address": IP}},
+        c = NS(last_update_success=True, data={MAC: {"mac": MAC, "ip_address": IP}},
                   entry=NS(options={"snmp_devices": {MAC: {"enabled": True, "username": "u",
                       "auth_password": "secret", "priv_password": "secret2"}}}),
                   _snmp_scan_lock=asyncio.Lock(), snmp_topology_pending=Mock(return_value=False))
+        c.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(), guard=c._snmp_scan_lock)
+        self.addAsyncCleanup(c.snmp_dispatch.close)
+        return c
 
     async def test_only_configured_current_mac_and_no_secrets_in_response(self):
         c = self.coordinator()
@@ -142,24 +148,31 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await m.async_switch_monitoring_diagnostics(entries, None, MAC))["result"], "ambiguous_address")
             reader.assert_not_awaited()
 
-    async def test_due_topology_reserves_slot_even_when_lock_is_free(self):
+    async def test_due_topology_does_not_skip_manual_monitoring(self):
         c = self.coordinator()
-        with patch.object(m, "_read_monitoring", AsyncMock()) as reader:
+        with patch.object(m, "_read_monitoring", AsyncMock(return_value={"result": "ok"})) as reader:
             c.snmp_topology_pending.return_value = True
             response = await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC)
-            self.assertEqual(response["result"], "snmp_busy")
-            c.snmp_topology_pending.return_value = False
-            c.snmp_topology_pending.side_effect = [False, True]
-            response = await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC)
-            self.assertEqual(response["result"], "snmp_busy")
-            reader.assert_not_awaited()
+            self.assertEqual(response["result"], "ok")
+            reader.assert_awaited_once()
+            c.snmp_topology_pending.assert_not_called()
             self.assertFalse(c._snmp_scan_lock.locked())
+
+    async def test_changed_target_during_manual_monitoring_is_rejected(self):
+        c = self.coordinator()
+        async def read(*args):
+            c.data[MAC]["ip_address"] = "192.168.178.85"
+            return {"result": "ok"}
+        with patch.object(m, "_read_monitoring", read):
+            response = await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC)
+        self.assertEqual(response, {"result": "target_changed"})
 
     async def test_busy_and_multiple_entries_no_probe(self):
         c = self.coordinator()
         with patch.object(m, "_read_monitoring", AsyncMock()) as reader:
             async with c._snmp_scan_lock:
-                self.assertEqual((await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC))["result"], "snmp_busy")
+                with patch.object(guard, "LOCK_WAIT", .02):
+                    self.assertEqual((await m.async_switch_monitoring_diagnostics({"entry": c}, None, MAC))["result"], "snmp_busy")
             self.assertEqual((await m.async_switch_monitoring_diagnostics({"entry": c, "other": c}, None, MAC))["result"], "invalid_entry")
             reader.assert_not_awaited()
 

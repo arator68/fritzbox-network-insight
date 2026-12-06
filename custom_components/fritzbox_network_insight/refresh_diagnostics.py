@@ -19,6 +19,7 @@ class RefreshDiagnostics:
         self._optional = {}
         self._optional_started = {}
         self._snmp_activity = {}
+        self.snmp_scheduler_snapshot = None
 
     def optional_begin(self, name):
         self._optional_started[name] = monotonic()
@@ -130,6 +131,8 @@ class RefreshDiagnostics:
                 result["optional_refreshes"] = {name: dict(row) for name, row in self._optional.items()}
             if self._snmp_activity:
                 result["snmp_activity"] = deepcopy(self._snmp_activity)
+            if self.snmp_scheduler_snapshot is not None:
+                result["snmp_scheduler"] = self.snmp_scheduler_snapshot()
             if self._cycle:
                 result["refresh_cycle"] = {**self._cycle,
                     "phases_seconds": dict(self._cycle["phases_seconds"])}

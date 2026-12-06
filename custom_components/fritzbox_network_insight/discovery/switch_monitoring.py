@@ -301,16 +301,20 @@ async def async_switch_monitoring_diagnostics(coordinators, entry_id, requested_
     coordinator, ip, settings, error = select_target(coordinators, entry_id, requested_mac)
     if error:
         return {"result": error}
-    # Avoid simultaneous automatic and manual standard monitoring scans.
-    # No coordinator state is modified by this request.
-    if coordinator.snmp_topology_pending() or coordinator._snmp_scan_lock.locked():
+    from .snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
+    mac = normalize_mac(requested_mac)
+    host = dict(coordinator.data[mac])
+    try:
+        result = await async_guarded_snmp(coordinator, mac, host, settings,
+            lambda: asyncio.to_thread(lambda: asyncio.run(_read_monitoring(ip, settings))),
+            timeout=32)
+    except SnmpDeferred:
         return {"result": "snmp_busy"}
-    async with coordinator._snmp_scan_lock:
-        if coordinator.snmp_topology_pending():
-            return {"result": "snmp_busy"}
-        try:
-            result = await asyncio.to_thread(lambda: asyncio.run(_read_monitoring(ip, settings)))
-        except Exception:
-            return {"result": "snmp_error"}
+    except SnmpTargetChanged:
+        return {"result": "target_changed"}
+    except TimeoutError:
+        return {"result": "timeout"}
+    except Exception:
+        return {"result": "snmp_error"}
     return {"mac": normalize_mac(requested_mac), "ip_address": str(ip),
             **{key: value for key, value in result.items() if not key.startswith("_")}}

@@ -4,6 +4,22 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
+from datetime import datetime, timezone
+import importlib
+from test_snmp_scheduler import s as scheduler, PKG as SCHEDULER_PKG
+
+dispatch = importlib.import_module(SCHEDULER_PKG + ".snmp_dispatch")
+RefreshDiagnostics = importlib.import_module(SCHEDULER_PKG + ".refresh_diagnostics").RefreshDiagnostics
+
+def attach_dispatch(test, coordinator):
+    coordinator.snmp_dispatch = dispatch.SnmpDispatch(scheduler.EndpointOwners(),
+        clock=lambda: 1000, guard=coordinator._snmp_scan_lock)
+    test.addAsyncCleanup(coordinator.snmp_dispatch.close)
+
+def dispatch_namespace(ns):
+    ns.update(Job=scheduler.Job, Kind=scheduler.Kind, Status=scheduler.Status,
+              async_drained_read=dispatch.async_drained_read, datetime=datetime, timezone=timezone)
+    return ns
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 
@@ -19,7 +35,7 @@ class RuntimeTests(unittest.TestCase):
         wrapper.body[0].body = [listener, ast.Return(value=ast.Name(id="options_updated", ctx=ast.Load()))]
         ns = {"HomeAssistant": object, "ConfigEntry": object}
         exec(compile(ast.fix_missing_locations(wrapper), "<listener>", "exec"), ns)
-        coordinator = SimpleNamespace(_snmp_last_attempt=123)
+        coordinator = SimpleNamespace(_snmp_last_attempt=123, snmp_dispatch=Mock())
         reload = AsyncMock()
         schedule = Mock()
         hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload, async_schedule_reload=schedule))
@@ -28,6 +44,7 @@ class RuntimeTests(unittest.TestCase):
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
         self.assertEqual(coordinator._snmp_last_attempt, 0)
+        coordinator.snmp_dispatch.request_periodic.assert_called_once_with("topology")
         entry.options = {**entry.options, "icmp_devices":["AA:BB:CC:DD:EE:FF"]}
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
@@ -78,12 +95,13 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "async_log_fdb_cycle": AsyncMock()}
         apply = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
                      and n.name == "_async_apply_automatic_snmp")
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn, apply], type_ignores=[])),
                      "<automatic identity>", "exec"), ns)
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(), data={},
+            refresh_diagnostics=RefreshDiagnostics(), data={}, discovery_results={},
             _record_snmp_identity=Mock(return_value=True),
             _device_status=SimpleNamespace(record_snmp=Mock()),
             _port_status_monitor=SimpleNamespace(record_snapshot=Mock()),
@@ -93,16 +111,18 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             async_record_manual_discovery=AsyncMock(return_value=False),
             fdb_observations={mac: [{"existing": "observation"}]})
         c._async_apply_automatic_snmp = ns["_async_apply_automatic_snmp"].__get__(c)
-        await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac}})
+        attach_dispatch(self, c)
+        hosts = {mac: {"mac": mac, "ip_address": "192.168.1.2"}}
+        await ns["_async_refresh_snmp_topology"](c, hosts)
         c._device_status.record_snmp.assert_called_once_with(mac, response)
         c.async_record_manual_discovery.assert_awaited_once_with(
             mac, status="responded", requested=1, checked=1,
             protocols=("snmp",), details=details, publish=False,
-            scan_hosts={mac: {"mac": mac}})
+            scan_hosts=hosts)
         c._topology_refresh.resolve_switch.assert_not_called()
         self.assertEqual(c.fdb_observations[mac], [{"existing": "observation"}])
         ns["collect_fdb_activity"].assert_called_once_with(
-            [], mac, {"mac": mac}, adapter, "periodic", "not_accepted", details,
+            [], mac, hosts[mac], adapter, "periodic", "not_accepted", details,
             reason="unavailable", worker_completed=True)
         ns["async_log_fdb_cycle"].assert_awaited_once_with(c, [])
 
@@ -153,15 +173,18 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
 
         ns = {"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
               "SnmpDiscoveryAdapter": factory, "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<parallel automatic discovery>", "exec"), ns)
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(),
+            refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
-            _async_apply_automatic_snmp=apply)
-        await ns["_async_refresh_snmp_topology"](c, {mac: {"mac": mac} for mac in macs})
+            _async_apply_automatic_snmp=apply, discovery_results={})
+        attach_dispatch(self, c)
+        hosts = {mac: {"mac": mac, "ip_address": f"192.168.1.{i+10}"} for i, mac in enumerate(macs)}
+        await ns["_async_refresh_snmp_topology"](c, hosts)
         self.assertEqual(peak, 2)
         self.assertEqual(applied, macs)
         self.assertEqual(len(adapters), 4)
@@ -198,19 +221,75 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
               "datetime": datetime, "timezone": timezone,
               "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read),
               "collect_fdb_activity": Mock(), "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
                      "<detached discovery>", "exec"), ns)
         c = SimpleNamespace(
             entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True} for mac in macs}}),
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _device_lifecycle_lock=asyncio.Lock(), last_update_success=True,
-            data=current, discovery_results=records, fdb_observations={}, refresh_diagnostics=Mock(),
+            data=current, discovery_results=records, fdb_observations={}, refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(note_attempt=Mock()),
             _async_apply_automatic_snmp=applied)
+        attach_dispatch(self, c)
         await ns["_async_refresh_snmp_topology"](c, hosts, detached=True)
         applied.assert_awaited_once()
         self.assertEqual(applied.await_args.args[0], macs[3])
         self.assertEqual(applied.await_args.kwargs["observed_monotonic"], 1000)
+        self.assertFalse(c._snmp_scan_lock.locked())
+
+    async def test_host_cycle_can_read_while_periodic_application_waits_for_lifecycle(self):
+        from typing import Any
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_async_refresh_snmp_topology")
+        mac = "02:00:00:00:00:01"
+        ip = "192.168.1.2"
+        hosts = {mac: {"mac": mac, "ip_address": ip}}
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def read(host):
+            self.assertTrue(c._snmp_scan_lock.locked())
+            entered.set()
+            await release.wait()
+            return object()
+
+        applied = AsyncMock()
+        ns = dispatch_namespace({"Any": Any, "asyncio": asyncio, "monotonic": lambda: 1000,
+              "SnmpDiscoveryAdapter": lambda configured: SimpleNamespace(async_discover=read),
+              "collect_fdb_activity": Mock(), "async_log_fdb_cycle": AsyncMock()})
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])),
+                     "<lifecycle lock order>", "exec"), ns)
+        c = SimpleNamespace(
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {"enabled": True}}}),
+            _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
+            _device_lifecycle_lock=asyncio.Lock(), last_update_success=True,
+            data=hosts, discovery_results={}, fdb_observations={}, refresh_diagnostics=RefreshDiagnostics(),
+            _topology_refresh=SimpleNamespace(note_attempt=Mock()),
+            _async_apply_automatic_snmp=applied)
+        attach_dispatch(self, c)
+        periodic = asyncio.create_task(ns["_async_refresh_snmp_topology"](c, hosts, detached=True))
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            async with c._device_lifecycle_lock:
+                # The host cycle needs another read while it owns lifecycle.
+                live = AsyncMock(return_value="live")
+                request = asyncio.create_task(c.snmp_dispatch.submit(scheduler.Job(
+                    "live", scheduler.Kind.LIVE_PORT, (ip,), 1000, 6, live, lambda: True)))
+                await asyncio.sleep(0)
+                release.set()
+                result = await asyncio.wait_for(request, 1)
+                self.assertEqual(result.value, "live")
+                applied.assert_not_awaited()
+            await asyncio.wait_for(periodic, 1)
+        finally:
+            release.set()
+            if not periodic.done():
+                periodic.cancel()
+                await asyncio.gather(periodic, return_exceptions=True)
+        applied.assert_awaited_once()
         self.assertFalse(c._snmp_scan_lock.locked())
 
     async def test_optional_tasks_are_not_duplicated_or_awaited_by_scheduler(self):
@@ -234,61 +313,33 @@ class AutomaticIdentityTests(unittest.IsolatedAsyncioTestCase):
             _repeater_diag_last_attempt=0, _repeater_raw_last_attempt=0,
             _snmp_last_attempt=0, _snmp_scan_lock=asyncio.Lock(),
             _async_optional_wlan=worker, _async_optional_repeaters=worker,
-            _async_optional_tplink=worker, _async_optional_snmp=worker, _async_run_optional=worker)
+            _async_optional_tplink=worker, _async_periodic_snmp=worker, _async_run_optional=worker,
+            snmp_dispatch=Mock())
         ns["_schedule_optional_refreshes"](c, {})
         ns["_schedule_optional_refreshes"](c, {})
         self.assertEqual(created, ["test_optional_wlan", "test_optional_tplink"])
+        c.snmp_dispatch.register_periodic.assert_called_with("topology", 300, worker, immediate=True)
 
 
-class TopologyPriorityTests(unittest.TestCase):
-    def setUp(self):
+class ProductionDispatchTests(unittest.TestCase):
+    def test_no_legacy_priority_or_transport_lock_in_production(self):
+        obsolete = {"_snmp_scan_lock", "snmp_topology_pending",
+                    "async_join_due_snmp_monitoring"}
+        for path in ROOT.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertFalse(any(
+                    (isinstance(node, ast.Attribute) and node.attr in obsolete)
+                    or (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and node.name in obsolete)
+                    for node in ast.walk(tree)))
+
+    def test_coordinator_uses_dispatcher_without_legacy_guard(self):
         tree = ast.parse((ROOT / "coordinator.py").read_text())
-        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
-                   and node.name == "FritzBoxDataUpdateCoordinator")
-        fn = next(node for node in cls.body if isinstance(node, ast.FunctionDef)
-                  and node.name == "snmp_topology_pending")
-        self.now = 1000
-        ns = {"monotonic": lambda: self.now}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<priority>", "exec"), ns)
-        self.mac = "00:11:22:33:44:55"
-        self.hosts = {self.mac: {"ip_address": "192.168.1.2"}}
-        self.c = SimpleNamespace(
-            last_update_success=True, data=self.hosts,
-            entry=SimpleNamespace(options={"snmp_devices": {self.mac: {"enabled": True}}}),
-            _snmp_last_attempt=900, _optional_tasks={},
-            _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[])))
-        self.pending = ns[fn.name].__get__(self.c)
-
-    def test_periodic_event_and_pending_task_reserve_slot(self):
-        self.assertFalse(self.pending())
-        self.c._snmp_last_attempt = 700
-        self.assertTrue(self.pending())
-        self.c._snmp_last_attempt = 0
-        self.assertTrue(self.pending())
-        self.c._snmp_last_attempt = 900
-        self.c._optional_tasks["snmp_topology"] = SimpleNamespace(done=lambda: False)
-        self.assertTrue(self.pending())
-        self.c._optional_tasks["snmp_topology"] = SimpleNamespace(done=lambda: True)
-        self.assertFalse(self.pending())
-        self.c._topology_refresh.due_switches.return_value = [self.mac]
-        self.assertTrue(self.pending())
-
-    def test_no_reservation_for_invalid_or_disabled_targets(self):
-        self.c._snmp_last_attempt = 0
-        self.c.last_update_success = False
-        self.assertFalse(self.pending())
-        self.c.last_update_success = True
-        self.c.entry.options["snmp_devices"][self.mac]["enabled"] = False
-        self.assertFalse(self.pending())
-        self.c.entry.options["snmp_devices"][self.mac]["enabled"] = True
-        self.hosts["other"] = {"ip_address": "192.168.1.2"}
-        self.assertFalse(self.pending())
-        self.hosts.pop("other")
-        self.hosts[self.mac].pop("ip_address")
-        self.assertFalse(self.pending())
-        self.hosts.clear()
-        self.assertFalse(self.pending())
-
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == "SnmpDispatch"]
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("guard", {kw.arg for kw in calls[0].keywords})
 
 class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
     async def test_targeted_refresh_updates_fdb_without_replacing_identity_or_global_timer(self):
@@ -318,11 +369,13 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
               "_LOGGER":logging.getLogger(__name__),
               "collect_fdb_activity": Mock(),
               "async_log_fdb_cycle": AsyncMock()}
+        dispatch_namespace(ns)
         exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),
                      "<event refresh>","exec"),ns)
         c = SimpleNamespace(
             _snmp_scan_lock=asyncio.Lock(),_topology_save_lock=asyncio.Lock(),
-            refresh_diagnostics=Mock(),
+            entry=SimpleNamespace(options={"snmp_devices": {mac: {}}}), retired_macs=set(),
+            refresh_diagnostics=RefreshDiagnostics(),
             _topology_refresh=SimpleNamespace(due_switches=Mock(return_value=[mac]),
                                              note_attempt=Mock(),resolve_switch=Mock()),
             _device_status=SimpleNamespace(record_snmp=Mock()),
@@ -333,6 +386,7 @@ class EventSwitchRefreshTests(unittest.IsolatedAsyncioTestCase):
             fdb_topology_store=SimpleNamespace(async_save=AsyncMock()),
             switch_port_telemetry_store=SimpleNamespace(sanitize=Mock(return_value={})),
             _async_save_port_telemetry=AsyncMock(), _snmp_last_attempt=900)
+        attach_dispatch(self, c)
         hosts={mac:{"mac":mac,"ip_address":"192.168.1.2"}}
         await ns["_async_refresh_event_switches"](c,hosts,{mac:{}})
         adapter.async_discover_topology.assert_awaited_once_with(hosts[mac])
