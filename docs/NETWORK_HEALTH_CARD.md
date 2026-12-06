@@ -83,6 +83,7 @@ missing-data messages remain visible irrespective of these settings.
   the existing Network Center quality classification (poor), not a new
   threshold. Displays raw reported signal and its timestamp if available.
   Missing measurements do not count as good. Failed host scan hides WLAN assessment.
+  A selected 0% signal requires a positive current link-rate observation from the same source and timestamp; otherwise it is unassessable. No fallback to an older or different signal source. Raw device observations remain unchanged.
 - Refresh diagnostics: counts by last recorded result per target and last
   successful timestamp. Optional sources without observations are neutral;
   ICMP no-response alone does not establish an outage.
@@ -103,7 +104,9 @@ missing-data messages remain visible irrespective of these settings.
 
 ![Weak Wi-Fi section with no weak signals among measured devices / Keine schwachen gemessenen WLAN-Signale](images/health-wlan.png)
 
-**DE:** Nur gemessene Geräte werden bewertet. **EN:** Only devices with valid measurements are assessed.
+**DE:** Nur gemessene Geräte werden bewertet. 0 % ohne positive aktuelle Datenrate aus derselben Quelle und demselben Messzeitpunkt gilt als nicht auswertbar. Bei 0 % und 0 Mbit/s entsteht keine neue Warnung; eine bestehende Warnung bleibt bis zu neuer belastbarer Information unbestätigt. Kein Rückgriff auf ältere Mesh-Signalwerte.
+
+**EN:** Only devices with valid measurements are assessed. A 0% signal without a positive current link rate from the same source and timestamp is unassessable; it does not create a new warning. An existing episode becomes unconfirmed until valid evidence arrives. No fallback to older Mesh signal values.
 
 ### Refresh diagnostics / Abfragediagnose
 
@@ -168,7 +171,7 @@ The existing central RMON cache is read only on the already established coordina
 
 **DE:** Der behobene Vorgang bleibt nach dem Neustart mit ursprünglichen Zeitpunkten, Signalwert und Messunterbrechung erhalten (Praxistest 05.12.2026). **EN:** The resolved warning retained its original timestamps, signal measurement and interruption flag after a Home Assistant restart (practical test 5 Dec 2026).
 
-The health publication records warning episodes, not periodic samples. The stable identity is category, target MAC (or router), and source or interface index where applicable. Supported warnings include failed router/FDB queries, offline infrastructure, weak WLAN, port errors/discards, stale data, frequent link changes, reported Mesh conflicts (aggregate), and sustained RMON utilization. Existing backend health assessments are the only evidence. A valid normal observation resolves an episode; missing, pending, disabled or otherwise unassessable evidence makes an existing episode unconfirmed, never resolved. Repeated warnings update no stored record. Initial diagnostic details are retained under What happened? / Was ist passiert? Detection timestamps are not precise physical event timestamps. A resolved episode reports elapsed time between detections only if there was no observed measurement interruption; a restart marks open episodes unconfirmed and duration uncertain. No historical warnings are fabricated before installation.
+The health publication records warning episodes, not periodic samples. The stable identity is category, target MAC (or router), and source or interface index where applicable. Supported warnings include failed router/FDB queries, offline infrastructure, weak WLAN, port errors/discards, stale data, frequent link changes, reported Mesh conflicts (aggregate), and sustained RMON utilization. Existing backend health assessments are the only evidence. A valid normal observation resolves an episode; missing, pending, disabled or otherwise unassessable evidence makes an existing episode unconfirmed, never resolved. Repeated warnings update no stored record. Initial diagnostic details are retained under What happened? / Was ist passiert? Detection timestamps are not precise physical event timestamps. A resolved episode reports elapsed time between detections only if there was no observed measurement interruption; a restart marks open episodes unconfirmed and duration uncertain. No historical warnings are fabricated before installation. For weak Wi-Fi only, explicit offline status from a successful host scan ends the episode as no longer applicable (not signal recovery). The original signal and detection times are retained; the card displays Ended / Beendet and Device offline / Gerät offline. A valid fair/good signal ends the episode with the separate signal-recovered reason. Missing devices, failed scans and unknown status remain unconfirmed. Existing history without an end reason stays readable; no retroactive reason is invented.
 
 The entry-scoped HA Store retains at most 500 episodes, preserving open episodes and the newest resolved episodes. The newest 50 state changes are displayed. When all slots contain open episodes, new episodes cannot be recorded until capacity becomes available; the card reports this condition. Local persistence uses deferred writes on transitions (10 seconds) and flushes on normal entry unload. The store is removed only when its owning configuration entry is deleted. Unreadable stored history is not overwritten; runtime-only fallback is indicated. A sudden process/power failure before the deferred write can lose recent transitions. No new SNMP requests, polling, Recorder entities or topology changes. Both history display options are independently configurable and default to enabled.
 
