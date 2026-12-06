@@ -138,6 +138,36 @@ def build_link_health(hosts, monitoring, enabled_snmp, scan_ok, *, window_second
             "items": items}
 
 
+def assess_wlan_signal(rows, classify):
+    """Treat zero percent as unconfirmed unless the same read reports a live rate.
+
+    Keep the existing classifier and source ordering. Do not fall back to an
+    older or different source when the selected measurement is ambiguous.
+    """
+    signal = classify(rows)
+    if not signal or signal.get("derived_grade"):
+        return signal
+    observation = signal.get("observation") or {}
+    if observation.get("value") != 0:
+        return signal
+    field = observation.get("field")
+    speeds = {
+        "wifi_signal_strength": {"wifi_speed_mbps", "wifi_speed_rx_mbps"},
+        "repeater_tr064_wifi_signal_strength": {
+            "repeater_tr064_wifi_speed_mbps", "repeater_tr064_wifi_speed_rx_mbps"},
+    }.get(field, set())
+    source = observation.get("source")
+    stamp = _stamp(observation.get("observed_at"))
+    if not isinstance(source, str) or not source or stamp is None:
+        return None
+    if any(row.get("field") in speeds and row.get("source") == source
+           and row.get("observed_at") == stamp
+           and type(row.get("value")) in (int, float)
+           and isfinite(row["value"]) and row["value"] > 0 for row in rows):
+        return signal
+    return None
+
+
 def build_health_view(hosts, records, signals, *, router, scan_ok, enabled_snmp, monitoring=None):
     """No I/O, no inferred topology, no cumulative success-rate claim.
 

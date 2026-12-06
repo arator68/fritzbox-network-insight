@@ -62,6 +62,103 @@ class NetworkHealthTests(unittest.TestCase):
                                        "last_success": "bad", "password": "private"}),
                          {"result": "unknown"})
 
+    def test_wlan_health_zero_signal_requires_same_read_positive_rate(self):
+        import ast
+        from math import ceil, isfinite
+        from copy import deepcopy
+        tree = ast.parse((COMP / "network_center_view.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_signal")
+        scope = {"ceil": ceil, "isfinite": isfinite}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<classifier>", "exec"), scope)
+        classify = scope["_signal"]
+        stamp = "2026-12-06T11:42:25+00:00"
+        source = "tr064_repeater:192.0.2.1"
+        signal = {"field": "repeater_tr064_wifi_signal_strength", "value": 0,
+                  "source": source, "observed_at": stamp}
+        speed = {"field": "repeater_tr064_wifi_speed_mbps", "value": 0,
+                 "source": source, "observed_at": stamp}
+        old_mesh = {"field": "mesh_rx_rcpi_raw", "value": -38, "source": "avm_mesh_radio",
+                    "observed_at": "2026-12-06T11:35:46+00:00"}
+        rows = [old_mesh, signal, speed]
+        original = deepcopy(rows)
+        self.assertEqual(classify(rows)["quality"], "poor")
+        self.assertIsNone(view.assess_wlan_signal(rows, classify))
+        self.assertEqual(rows, original)
+        for replacement in ({**speed, "value": 72, "source": "other"},
+                            {**speed, "value": 72, "observed_at": old_mesh["observed_at"]},
+                            {**speed, "value": 72, "field": "repeater_tr064_wifi_speed_max_mbps"},
+                            {**speed, "value": True}, {**speed, "value": float("inf")}):
+            self.assertIsNone(view.assess_wlan_signal([old_mesh, signal, replacement], classify))
+        self.assertIsNone(view.assess_wlan_signal([signal], classify))
+        self.assertIsNone(view.assess_wlan_signal(
+            [{**signal, "observed_at": None}, {**speed, "value": 72, "observed_at": None}], classify))
+        for field in ("repeater_tr064_wifi_speed_mbps", "repeater_tr064_wifi_speed_rx_mbps"):
+            self.assertEqual(view.assess_wlan_signal(
+                [old_mesh, signal, {**speed, "field": field, "value": 72}], classify)["quality"], "poor")
+        for value in (13, 30, 80):
+            self.assertEqual(view.assess_wlan_signal(
+                [{**signal, "value": value}, speed], classify)["quality"], "poor" if value < 40 else "good")
+        direct = {**signal, "field": "wifi_signal_strength"}
+        self.assertIsNone(view.assess_wlan_signal([direct, speed], classify))
+        self.assertEqual(view.assess_wlan_signal(
+            [direct, {**speed, "field": "wifi_speed_mbps", "value": 72}], classify)["quality"], "poor")
+        # A genuine low dBm measurement is not a zero-percent sentinel.
+        self.assertEqual(view.assess_wlan_signal(
+            [{**old_mesh, "value": -100}], classify)["quality"], "poor")
+        self.assertEqual(view.assess_wlan_signal([old_mesh], classify)["quality"], "good")
+        health = view.build_health_view(
+            {"W": {"active": True, "interface_type": "WLAN"}}, {}, {}, router=None,
+            scan_ok=True, enabled_snmp=set())
+        self.assertEqual(health["wlan"], {"online": 1, "measured": 0, "poor": 0, "items": []})
+
+    def test_wlan_history_offline_ends_episode_without_recovery_claim(self):
+        from datetime import datetime, timedelta, timezone
+        from copy import deepcopy
+        spec = importlib.util.spec_from_file_location(
+            "health_history", COMP / "network_health_history.py")
+        history = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(history)
+        start = datetime(2026, 12, 6, 11, tzinfo=timezone.utc)
+        h = history.HealthHistory()
+        online = {"W": {"name": "Client", "active": True, "interface_type": "WLAN"}}
+        offline = {"W": {**online["W"], "active": False, "status_active": False,
+                         "seen_in_latest_scan": True}}
+        poor = {"W": {"quality": "poor", "observation": {"value": 13}}}
+        good = {"W": {"quality": "good", "observation": {"value": 80}}}
+        def observations(hosts, signals, scan_ok=True):
+            health = view.build_health_view(hosts, {}, signals, router=None,
+                                            scan_ok=scan_ok, enabled_snmp=set())
+            return history.collect_observations(health, signals, hosts=hosts)
+        key = ("weak_wifi", "W", "")
+        self.assertNotIn(key, observations(offline, {}, False))
+        self.assertNotIn(key, observations({}, {}))
+        self.assertNotIn(key, observations({"W": {**offline["W"], "seen_in_latest_scan": False}}, {}))
+        self.assertNotIn(key, observations({"W": {**offline["W"], "status_active": None}}, {}))
+        self.assertNotIn(key, observations({"W": {**offline["W"], "status_active": True}}, {}))
+        self.assertFalse(h.observe(observations(online, {}), start))
+        self.assertTrue(h.observe(observations(online, poor), start))
+        self.assertTrue(h.observe(observations(online, {}), start + timedelta(seconds=60)))
+        self.assertEqual(h.snapshot()["unconfirmed"], 1)
+        self.assertTrue(h.observe(observations(offline, {}), start + timedelta(seconds=120)))
+        item = h.snapshot()["items"][0]
+        self.assertEqual(item["state"], "resolved")
+        self.assertEqual(item["end_reason"], "device_offline")
+        self.assertEqual(item["details"], {"value": 13, "unit": "%"})
+        self.assertTrue(item["gap"])
+        self.assertNotIn("duration_seconds", item)
+        self.assertEqual(history.HealthHistory(deepcopy(h.records)).snapshot()["items"][0], item)
+        self.assertFalse(h.observe(observations(offline, {}), start + timedelta(seconds=180)))
+        self.assertTrue(h.observe(observations(online, poor), start + timedelta(seconds=240)))
+        self.assertTrue(h.observe(observations(online, good), start + timedelta(seconds=300)))
+        item = h.snapshot()["items"][0]
+        self.assertEqual(item["end_reason"], "signal_recovered")
+        self.assertEqual(item["duration_seconds"], 60)
+        self.assertEqual(h.snapshot()["total"], 2)
+        bad = deepcopy(h.records)
+        bad[0]["end_reason"] = ["invalid"]
+        self.assertNotIn("end_reason", history.sanitize_records(bad)[0])
+
     def test_port_counter_continuity_and_projection(self):
         from copy import deepcopy
         model_spec = importlib.util.spec_from_file_location(
@@ -569,6 +666,22 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.match(card.shadowRoot.innerHTML,/Time between detections: 60 s/);
   assert.match(card.shadowRoot.innerHTML,/What happened\?/);
   assert.match(card.shadowRoot.innerHTML,/RX errors: 3/);
+  const originalEpisode=health.history.items[0];
+  health.history.items=[{...originalEpisode,category:"weak_wifi",name:"Client",details:{value:13,unit:"%"},end_reason:"device_offline"}];
+  subs[0].receive({network_health:health});
+  assert.match(card.shadowRoot.innerHTML,/Reason ended: Device offline/);
+  assert.match(card.shadowRoot.innerHTML,/class="result neutral">Ended/);
+  assert.match(card.shadowRoot.innerHTML,/Signal: 13 %/);
+  card.hass={connection,language:"de"};
+  assert.match(card.shadowRoot.innerHTML,/Grund der Beendigung: Gerät offline/);
+  assert.match(card.shadowRoot.innerHTML,/class="result neutral">Beendet/);
+  health.history.items[0].end_reason="signal_recovered";
+  subs[0].receive({network_health:health});
+  assert.match(card.shadowRoot.innerHTML,/Signalqualität wieder ausreichend/);
+  card.hass={connection,language:"en"};
+  assert.match(card.shadowRoot.innerHTML,/Signal quality recovered/);
+  health.history.items=[originalEpisode];
+  subs[0].receive({network_health:health});
   // A read-only viewer cannot clear history; admin must confirm an explicit command.
   health.entry_id="one";
   subs[0].receive({network_health:health});
