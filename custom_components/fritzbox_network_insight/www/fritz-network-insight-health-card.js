@@ -65,6 +65,7 @@
     en:{title:"Health history",clear:"Clear history",confirm:"Permanently delete all resolved episodes? Active and unconfirmed warnings are retained.",clearing:"Clearing …",clear_error:"History could not be permanently cleared. Please try again.",active:"Active",unconfirmed:"Unconfirmed",resolved:"Resolved",unknown:"Unknown",started:"Detected at",changed:"Last state change",duration:"Time between detections",gap:"Observation gap · duration cannot be established reliably",details:"What happened?",scope:"State changes of detected warnings only · detection timestamps",none:"No warning episodes detected yet",storage:"History is currently held in memory only",capacity:"Open episode storage limit reached",limit:"Displayed episodes",router_query:"FRITZ!Box query failed",component_offline:"Network component offline",fdb_query:"FDB query failed",weak_wifi:"Weak Wi-Fi signal",port_health:"Port errors and discards",freshness:"Stale data",link_stability:"Frequent link changes",topology_conflicts:"Topology conflicts",rmon_utilization:"Sustained high RMON utilization",router:"FRITZ!Box",result:"Query result",value:"Signal",source:"Data source",last_success:"Last success",changes:"Observed link changes",warning:"Warnings",devices:"Affected devices",parents:"Access points",latest_percent:"Latest interval",peak_percent:"Maximum",mean_percent:"Mean",coverage_seconds:"Sample duration"}
   };
   for(const l of ["de","en"]){
+    Object.assign(HISTORY_TEXT[l],l==="de"?{ended:"Beendet",end_reason:"Grund der Beendigung",device_offline:"Gerät offline",signal_recovered:"Signalqualität wieder ausreichend"}:{ended:"Ended",end_reason:"Reason ended",device_offline:"Device offline",signal_recovered:"Signal quality recovered"});
     EDITOR_TEXT[l].show_history_tile=HISTORY_TEXT[l].title;
     EDITOR_TEXT[l].show_history_details=HISTORY_TEXT[l].title;
     TEXT[l].history=HISTORY_TEXT[l].title;
@@ -252,7 +253,8 @@
         }
         if(show("show_history_details")){
           const items=(hh?.items||[]).map(x=>{
-            const state='<span class="result '+(x.state==="active"?"warn":x.state==="resolved"?"ok":"neutral")+'">'+ht(x.state)+'</span>';
+            const offlineEnd=x.category==="weak_wifi"&&x.state==="resolved"&&x.end_reason==="device_offline";
+            const state='<span class="result '+(x.state==="active"?"warn":x.state==="resolved"&&!offlineEnd?"ok":"neutral")+'">'+ht(offlineEnd?"ended":x.state)+'</span>';
             const target=x.target==="router"?ht("router"):esc(x.name);
             const details=Object.entries(x.details||{}).filter(([key])=>key!=="unit").map(([key,v])=>{
               const label=key.startsWith("if_")||key==="dot3_fcs_errors"?pt(key):ht(key);
@@ -260,7 +262,7 @@
               return label+": "+value;
             }).join(" · ");
             const note=[ht("started")+": "+esc(this._date(x.started_at)),ht("changed")+": "+esc(this._date(x.changed_at)),x.duration_seconds!=null?ht("duration")+": "+esc(x.duration_seconds)+" s":"",x.gap?ht("gap"):""].filter(Boolean).join(" · ");
-            return '<div class="history-episode">'+row(target+(x.interface?" · "+esc(x.interface):"")+" · "+ht(x.category),state,note)+(details?'<small>'+ht("details")+" "+details+'</small>':"")+'</div>';
+            return '<div class="history-episode">'+row(target+(x.interface?" · "+esc(x.interface):"")+" · "+ht(x.category),state,note)+(details?'<small>'+ht("details")+" "+details+'</small>':"")+(x.category==="weak_wifi"&&x.state==="resolved"&&["device_offline","signal_recovered"].includes(x.end_reason)?'<small>'+ht("end_reason")+": "+ht(x.end_reason)+'</small>':"")+'</div>';
           }).join("");
           const clearButton=this._hass?.user?.is_admin&&d.entry_id&&hh?
             '<button type="button" class="history-clear" '+(!hh.persistent||!hh.resolved||this._clearRequest?"disabled":"")+'>'+ht(this._clearRequest?"clearing":"clear")+'</button>':"";

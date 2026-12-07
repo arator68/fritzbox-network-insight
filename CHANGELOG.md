@@ -2,7 +2,8 @@
 
 ## 0.5.0 – development
 
-- Development resumed from the published stable 0.4.0 baseline. No new runtime changes yet.
+- Development resumed from the published stable 0.4.0 baseline.
+- Network Health: treat 0% Wi-Fi signal without a positive current link rate from the same source and timestamp as unassessable; preserve raw observations and do not fall back to older Mesh readings. Network Center and Network Health share signal selection: a fresh observation from an explicitly MAC/IP-matched Mesh peer repeater takes priority over conflicting router measurements; each repeater retains its own observation timestamp. End existing weak-Wi-Fi episodes on explicit offline evidence with a distinct localized end reason; missing evidence remains unconfirmed.
 
 ## 0.4.0 – Central SNMP scheduler and Switch Monitor improvements
 

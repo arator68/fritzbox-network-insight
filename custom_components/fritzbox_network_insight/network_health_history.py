@@ -12,6 +12,7 @@ CATEGORIES = frozenset({"router_query", "component_offline", "fdb_query",
                         "weak_wifi", "port_health", "freshness",
                         "link_stability", "topology_conflicts", "rmon_utilization"})
 STATES = {"active", "unconfirmed", "resolved"}
+WLAN_END_REASONS = {"device_offline", "signal_recovered"}
 DETAIL_FIELDS = frozenset({"result", "value", "unit", "source", "last_success",
     "if_in_errors", "if_out_errors", "if_in_discards", "if_out_discards",
     "dot3_fcs_errors", "changes", "warning", "latest_percent", "peak_percent",
@@ -54,11 +55,11 @@ def _key(row):
     return _identity(row["category"], row["target"], row["qualifier"])
 
 
-def collect_observations(health, signals):
+def collect_observations(health, signals, *, hosts=None):
     """Project explicit warning/normal evidence; absence remains unknown."""
     observations = {}
 
-    def add(category, target, status, *, qualifier="", name=None, interface=None, details=None):
+    def add(category, target, status, *, qualifier="", name=None, interface=None, details=None, end_reason=None):
         if not isinstance(target, str) or not target or status not in {"warning", "ok"}:
             return
         observations[_identity(category, target, qualifier)] = {
@@ -66,6 +67,8 @@ def collect_observations(health, signals):
             "name": _text(name or target), "interface": _text(interface),
             "status": status, "details": _details(details),
         }
+        if category == "weak_wifi" and status == "ok" and end_reason in WLAN_END_REASONS:
+            observations[_identity(category, target, qualifier)]["end_reason"] = end_reason
 
     def query(category, row, target):
         result = row.get("result")
@@ -93,7 +96,13 @@ def collect_observations(health, signals):
                 add("weak_wifi", mac, "warning", name=row.get("name"),
                     details={"value": row.get("value"), "unit": row.get("unit")})
             elif quality in {"good", "fair"}:
-                add("weak_wifi", mac, "ok")
+                add("weak_wifi", mac, "ok", end_reason="signal_recovered")
+        # Explicit offline is an end of applicability, not signal recovery.
+        # Missing hosts, failed scans and unknown status are not offline evidence.
+        for mac, host in (hosts or {}).items():
+            if (host.get("status_active", host.get("active")) is False
+                    and host.get("seen_in_latest_scan") is not False):
+                add("weak_wifi", mac, "ok", end_reason="device_offline")
     for row in health.get("freshness", {}).get("items", ()):
         status = row.get("status")
         add("freshness", row.get("target"), "warning" if status == "stale"
@@ -158,6 +167,10 @@ def sanitize_records(value):
                         "state": state, "started_at": start.isoformat(),
                         "changed_at": changed.isoformat(), "gap": gap,
                         "details": _details(row.get("details"))})
+        reason = row.get("end_reason")
+        if (category == "weak_wifi" and state == "resolved"
+                and isinstance(reason, str) and reason in WLAN_END_REASONS):
+            records[-1]["end_reason"] = reason
     return records
 
 
@@ -177,11 +190,16 @@ class HealthHistory:
         changed = False
         opened = {_key(row): row for row in self.records if row["state"] != "resolved"}
         for key, row in opened.items():
-            evidence = observations.get(key, {}).get("status")
+            observation = observations.get(key, {})
+            evidence = observation.get("status")
             state = "active" if evidence == "warning" else "resolved" if evidence == "ok" else "unconfirmed"
             if state == row["state"] or now < _stamp(row["changed_at"]):
                 continue
             row.update(state=state, changed_at=stamp, gap=row["gap"] or state == "unconfirmed")
+            reason = observation.get("end_reason")
+            if (row["category"] == "weak_wifi" and state == "resolved"
+                    and isinstance(reason, str) and reason in WLAN_END_REASONS):
+                row["end_reason"] = reason
             changed = True
         open_count = sum(row["state"] != "resolved" for row in self.records)
         for key, observation in observations.items():
