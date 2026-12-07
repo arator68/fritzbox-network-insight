@@ -144,7 +144,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async def async_resource(call):
             """Probe one configured SNMP device, independently of topology."""
             return await async_resource_diagnostics(
-                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"]
+                hass.data.get(DOMAIN, {}), call.data.get("entry_id"), call.data["mac"],
+                call.data.get("profile", "standard")
             )
 
         hass.services.async_register(
@@ -152,6 +153,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             schema=vol.Schema({
                 vol.Optional("entry_id"): str,
                 vol.Required("mac"): str,
+                vol.Optional("profile", default="standard"): vol.In(("standard", "vendor")),
             }),
             supports_response=SupportsResponse.ONLY,
         )
