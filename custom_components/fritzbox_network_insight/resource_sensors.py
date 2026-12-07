@@ -94,6 +94,13 @@ def async_setup_resource_monitoring(hass, entry, parent, async_add_entities):
         match = KEY_PATTERN.fullmatch(row.unique_id)
         if match:
             compact, key, kind, index = match.groups()
+            # Retire only the two diagnostic-only TP-Link CPU windows. Keep
+            # registry IDs, customizations and history; never delete entries.
+            if key.startswith("tplink_") and kind in ("cpu_5_seconds", "cpu_1_minute"):
+                if row.disabled_by is None:
+                    registry.async_update_entity(
+                        row.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+                continue
             mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
             pending.add((mac, key, kind, index))
 
