@@ -11,8 +11,8 @@ from homeassistant.core import callback
 
 from .const import DOMAIN
 from .network_center_publication import NetworkCenterHub
-from .network_center_view import _signal
-from .network_health_view import assess_wlan_signal, build_health_view, build_link_health
+from .network_center_view import select_wlan_signal
+from .network_health_view import build_health_view, build_link_health
 from .switch_monitoring_model import LINK_WINDOW_SECONDS, LINK_WARNING_CHANGES
 from .network_health_freshness import build_freshness
 from .network_health_topology import TopologyConflictCache, build_topology_health
@@ -35,7 +35,9 @@ def build_snapshot(coordinator, topology_cache=None, history_store=None):
             if (host.get("status_active", host.get("active")) is True
                     and str(host.get("interface_type") or "").strip().lower()
                     in {"802.11", "wlan", "wifi", "wi-fi"}):
-                signal = assess_wlan_signal(coordinator.get_device_wlan_view(mac).get("rows", []), _signal)
+                wlan = coordinator.get_device_wlan_view(mac)
+                signal = select_wlan_signal(wlan.get("rows", []), wlan.get("metadata", {}),
+                                            hosts, coordinator.mesh_topology)
                 if signal is not None:
                     signals[mac] = signal
     configured = coordinator.entry.options.get("snmp_devices", {})
