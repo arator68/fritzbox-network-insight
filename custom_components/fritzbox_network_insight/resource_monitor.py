@@ -41,13 +41,14 @@ class ResourceMonitor:
             return None
         entry_id = self.parent.entry.entry_id
         _, ip, settings, error = select_target({entry_id: self.parent}, entry_id, mac)
-        if error or settings.get("resource_monitoring") is not True:
+        enabled = self.parent.entry.options.get("resource_devices", {})
+        if error or not isinstance(enabled, dict) or enabled.get(mac) is not True:
             return None
         return ip, settings
 
     def sync_targets(self):
         configured = self.parent.entry.options.get("snmp_devices", {})
-        targets = {mac: target for mac in configured
+        targets = {mac: target for mac in (configured if isinstance(configured, dict) else {})
                    if (target := self.target(mac)) is not None}
         changed = False
         for mac, generation in tuple(self.targets.items()):
