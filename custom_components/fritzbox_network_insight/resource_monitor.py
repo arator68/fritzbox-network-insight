@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 
 from .discovery.resource_diagnostics import SCAN_TIMEOUT, async_resource_session
@@ -20,7 +20,7 @@ QUEUE_LIMIT = 120
 @dataclass(eq=False)
 class Target:
     ip: object
-    settings: dict
+    settings: dict = field(repr=False)
     plan: tuple | None = None
     discovered_at: float | None = None
 
@@ -73,10 +73,17 @@ class ResourceMonitor:
         return (self.targets.get(mac) is generation
                 and self.target(mac) == (generation.ip, generation.settings))
 
+    def sample(self, mac):
+        generation = self.targets.get(mac)
+        observed = self.sample_times.get(mac)
+        if (generation is None or observed is None or not self.current(mac, generation)
+                or not 0 <= self.clock() - observed < MAX_SAMPLE_AGE):
+            return None
+        return self.samples.get(mac)
+
     def snapshot(self):
-        return {mac: sample for mac, sample in self.samples.items()
-                if mac in self.targets and self.current(mac, self.targets[mac])
-                and 0 <= self.clock() - self.sample_times.get(mac, -MAX_SAMPLE_AGE) < MAX_SAMPLE_AGE}
+        return {mac: sample for mac in self.samples
+                if (sample := self.sample(mac)) is not None}
 
     async def _read(self, mac, generation, session, timeout):
         if not self.current(mac, generation):
