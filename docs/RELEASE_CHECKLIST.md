@@ -1,6 +1,6 @@
 # Release checklist – 0.5.0
 
-Status: candidate preparation; **not published**. Stable 0.4.0 remains unchanged. [Previous 0.4.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/8538f09df106093cc4cf602f6089590211744830/docs/RELEASE_CHECKLIST.md).
+Status: **0.5.0 published on 2026-12-07**. GitHub latest, ZIP asset and exact tag verified; Marketplace discovery pending. [Previous 0.4.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/8538f09df106093cc4cf602f6089590211744830/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
@@ -16,19 +16,19 @@ Status: candidate preparation; **not published**. Stable 0.4.0 remains unchanged
 - [x] #107 configurable section layout approved after HA test; automated editor/order/visibility/hidden-history tests passed. No exhaustive touch/accessibility test documented.
 - [x] #103 manual Validate run 47902087196 succeeded for the final isolated fix. HA after restart: previously wrong coffee-machine signal now four green bars; original 0% warning resolved with signal-recovered reason, measurement interruption retained, another 30% camera warning remains active. Earlier offline false-warning test passed; actual end of an active weak warning explicitly due to offline status covered by automated test, not independently reproduced.
 - [x] Individual PR validation successful for #104–107 (Validate and HACS); #103 manual Validate successful.
-- [ ] Combined develop Validate/HACS and exact candidate checks.
+- [x] Combined develop Validate/HACS and exact candidate checks: six successful runs, 781 tests.
 - [ ] Long-duration resource scheduler/Recorder data verification, actual resource toggle/reload and exhaustive registry-ID comparison not fully documented. Separate clean install and injected-fault test not performed. Record any accepted limitations rather than claiming pass.
 - Known upstream PySNMP AES-CFB deprecation warning remains a dependency issue. No dependency update or suppression.
 
 ## Candidate gates before merging to main
 
-- [ ] Candidate diff against frozen develop limited to version/help/documentation.
-- [ ] Exact candidate Validate and HACS pass; installable candidate artifact built.
+- [x] Candidate diff against frozen develop limited to version/help/documentation.
+- [x] Exact candidate Validate and HACS pass; installable candidate artifact built.
 - [ ] Backup/rollback readiness confirmed; manually install inner integration ZIP without removing configuration.
-- [ ] Verify reported version 0.5.0 and successful restart; check filtered log, device/entity counts, scheduler including resource, four resource readings and their history.
-- [ ] Confirm Switch Monitor CPU/RAM and flexible layout saved, port details/RMON/Recorder still work; verify Network Center WLAN bars and health history.
-- [ ] Manifest and contextual help URLs point to main; documentation limitations recorded.
-- [ ] Explicit maintainer approval before merging to main.
+- [x] Candidate installed and restarted; filtered log shows known PySNMP warning only; resources/history checked by maintainer and scheduler 35/35 started successful, resource 6/6. Separate displayed version and complete device/entity count comparison not documented.
+- [x] Maintainer confirmed both switches' resources, reorder/hide, RMON/HA and resource history, correct coffee-machine signal and no renewed false zero warning; exhaustive port details and saved-layout persistence not separately documented.
+- [x] Manifest and contextual help URLs point to main; documentation limitations recorded.
+- [x] Explicit maintainer approval before merging to main.
 
 ## Stable publication
 
@@ -40,3 +40,8 @@ Status: candidate preparation; **not published**. Stable 0.4.0 remains unchanged
 6. Back-merge stable changes into develop with next manifest base 0.6.0-dev.1 and development help URLs in one atomic ref update.
 
 Catalog inclusion is separate and not claimed before acceptance.
+
+## Publication evidence
+
+- PR #108 merged; main `1934dedab4450dbbe82dd8c435cbaac409feb562` has no content differences from candidate `00832f05182fd53a7616a72411208f18501dbe44`.
+- Main Validate 47907377255 and HACS 47907377471 passed; manual release workflow 47907716060 passed. GitHub latest release 0.5.0 published 2026-12-07 20:09:46 UTC, tag matches main, ZIP asset present. Marketplace confirmation pending. No new runtime changes during back-merge.
