@@ -13,6 +13,27 @@
     de:{show:"Systemressourcen anzeigen",heading:"Systemressourcen",cpu_1_minute:"CPU (1 Min.)",cpu_5_minutes:"CPU (5 Min.)",memory_utilization:"RAM",empty:"Keine aktuellen Ressourcenmesswerte.",index:"Index"},
     en:{show:"Show system resources",heading:"System resources",cpu_1_minute:"CPU (1 min)",cpu_5_minutes:"CPU (5 min)",memory_utilization:"RAM",empty:"No current resource measurements.",index:"Index"}
   };
+  const SECTION_IDS=["resources","ports","stats","traffic","details","history"];
+  const SECTION_TEXT={
+    de:{heading:"Angezeigte Bereiche",hint:"Mit dem Griff verschieben, mit dem Auge ein- oder ausblenden. Pfeile funktionieren auch per Touch.",resources:"Systemressourcen",ports:"Physische Ports",stats:"Aktive Ports / Betriebszeit",traffic:"Verkehr pro Port",details:"Portdetails",history:"Verkehrsverlauf",up:"Nach oben",down:"Nach unten",show:"Einblenden",hide:"Ausblenden",drag:"Verschieben",reset:"Standard wiederherstellen"},
+    en:{heading:"Displayed sections",hint:"Drag the handle to reorder, use the eye to show or hide. Arrows also work on touch screens.",resources:"System resources",ports:"Physical ports",stats:"Active ports / Uptime",traffic:"Traffic per port",details:"Port details",history:"Traffic history",up:"Move up",down:"Move down",show:"Show",hide:"Hide",drag:"Reorder",reset:"Restore defaults"}
+  };
+  function sectionOrder(config){
+    const given=Array.isArray(config?.section_order)?config.section_order:[];
+    return [...new Set([...given.filter(id=>SECTION_IDS.includes(id)),...SECTION_IDS])];
+  }
+  function hiddenSections(config){
+    return Array.isArray(config?.hidden_sections)?
+      [...new Set(config.hidden_sections.filter(id=>id!=="resources"&&SECTION_IDS.includes(id)))]:[];
+  }
+  function sectionVisible(config,id){
+    return id==="resources"?config?.show_resources===true:!hiddenSections(config).includes(id);
+  }
+  function moveSection(order,from,to){
+    const result=[...order], a=result.indexOf(from), b=result.indexOf(to);
+    if(a<0||b<0||a===b)return result;
+    result.splice(a,1);result.splice(b,0,from);return result;
+  }
   const PORT_DEVICE_TEXT={
     de:{direct:"Zuletzt beobachteter LLDP-Nachbar",neighbors:"Zuletzt beobachtete LLDP-Nachbarn",reachable:"Über Port erreichbare Geräte (FDB)",additional:"Weitere über diesen Port erreichbare Geräte (FDB)",unknown:"Gerät unbekannt",down:"Kein aktiver Link",more:"weitere"},
     en:{direct:"Last observed LLDP neighbor",neighbors:"Last observed LLDP neighbors",reachable:"Devices reachable via port (FDB)",additional:"Additional devices reachable via port (FDB)",unknown:"Device unknown",down:"No active link",more:"more"}
@@ -251,7 +272,7 @@
       if (config.history_hours != null && ![1,6,24].includes(config.history_hours)) throw Error("history_hours must be 1, 6 or 24");
       if (config.animate_leds != null && typeof config.animate_leds !== "boolean") throw Error("animate_leds must be a boolean");
       if (config.show_resources != null && typeof config.show_resources !== "boolean") throw Error("show_resources must be a boolean");
-      this.config={...config,switch_mac:m,columns,port_rows:rows,animate_leds:config.animate_leds??true,show_resources:config.show_resources??false};
+      this.config={...config,switch_mac:m,columns,port_rows:rows,animate_leds:config.animate_leds??true,show_resources:config.show_resources??false,section_order:sectionOrder(config),hidden_sections:hiddenSections(config)};
       this._selected=null; this._hours=config.history_hours??24; this._resetHistory(); this._signature=""; this._schedule();
     }
     static getStubConfig(){return {columns:24,history_hours:24,animate_leds:true,show_resources:false};}
@@ -290,6 +311,7 @@
       this._rmon=null;this._rmonStatus=null;this._rmonLast=null;this._rmonControl=null;
     }
     _ensureRmon(current,chosen){
+      if(!sectionVisible(this.config,"history")){if(this._rmonSubscription)this._stopRmon();return;}
       const connection=this._hass?.connection,index=current?.attributes?.if_index;
       if(!this.isConnected||!chosen||!Number.isInteger(index)||index<1){
         if(this._rmonSubscription)this._stopRmon();
@@ -334,12 +356,12 @@
       })();
     }
     _ensureHistory(){
-      if(!this.isConnected||!this._selected||this._historySource==="rmon"||this._loading||this._historyPending||this._history||this._historyError||this._historyQueued||typeof this._hass?.callApi!=="function")return;
+      if(!sectionVisible(this.config,"history")||!this.isConnected||!this._selected||this._historySource==="rmon"||this._loading||this._historyPending||this._history||this._historyError||this._historyQueued||typeof this._hass?.callApi!=="function")return;
       if(typeof document!=="undefined"&&document.hidden)return;
       this._historyQueued=true;
       queueMicrotask(()=>{
         this._historyQueued=false;
-        if(this.isConnected&&this._historySource!=="rmon"&&!this._history&&!this._historyError&&!(typeof document!=="undefined"&&document.hidden))void this._loadHistory();
+        if(sectionVisible(this.config,"history")&&this.isConnected&&this._historySource!=="rmon"&&!this._history&&!this._historyError&&!(typeof document!=="undefined"&&document.hidden))void this._loadHistory();
       });
     }
     _schedule(){
@@ -353,13 +375,13 @@
       const chosen=this.config.switch_mac||(choices.length===1?choices[0].mac:null);
       const chosenLabel=choices.find(c=>c.mac===chosen)?.label||(chosen?formatMac(chosen):"");
       const group=groups.get(chosen), ports=group?.ports||[], other=group?.other||[];
-      const resources=this.config.show_resources?resourceMeasurements(this._hass.states,chosen):null;
+      const resources=sectionVisible(this.config,"resources")?resourceMeasurements(this._hass.states,chosen):null;
       const selected=ports.find(s=>s.entity_id===this._selected);
       if(!selected){const next=ports.find(s=>known(s)==="up")||ports[0];if(this._selected!==(next?.entity_id||null)){this._selected=next?.entity_id||null;this._resetHistory();}}
       const current=ports.find(s=>s.entity_id===this._selected);
       this._ensureHistory();
       this._ensureRmon(current,chosen);
-      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),this._hass?.locale,this._hass?.config?.time_zone,choices,chosen,ports,other,group?.uptime,resources,this._selected,this._mode,this._hours,this._historySource,this._historySource==="ha"?[this._loading,this._historyError,this._history,this._historyPending]:[this._rmon,this._rmonStatus,this._rmonControl,this._rmonMetric,this._rmonLast]]);
+      const signature=JSON.stringify([Math.round(this.clientWidth||600),lang(this._hass),this._hass?.locale,this._hass?.config?.time_zone,choices,chosen,ports,other,group?.uptime,resources,this.config.section_order,this.config.hidden_sections,this._selected,this._mode,this._hours,this._historySource,this._historySource==="ha"?[this._loading,this._historyError,this._history,this._historyPending]:[this._rmon,this._rmonStatus,this._rmonControl,this._rmonMetric,this._rmonLast]]);
       if(!force&&signature===this._signature)return;
       this._signature=signature;
       const t=k=>esc(this._t(k)), f=(v,u)=>esc(this._fmt(v,u)), isSelected=s=>s.entity_id===this._selected;
@@ -397,13 +419,17 @@
       ].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join("")+'</div><div class="muted">'+t("observed")+": "+esc(formatTimestamp(attr.observed_at,this._hass))+(!live(current)?" · "+t("stale"):"")+'</div>':"<p>"+t("select")+"</p>";
       const uptime=group?.uptime, uptimeSample=uptimeObservation(uptime);
       const uptimeNote=uptimeSample.retained?this._t("heldUptime")+" · "+formatTimestamp(uptime.attributes.observed_at,this._hass):"";
+      const renderSection={
+        resources:()=>resources!==null&&chosen?resourceMarkup(resources,this._hass,(v,u)=>this._fmt(v,u)):"",
+        ports:()=>'<div class="section"><div class="subheading"><span>'+t("scope")+'</span><strong>'+t("active")+": "+count+" / "+ports.length+'</strong></div>'+retainedNote+portRows+'<div class="legend"><span class="green-dot">● '+t("up")+' ≥ 1 Gbit/s</span><span class="amber-dot">● '+t("up")+' &lt; 1 Gbit/s</span><span class="gray-dot">● '+t("other")+'</span><span>'+t("down")+' = '+ports.filter(s=>known(s)==="down").length+'</span></div>'+(this.config.animate_leds?'<div class="muted led-note">'+t("ledHint")+'</div>':"")+'</div>',
+        stats:()=>'<div class="stats"><div><small>'+t("active")+'</small><strong>'+count+" / "+ports.length+'</strong></div><div title="'+esc(this._t("uptimeHint")+(uptimeNote?"\n"+uptimeNote:""))+'"><small>'+t("uptime")+'</small><strong>'+esc(formatUptime(uptimeSample.value,lang(this._hass)))+'</strong>'+(uptimeNote?'<small class="held-note">'+esc(uptimeNote)+'</small>':"")+'</div><div><small>'+t("logical")+'</small><strong>'+other.length+'</strong></div></div>',
+        traffic:()=>'<div class="section"><div class="subheading"><span>'+t("activity")+'</span><div class="controls"><button data-mode="rate" aria-pressed="'+(this._mode==="rate")+'">'+t("rate")+'</button><button data-mode="util" aria-pressed="'+(this._mode==="util")+'">'+t("util")+'</button></div></div><small class="muted">'+f(maximum,unit)+' · '+(haveRate?"":t("noRate"))+'</small>'+(haveHeld?'<p class="held-note" role="status">'+t("heldRate")+'</p>':"")+'<div class="bar-scroll"><div class="bars">'+bars+'</div></div><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>— '+t("missing")+'</span></div></div>',
+        details:()=>'<div class="section"><div class="subheading"><span>'+t("details")+(current?" · "+esc(label(current)):"")+'</span>'+(current?'<button id="more">'+t("open")+'</button>':"")+'</div>'+details+'</div>',
+        history:()=>'<div class="section history-section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span></div>'+this._historyControls()+ (this._historySource==="rmon"?this._rmonMarkup():this._historyMarkup())+'</div>',
+      };
+      const content=sectionOrder(this.config).filter(id=>sectionVisible(this.config,id)&&(id==="resources"||ports.length)).map(id=>renderSection[id]()).join("");
       this.shadowRoot.innerHTML='<style>'+STYLE+'</style><ha-card><div class="heading"><div><h2>'+esc(this.config.title||this._t("title"))+'</h2><small>'+esc(chosenLabel)+'</small></div></div>'+
-      (resources!==null&&chosen?resourceMarkup(resources,this._hass,(v,u)=>this._fmt(v,u)):"")+
-      (ports.length?'<div class="section"><div class="subheading"><span>'+t("scope")+'</span><strong>'+t("active")+": "+count+" / "+ports.length+'</strong></div>'+retainedNote+portRows+'<div class="legend"><span class="green-dot">● '+t("up")+' ≥ 1 Gbit/s</span><span class="amber-dot">● '+t("up")+' &lt; 1 Gbit/s</span><span class="gray-dot">● '+t("other")+'</span><span>'+t("down")+' = '+ports.filter(s=>known(s)==="down").length+'</span></div>'+(this.config.animate_leds?'<div class="muted led-note">'+t("ledHint")+'</div>':"")+'</div>'+
-      '<div class="stats"><div><small>'+t("active")+'</small><strong>'+count+" / "+ports.length+'</strong></div><div title="'+esc(this._t("uptimeHint")+(uptimeNote?"\n"+uptimeNote:""))+'"><small>'+t("uptime")+'</small><strong>'+esc(formatUptime(uptimeSample.value,lang(this._hass)))+'</strong>'+(uptimeNote?'<small class="held-note">'+esc(uptimeNote)+'</small>':"")+'</div><div><small>'+t("logical")+'</small><strong>'+other.length+'</strong></div></div>'+
-      '<div class="section"><div class="subheading"><span>'+t("activity")+'</span><div class="controls"><button data-mode="rate" aria-pressed="'+(this._mode==="rate")+'">'+t("rate")+'</button><button data-mode="util" aria-pressed="'+(this._mode==="util")+'">'+t("util")+'</button></div></div><small class="muted">'+f(maximum,unit)+' · '+(haveRate?"":t("noRate"))+'</small>'+(haveHeld?'<p class="held-note" role="status">'+t("heldRate")+'</p>':"")+'<div class="bar-scroll"><div class="bars">'+bars+'</div></div><div class="legend"><span class="rx-text">■ RX</span><span class="tx-text">■ TX</span><span>— '+t("missing")+'</span></div></div>'+
-      '<div class="section"><div class="subheading"><span>'+t("details")+(current?" · "+esc(label(current)):"")+'</span>'+(current?'<button id="more">'+t("open")+'</button>':"")+'</div>'+details+'</div>'+
-      '<div class="section history-section"><div class="subheading"><span>'+t("history")+(current?" · "+esc(label(current)):"")+'</span></div>'+this._historyControls()+ (this._historySource==="rmon"?this._rmonMarkup():this._historyMarkup())+'</div>':'<p class="empty">'+t(!chosen&&choices.length>1?"configure":chosen&&!group?"waiting":"empty")+'</p>')+
+      content+(!ports.length?'<p class="empty">'+t(!chosen&&choices.length>1?"configure":chosen&&!group?"waiting":"empty")+'</p>':"")+
       '<small class="muted footer">'+t("source")+'</small></ha-card>';
       this.shadowRoot.querySelectorAll("[data-port]").forEach(b=>b.onclick=()=>{if(this._selected!==b.dataset.port){this._selected=b.dataset.port;this._resetHistory();this._render(true);}});
       this.shadowRoot.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{this._mode=b.dataset.mode;this._render(true);});
@@ -477,7 +503,7 @@
       return '<div class="history-summary"><span>RMON · '+t("rmonSamples")+': '+esc(r.observed_sample_count)+' · '+esc(r.interval_seconds??"—")+' '+t("rmonSeconds")+'</span><span>'+t(util?"rmonUtil":"rmonMin")+'</span>'+this._historyStats(stats,unit)+(stats?'<span>'+t("histValid")+': '+esc(stats.count)+'</span>':"")+'</div>'+period+(warnings?'<div class="muted">'+warnings+'</div>':"")+'<svg class="history" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+t(util?"rmonUtil":"rmonMin")+'"><text x="4" y="12">'+unit+'</text>'+ticks+labels+traces+hit+'<text x="'+((left+right)/2)+'" y="'+(height-4)+'" text-anchor="middle">'+t(timeAxis?"histTime":"rmonIndex")+'</text></svg><p class="muted">'+t(util?"rmonUtilHint":"rmonHint")+'</p>';
     }
     async _loadHistory(){
-      if(!this.isConnected||!this._selected||this._loading||this._historyPending||this._historySource==="rmon"||typeof this._hass?.callApi!=="function")return;
+      if(!sectionVisible(this.config,"history")||!this.isConnected||!this._selected||this._loading||this._historyPending||this._historySource==="rmon"||typeof this._hass?.callApi!=="function")return;
       const id=this._selected, token=++this._token,end=Date.now(),start=end-this._hours*3600000;
       this._historyPending=true;this._loading=true;this._history=null;this._historyError=false;this._render(true);
       try{
@@ -530,33 +556,74 @@
     _change(key,value){
       const config={...this._config};
       if(value===null||value==="")delete config[key];else config[key]=value;
+      this._save(config);
+    }
+    _save(config){
       this._config=config;
       this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
       this._render();
+    }
+    _move(from,to){this._change("section_order",moveSection(sectionOrder(this._config),from,to));}
+    _toggle(id){
+      if(id==="resources"){this._change("show_resources",!sectionVisible(this._config,id));return;}
+      const hidden=new Set(hiddenSections(this._config));
+      if(hidden.has(id))hidden.delete(id);else hidden.add(id);
+      this._change("hidden_sections",[...hidden]);
+    }
+    _resetSections(){
+      const config={...this._config};
+      delete config.section_order;delete config.hidden_sections;delete config.show_resources;
+      this._save(config);
     }
     _render(){
       if(!this._config||!this._hass)return;
       const c=this._config, choices=switchChoices(this._hass.states), selected=mac(c.switch_mac);
       const l=lang(this._hass), t=k=>esc(TEXT[l][k]||k);
+      const sectionText=SECTION_TEXT[l], order=sectionOrder(c);
       const signature=JSON.stringify([l,c,choices]);
       if(signature===this._signature)return;
       this._signature=signature;
       const options=choices.map(choice=>'<option value="'+choice.mac+'"'+(choice.mac===selected?" selected":"")+'>'+esc(choice.label)+'</option>').join("");
       const missing=selected&&!choices.some(choice=>choice.mac===selected)?'<option value="'+selected+'" selected>'+t("unavailableSwitch")+' · '+esc(formatMac(selected))+'</option>':"";
-      this.shadowRoot.innerHTML='<style>:host{display:block}label{display:grid;gap:6px;margin:12px 0;font-size:14px}input,select{box-sizing:border-box;width:100%;padding:10px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px}label.led-option{display:flex;align-items:center;gap:10px}input[type=checkbox]{width:auto;margin:0;padding:0}</style>'+
+      const eye=visible=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>'+(visible?"":'<path d="M3 3l18 18"/>')+'</svg>';
+      const layout='<fieldset class="layout"><legend>'+esc(sectionText.heading)+'</legend><small>'+esc(sectionText.hint)+'</small>'+
+        order.map((id,i)=>{
+          const visible=sectionVisible(c,id), name=esc(sectionText[id]);
+          const button=(action,label,body,disabled=false)=>'<button type="button" class="layout-button" data-section-action="'+action+'" data-id="'+id+'" aria-label="'+esc(label+" · "+sectionText[id])+'" title="'+esc(label)+'"'+(disabled?" disabled":"")+'>'+body+'</button>';
+          return '<div class="layout-row" data-section-row="'+id+'"><span class="drag-handle" draggable="true" data-section-drag="'+id+'" title="'+esc(sectionText.drag)+'" aria-hidden="true">⠿</span><span class="layout-name'+(visible?"":" hidden-section")+'">'+name+'</span>'+
+            button("up",sectionText.up,"↑",i===0)+button("down",sectionText.down,"↓",i===order.length-1)+
+            button("toggle",visible?sectionText.hide:sectionText.show,eye(visible))+'</div>';
+        }).join("")+'<button type="button" id="reset-sections" class="layout-reset">'+esc(sectionText.reset)+'</button></fieldset>';
+      this.shadowRoot.innerHTML='<style>:host{display:block}label{display:grid;gap:6px;margin:12px 0;font-size:14px}input,select{box-sizing:border-box;width:100%;padding:10px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px}label.led-option{display:flex;align-items:center;gap:10px}input[type=checkbox]{width:auto;margin:0;padding:0} .layout{border:1px solid var(--divider-color);border-radius:8px;margin:12px 0;padding:10px;min-width:0}.layout legend{font-weight:600}.layout>small{color:var(--secondary-text-color);display:block;margin:4px 0 8px}.layout-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--divider-color);padding:8px 0;min-height:32px}.layout-name{flex:1;min-width:0;overflow-wrap:anywhere}.hidden-section{color:var(--secondary-text-color);opacity:.7}.drag-handle{cursor:grab;font-size:23px;color:var(--secondary-text-color);padding:4px;user-select:none}.layout-row.drag-over{outline:2px solid var(--primary-color);outline-offset:-2px;border-radius:4px}.layout-button,.layout-reset{font:inherit;cursor:pointer;background:transparent;color:var(--primary-text-color);border:0;border-radius:5px;padding:6px;min-width:28px;display:inline-flex;align-items:center;justify-content:center}.layout-button:disabled{opacity:.3;cursor:default}.layout-button:focus-visible,.layout-reset:focus-visible{outline:2px solid var(--primary-color)}.layout-reset{margin-top:8px;color:var(--primary-color)} </style>'+
         '<label>'+t("switchLabel")+'<select id="switch"><option value=""'+(!selected?" selected":"")+'>'+t("choose")+'</option>'+options+missing+'</select></label>'+
         '<label>'+t("titleLabel")+'<input id="title" type="text" value="'+esc(c.title||"")+'"></label>'+
         '<label>'+t("columnsLabel")+'<input id="columns" type="number" min="2" max="24" step="1" value="'+esc(c.columns??24)+'"></label>'+
         '<label>'+t("historyLabel")+'<select id="history">'+[1,6,24].map(h=>'<option value="'+h+'"'+((c.history_hours??24)===h?" selected":"")+'>'+h+" "+t("hour")+'</option>').join("")+'</select></label>'+
         '<label class="led-option"><input id="animate-leds" type="checkbox"'+(c.animate_leds!==false?" checked":"")+'>'+t("animateLeds")+'</label>'+
-        '<label class="led-option"><input id="show-resources" type="checkbox"'+(c.show_resources===true?" checked":"")+'>'+esc(RESOURCE_TEXT[l].show)+'</label>';
+        layout;
       const field=id=>this.shadowRoot.getElementById(id);
       field("switch").onchange=()=>this._change("switch_mac",mac(field("switch").value)?formatMac(mac(field("switch").value)):null);
       field("title").onchange=()=>this._change("title",field("title").value.trim());
       field("columns").onchange=()=>{const v=Number(field("columns").value);if(Number.isInteger(v)&&v>=2&&v<=24)this._change("columns",v);};
       field("history").onchange=()=>this._change("history_hours",Number(field("history").value));
       field("animate-leds").onchange=()=>this._change("animate_leds",field("animate-leds").checked);
-      field("show-resources").onchange=()=>this._change("show_resources",field("show-resources").checked);
+      field("reset-sections").onclick=()=>this._resetSections();
+      this.shadowRoot.querySelectorAll("[data-section-action]").forEach(button=>button.onclick=()=>{
+        const {id,sectionAction:action}=button.dataset, i=order.indexOf(id);
+        if(action==="toggle")this._toggle(id);
+        else if(action==="up"&&i>0)this._move(id,order[i-1]);
+        else if(action==="down"&&i<order.length-1)this._move(id,order[i+1]);
+      });
+      const clearDrag=()=>{this._dragSection=null;this.shadowRoot.querySelectorAll("[data-section-row]").forEach(row=>row.classList.remove("drag-over"));};
+      this.shadowRoot.querySelectorAll("[data-section-drag]").forEach(handle=>{
+        handle.ondragstart=event=>{this._dragSection=handle.dataset.sectionDrag;event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",this._dragSection);};
+        handle.ondragend=clearDrag;
+      });
+      this.shadowRoot.querySelectorAll("[data-section-row]").forEach(row=>{
+        row.ondragover=event=>{if(!this._dragSection)return;event.preventDefault();event.dataTransfer.dropEffect="move";row.classList.add("drag-over");};
+        row.ondragleave=()=>row.classList.remove("drag-over");
+        row.ondrop=event=>{if(!this._dragSection)return;event.preventDefault();const from=this._dragSection,to=row.dataset.sectionRow;clearDrag();this._move(from,to);};
+      });
     }
   }
   const STYLE=String.raw`
@@ -601,5 +668,5 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--sm-cyan);outli
   window.customCards=window.customCards||[];
   if(!window.customCards.some(c=>c.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Switch Monitor",description:"Read-only SNMP port monitoring",preview:false});
   // Expose pure helpers only to the dependency-free Node regression harness.
-  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime,historyScale,portDeviceTooltip,formatTimestamp,uptimeObservation,resourceMeasurements,resourceMarkup};
+  if(typeof module!=="undefined"&&module.exports)module.exports={collect,orderPorts,historyPoints,segments,metric,known,mac,switchChoices,SwitchCard,SwitchCardEditor,formatUptime,historyScale,portDeviceTooltip,formatTimestamp,uptimeObservation,resourceMeasurements,resourceMarkup,sectionOrder,hiddenSections,sectionVisible,moveSection};
 })();
