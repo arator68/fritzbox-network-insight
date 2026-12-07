@@ -387,13 +387,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if data_changed:
             hass.config_entries.async_schedule_reload(updated_entry.entry_id)
             return
-        if {k: v for k, v in previous.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices"}} != {
-            k: v for k, v in current.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices"}
+        if {k: v for k, v in previous.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices", "resource_devices"}} != {
+            k: v for k, v in current.items() if k not in {"snmp_devices", "icmp_devices", "icmp_mode", "port_status_devices", "resource_devices"}
         }:
             await hass.config_entries.async_reload(updated_entry.entry_id)
         elif previous.get("snmp_devices") != current.get("snmp_devices"):
             coordinator._snmp_last_attempt = 0.0
             coordinator.snmp_dispatch.request_periodic("topology")
+        if (previous.get("resource_devices") != current.get("resource_devices")
+                or previous.get("snmp_devices") != current.get("snmp_devices")):
+            resources = getattr(coordinator, "resource_monitoring_coordinator", None)
+            if resources is not None:
+                resources.targets_changed()
 
     entry.async_on_unload(entry.add_update_listener(options_updated))
     startup.finish()
