@@ -101,3 +101,22 @@ rmon_cached_history:
           min: 1
           max: 2147483647
           mode: box
+
+resource_diagnostics:
+  name: Standard resource MIB diagnostics
+  description: >-
+    Read standard CPU, storage and physical sensor MIB observations once.
+    No periodic polling, sensor creation or device configuration changes.
+  fields:
+    mac:
+      name: MAC address
+      description: MAC address of a known SNMPv3-enabled device.
+      required: true
+      selector:
+        text:
+    entry_id:
+      name: Configuration entry ID
+      description: Required if multiple FRITZ!Box entries are loaded.
+      required: false
+      selector:
+        text:
