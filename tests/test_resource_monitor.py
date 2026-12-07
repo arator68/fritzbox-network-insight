@@ -65,6 +65,18 @@ class Plans(unittest.TestCase):
         observations[m.SYS_OBJECT_ID] = "1.3.6.1.4.1.11863.5.338"
         self.assertEqual(m.evaluate(fallback, observations), {})
 
+    def test_tplink_only_five_minute_cpu_and_ram(self):
+        plan = m.vendor_plan(vendor("7"), ())
+        self.assertEqual({metric.kind for metric in plan},
+                         {"cpu_5_minutes", "memory_utilization"})
+        self.assertEqual(set(m.read_oids(plan)), {m.SYS_OBJECT_ID,
+                         m.TPLINK["cpu_5_minutes"] + ".7",
+                         m.TPLINK["memory_utilization"] + ".7"})
+        data = vendor("7")
+        del data["tables"]["cpu_5_minutes"]
+        self.assertEqual({metric.kind for metric in m.vendor_plan(data, ())},
+                         {"memory_utilization"})
+
     def test_invalid_identity_and_bounded_plan(self):
         data = vendor()
         data["sys_object_id"]["status"] = "timeout"
@@ -82,6 +94,22 @@ class Plans(unittest.TestCase):
 
 
 class Direct(unittest.IsolatedAsyncioTestCase):
+    async def test_discovery_only_queries_monitored_vendor_columns(self):
+        module = importlib.import_module(PKG + ".discovery.resource_vendor_tplink")
+        scalar = AsyncMock(return_value=("42", "ok"))
+        walk = AsyncMock(return_value=([], "empty"))
+        result = await module.collect_resources(scalar, walk, monitoring_only=True)
+        self.assertEqual(set(result["tables"]), {"cpu_5_minutes", "memory_utilization"})
+        self.assertEqual([call.args[0] for call in walk.await_args_list],
+                         [module.WALKS[k] for k in module.MONITORING_KINDS])
+        scalar.assert_not_awaited()
+        self.assertNotIn("temperature", result)
+        walk.reset_mock()
+        full = await module.collect_resources(scalar, walk)
+        self.assertEqual(set(full["tables"]), set(module.WALKS))
+        scalar.assert_awaited_once_with(module.TEMPERATURE)
+
+
     async def test_exact_gets_and_duplicate_rejected(self):
         plan = m.vendor_plan(vendor("4"), ())
         expected = m.read_oids(plan)
