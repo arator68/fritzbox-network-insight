@@ -1,9 +1,17 @@
 # Changelog
 
-## 0.5.0 – development
+## 0.5.0 – Switch resources, flexible card layout and WLAN health
 
-- Development resumed from the published stable 0.4.0 baseline.
+- Add read-only SNMPv3 system-resource diagnostics for standard MIBs and a verified TP-Link enterprise provider; preserve reported indices and raw observations. Temperature remains diagnostic-only.
+- Optional per-switch CPU/RAM sensors with standard MIBs preferred, vendor fallback for missing categories, shared low-priority SNMP scheduler and a five-minute polling interval. TP-Link periodic monitoring uses the five-minute CPU average and RAM; shorter CPU windows remain in manual diagnostics.
+- Switch Monitor: optional compact system-resource display and independently reorderable/showable sections in the bilingual visual editor. Existing configurations retain their layout. Hidden history starts no extra card history requests; central monitoring is unchanged.
 - Network Health: treat 0% Wi-Fi signal without a positive current link rate from the same source and timestamp as unassessable; preserve raw observations and do not fall back to older Mesh readings. Network Center and Network Health share signal selection: a fresh observation from an explicitly MAC/IP-matched Mesh peer repeater takes priority over conflicting router measurements; each repeater retains its own observation timestamp. End existing weak-Wi-Fi episodes on explicit offline evidence with a distinct localized end reason; missing evidence remains unconfirmed.
+
+
+### Updating and limitations
+- Back up Home Assistant, retain the integration entry, entity registry and dashboard resources; restart after updating and refresh cached card assets if necessary. 0.5.0 supersedes 0.5.0-dev.*. Only previously created TP-Link short-window resource sensors from development builds are disabled, not deleted.
+- Resource monitoring is off by default. CPU/RAM availability depends on actual readable MIB data; TP-Link SG3428 and SG3210 were tested. Other devices are not guaranteed compatible. Temperature, fan and voltage are not published as monitoring sensors.
+- Individual development features were practically tested; combined release-candidate checks are tracked in the release checklist. Long-duration resource scheduler and Recorder verification, and practical explicit offline termination of an already active WLAN warning, are not yet fully documented. No performance refactor or dependency update in this release.
 
 ## 0.4.0 – Central SNMP scheduler and Switch Monitor improvements
 

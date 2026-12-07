@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.4.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.5.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -68,13 +68,13 @@ Die Überwachung nutzt Standard-MIBs (IF-MIB, EtherLike-MIB, SNMPv2-MIB über SN
 
 ## Switch Monitor und Gesundheitsübersicht
 
-Beide Karten wurden mit Version 0.3.0 eingeführt und sind unabhängig zum Dashboard hinzufügbar. Version 0.4.0 ergänzt LLDP-/FDB-Portdetails für Touchscreens, kompakte Portkacheln, sicheres Löschen erledigter Gesundheitsereignisse, zentrale SNMP-Abfragesteuerung und Diagnosezähler je Abfrageart.
+Beide Karten wurden mit Version 0.3.0 eingeführt und sind unabhängig zum Dashboard hinzufügbar. Version 0.4.0 ergänzt LLDP-/FDB-Portdetails für Touchscreens, kompakte Portkacheln, sicheres Löschen erledigter Gesundheitsereignisse, zentrale SNMP-Abfragesteuerung und Diagnosezähler je Abfrageart. Version 0.5.0 ergänzt optionale CPU-/RAM-Überwachung, verschiebbare und ausblendbare Kartenbereiche sowie eine gemeinsame quellenbewusste WLAN-Signalauswahl für Network Center und Gesundheitsübersicht.
 
 ### Switch Monitor
 
 ![Switch Monitor mit Portübersicht, Verkehr, Portdetails und RMON-Verlauf](docs/images/switch-monitor-sg3428.png)
 
-Physische Ports, zuletzt beobachtete LLDP-Nachbarn und FDB-Erreichbarkeit, RX-/TX-Datenraten, Portdetails sowie Recorder- oder RMON-Verlauf. Bei zurückgestellten SNMP-Abfragen bleiben begrenzt gültige letzte Portmesswerte mit Hinweis sichtbar.
+Physische Ports, zuletzt beobachtete LLDP-Nachbarn und FDB-Erreichbarkeit, RX-/TX-Datenraten, Portdetails sowie Recorder- oder RMON-Verlauf. Bei zurückgestellten SNMP-Abfragen bleiben begrenzt gültige letzte Portmesswerte mit Hinweis sichtbar. Für unterstützte Switches können Systemressourcen optional eingeblendet und die Reihenfolge sowie Sichtbarkeit der Bereiche im visuellen Editor eingestellt werden.
 
 [Einrichtung und Praxisbeispiele für SG3428 und SG3210](docs/SWITCH_MONITOR_CARD.md)
 
@@ -100,7 +100,7 @@ Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboa
 
 Eine erreichbare FRITZ!Box mit aktiviertem TR-064-Zugriff und entsprechend berechtigtem Benutzer ist die Grundlage. Weitere Datenquellen sind optional. Für SNMP benötigt der Switch einen lokalen SNMPv3-Benutzer mit Lesezugriff, Authentifizierung und Verschlüsselung (authPriv). SNMPv1/v2c wird derzeit nicht konfiguriert.
 
-Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Herstellerabhängige CPU-, RAM- und Temperaturwerte sind noch nicht verfügbar. Der Switch Monitor zeigt nur beobachtete physische Schnittstellen.
+Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereitstellen. Sie garantiert keine vollständige physische Topologie, keine vollständigen Geräteinformationen und keine lückenlose Messung für jedes Gerät. Unmanaged Switches bleiben hinsichtlich ihrer einzelnen Ports eine Blindstelle. WLAN-Linkraten sind keine Durchsatzmessung. Optionale CPU-/RAM-Sensoren sind nur bei tatsächlich lesbaren Standard- oder verifizierten Hersteller-MIBs verfügbar. TP-Link SG3428 und SG3210 wurden getestet. Temperatur bleibt ein Diagnosewert; weitere Hardwaresensoren werden nicht veröffentlicht. Der Switch Monitor zeigt nur beobachtete physische Schnittstellen.
 
 ## Installation und Updates
 
@@ -130,7 +130,7 @@ Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es han
 
 Das Release enthält Integration, Karte, Übersetzungen und Herstellerdaten. Die Version im Paketmanifest entspricht dem Release-Tag. Veröffentliche keine Zugangsdaten oder unbereinigten Diagnosedaten.
 
-Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.4.0 ist neuer als 0.4.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
+Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den bestehenden Integrationseintrag behalten und eine kompatible reguläre Version wählen. 0.5.0 ist neuer als 0.5.0-dev.*. Ein Downgrade von späteren Entwicklungsversionen ist nicht automatisch sicher. Hinweise zur Migration im [CHANGELOG](CHANGELOG.md).
 
 ## Konfigurationshilfe
 
