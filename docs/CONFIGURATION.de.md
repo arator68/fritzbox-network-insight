@@ -37,6 +37,12 @@ Für einen verwaltbaren Switch oder ein anderes kompatibles Netzwerkgerät zuers
 
 Je nach Gerät werden Identität, LLDP-Nachbarn, FDB-Erreichbarkeit und IF-MIB-Portdaten ausgelesen. Ein nicht verwaltbarer Switch muss nicht als SNMP-Gerät eingerichtet werden. SNMPv1/v2c wird in diesem Dialog nicht konfiguriert.
 
+### Optionale Systemressourcenüberwachung (Entwicklungsstand)
+
+Unter **SNMP-Geräte → Bearbeiten → Systemressourcen überwachen** kann die CPU-/RAM-Überwachung pro erkanntem Switch aktiviert werden. Standardmäßig ist sie ausgeschaltet; bestehende SNMP-Zugangsdaten bleiben unverändert. Kein Neustart erforderlich. Die Erkennung bevorzugt HOST-RESOURCES-MIB (CPU pro gemeldetem Prozessorindex, RAM nur explizite hrStorageRam-Einträge); fehlende Kategorien können über passende Hersteller-MIBs ergänzt werden. Der TP-Link-Provider wurde in der manuellen Diagnose mit SG3428 und SG3210 geprüft. Die dauerhafte Erfassung ist noch im Praxistest. Keine Modellliste oder fest vorgegebenen Tabellenindizes.
+
+Nach Erkennung liest ein eigener niedrig priorisierter Scheduler-Auftrag die bestätigten OID-Instanzen regulär alle fünf Minuten. Tatsächliche Intervalle können länger sein. Erkennung beim ersten gültigen Ziel, nach Ziel-/Konfigurationswechsel, nach fehlenden bestätigten Instanzen und regulär nach 30 Minuten. Nur tatsächlich gültige Werte erzeugen Messsensoren; vorhandene Entitäten werden beim Abschalten oder bei fehlenden Werten nicht gelöscht. Indizes verschiedener Quellen werden nicht zusammengeführt. Temperatur, Lüfter und sonstige Hardwaresensoren bleiben zunächst Diagnosewerte; keine Ressourcenwarnungen oder Kartenänderungen in diesem Entwicklungsschritt.
+
 ## ICMP-Statusprüfung
 
 Die allgemeine Ping-Prüfung ergänzt die Statusmeldung der FRITZ!Box. Geräte mit aktuellem positivem FRITZ!Box- oder SNMP-Nachweis werden normalerweise übersprungen. Geeignete bekannte Geräte ohne solchen Nachweis können zusätzlich geprüft werden. Eine Antwort mit geprüfter Gerätezuordnung kann Online bestätigen; fehlende Antworten beweisen nicht Offline.
