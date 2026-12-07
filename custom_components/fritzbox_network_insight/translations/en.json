@@ -510,8 +510,8 @@
       }
     },
     "resource_diagnostics": {
-      "name": "Standard resource MIB diagnostics",
-      "description": "Read standard CPU, storage and physical sensor MIB observations once. No periodic polling, sensor creation or device configuration changes.",
+      "name": "System resource MIB diagnostics",
+      "description": "Read standard or positively identified vendor system resource MIB observations once. No periodic polling or new entities.",
       "fields": {
         "mac": {
           "name": "MAC address",
@@ -520,6 +520,10 @@
         "entry_id": {
           "name": "Configuration entry ID",
           "description": "Required if multiple FRITZ!Box entries are loaded."
+        },
+        "profile": {
+          "name": "Diagnostic profile",
+          "description": "Standard MIBs by default; vendor uses a fresh sysObjectID to select a matching provider."
         }
       }
     },
