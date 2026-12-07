@@ -95,6 +95,10 @@ def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None):
                     # A zero with no same-read positive rate is unknown.
                     # Never replace it with an older or unrelated AP value.
                     return assess_wlan_signal(fresh, _signal)
+                # With a known peer, do not promote another addressed
+                # repeater's measurement when this peer has no sample.
+                rows = [row for row in rows
+                        if not str(row.get("source") or "").startswith("tr064_repeater:")]
     return assess_wlan_signal(rows, _signal)
 
 
