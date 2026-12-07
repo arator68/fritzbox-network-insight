@@ -1,8 +1,8 @@
 """Home Assistant resource sensors, created only for observed valid metrics."""
 from __future__ import annotations
 
-import re
 import logging
+import re
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import callback
@@ -22,7 +22,8 @@ KEY_PATTERN = re.compile(
 class ResourceCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry, parent):
         super().__init__(hass, logging.getLogger(__name__),
-                         name=f"{DOMAIN}_resources", config_entry=entry)
+                         name=f"{DOMAIN}_resources_{entry.entry_id}", config_entry=entry,
+                         update_interval=None)
         self.monitor = ResourceMonitor(parent)
 
     async def _async_update_data(self):
@@ -58,7 +59,7 @@ class ResourceSensor(CoordinatorEntity, SensorEntity):
         self._attr_suggested_display_precision = 2 if key.startswith("standard_memory_") else 0
 
     def _value(self):
-        sample = self.coordinator.monitor.snapshot().get(self._mac, {})
+        sample = self.coordinator.monitor.sample(self._mac) or {}
         return sample, sample.get("values", {}).get(self._key, {})
 
     @property
@@ -86,24 +87,31 @@ def async_setup_resource_monitoring(hass, entry, parent, async_add_entities):
     parent.resource_monitoring_coordinator = coordinator
     registered = set()
     registry = er.async_get(hass)
+    pending = set()
+    for row in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if row.domain != "sensor" or row.platform != DOMAIN:
+            continue
+        match = KEY_PATTERN.fullmatch(row.unique_id)
+        if match:
+            compact, key, kind, index = match.groups()
+            mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
+            pending.add((mac, key, kind, index))
 
     @callback
     def add_entities():
         registered.difference_update({identity for identity in registered
                                       if identity[0] in parent.retired_macs})
         new = []
-        # Re-register existing known entities after restart, even if the source
-        # is temporarily unavailable. Never create an unobserved new metric.
-        for row in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if row.domain != "sensor" or row.platform != DOMAIN:
+        # Restore previously observed registry entries without rescanning the
+        # whole registry on every host publication or creating unknown metrics.
+        for identity in sorted(pending):
+            mac, key, kind, index = identity
+            if mac in parent.retired_macs:
+                pending.discard(identity)
                 continue
-            match = KEY_PATTERN.fullmatch(row.unique_id)
-            if not match:
+            if mac not in (parent.data or {}):
                 continue
-            compact, key, kind, index = match.groups()
-            mac = ":".join(compact[i:i+2] for i in range(0, 12, 2)).upper()
-            if mac not in (parent.data or {}) or mac in parent.retired_macs:
-                continue
+            pending.discard(identity)
             if (mac, key) not in registered:
                 registered.add((mac, key))
                 new.append(ResourceSensor(coordinator, mac, key, kind, index))
