@@ -117,7 +117,7 @@ class ResourceMonitor:
         vendor_metrics = ()
         if categories != {"cpu", "ram"}:
             async def vendor_session(engine, user, target):
-                return await async_resource_session(engine, user, target, profile="vendor")
+                return await async_resource_session(engine, user, target, profile="monitor_vendor")
 
             vendor = await self._read(mac, generation, vendor_session, SCAN_TIMEOUT)
             if vendor is None or vendor.get("result") not in {
