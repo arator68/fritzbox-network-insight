@@ -68,6 +68,56 @@ const compactDefault=new h.SwitchCard();
 compactDefault.setConfig({switch_mac:m});
 assert.equal(compactDefault.config.columns,24);
 
+// Optional resource tiles consume validated backend states by MAC and explicit metadata.
+const res=(id,kind,index,state,extra={})=>({entity_id:id,state,attributes:{
+  switch_mac:m,resource_metric:kind,resource_index:index,provider:"tplink",
+  unit_of_measurement:"%",source:"TPLINK-SYSMONITOR-MIB",
+  observed_at:"2026-12-07T11:38:31Z",...extra}});
+const cpu=res("sensor.renamed_cpu","cpu_5_minutes","1","30");
+const ram=res("sensor.renamed_ram","memory_utilization","1","38");
+const remote=res("sensor.remote_cpu","cpu_5_minutes","1","99",{switch_mac:"00:11:22:33:44:55"});
+const short=res("sensor.old_cpu","cpu_5_seconds","1","96");
+const resources={...states,[cpu.entity_id]:cpu,[ram.entity_id]:ram,[remote.entity_id]:remote,[short.entity_id]:short};
+assert.deepEqual(h.resourceMeasurements(resources,h.mac(m)).map(x=>[x.kind,x.value]),
+  [["cpu_5_minutes",30],["memory_utilization",38]]);
+const missing=res("sensor.missing","memory_utilization","2","unavailable");
+const invalid=res("sensor.invalid","cpu_5_minutes","2","101");
+const zero=res("sensor.zero","cpu_1_minute","3","0",{provider:"standard",source:"HOST-RESOURCES-MIB"});
+assert.deepEqual(h.resourceMeasurements({...resources,[missing.entity_id]:missing,[invalid.entity_id]:invalid,[zero.entity_id]:zero},h.mac(m)).map(x=>x.value),[0,30,38]);
+const duplicate=res("sensor.duplicate_cpu","cpu_5_minutes","1","50");
+assert.deepEqual(h.resourceMeasurements({...resources,[duplicate.entity_id]:duplicate},h.mac(m)).map(x=>x.kind),["memory_utilization"]);
+const resourceCard=new h.SwitchCard();
+resourceCard.setConfig({switch_mac:m});
+resourceCard.hass={language:"de",states:resources};
+resourceCard._render(true);
+assert.doesNotMatch(resourceCard.shadowRoot.innerHTML,/class="section resource-section"/);
+resourceCard.setConfig({switch_mac:m,show_resources:true});
+resourceCard._render(true);
+let markup=resourceCard.shadowRoot.innerHTML;
+assert.match(markup,/Systemressourcen/);
+assert.match(markup,/CPU \(5 Min\.\)/);
+assert.match(markup,/30 %/);
+assert.match(markup,/38 %/);
+assert.ok(markup.indexOf('class="section resource-section"')<markup.indexOf('class="ports"'));
+assert.doesNotMatch(markup,/99 %|96 %/);
+resourceCard.hass={language:"en",states:{...resources,[cpu.entity_id]:{...cpu,state:"31"}}};
+resourceCard._render();
+assert.match(resourceCard.shadowRoot.innerHTML,/System resources/);
+assert.match(resourceCard.shadowRoot.innerHTML,/31 %/);
+resourceCard.hass={language:"en",states};
+resourceCard._render();
+assert.match(resourceCard.shadowRoot.innerHTML,/No current resource measurements/);
+assert.doesNotMatch(resourceCard.shadowRoot.innerHTML,/31 %/);
+assert.throws(()=>resourceCard.setConfig({show_resources:"true"}));
+assert.equal(h.SwitchCard.getStubConfig().show_resources,false);
+assert.match(editor.shadowRoot.innerHTML,/Systemressourcen anzeigen/);
+const resourceOption=editor.shadowRoot.getElementById("show-resources");
+resourceOption.checked=true;resourceOption.onchange();
+assert.equal(editor.lastEvent.detail.config.show_resources,true);
+assert.deepEqual(editor.lastEvent.detail.config.port_rows,[[99]]);
+assert.equal(editor.lastEvent.detail.config.switch_mac,m);
+
+
 assert.match(reloaded.shadowRoot.innerHTML,/data-history-source="rmon"/);
 assert.match(reloaded.shadowRoot.innerHTML,/Load history/);
 const secondCard=new h.SwitchCard();
