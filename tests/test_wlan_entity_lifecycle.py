@@ -86,6 +86,7 @@ def setup_fixture(records, host, rows, metadata=None):
         migrate_legacy_status_entity_id=lambda *args, **kwargs: None,
         migrate_legacy_device_entity_id=lambda *args, **kwargs: None,
         async_setup_switch_monitoring=lambda *args: None,
+        async_setup_resource_monitoring=lambda *args: None,
         async_start_router_monitoring=lambda *args: None,
     )
     for name in ("FritzBoxDeviceCountSensor", "FritzBoxTopologySensor", "FritzBoxFdbTopologySensor",

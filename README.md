@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.4.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.5.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -67,13 +67,13 @@ The TP-Link SG3428 and SG3210 have been tested in practice with the 0.3.0 develo
 
 ## Switch Monitor and Network Health
 
-Both cards were introduced in version 0.3.0 and can be added independently to a dashboard. Version 0.4.0 adds touch-accessible LLDP/FDB port details, compact port tiles, safe clearing of resolved health episodes, centralized SNMP scheduling and per-kind diagnostics.
+Both cards were introduced in version 0.3.0 and can be added independently to a dashboard. Version 0.4.0 adds touch-accessible LLDP/FDB port details, compact port tiles, safe clearing of resolved health episodes, centralized SNMP scheduling and per-kind diagnostics. Version 0.5.0 adds optional CPU/RAM monitoring, rearrangeable/hideable card sections and shared source-aware WLAN signal selection for Network Center and Network Health.
 
 ### Switch Monitor
 
 ![Switch Monitor with port grid, traffic, port details and RMON history](docs/images/switch-monitor-sg3428.png)
 
-View physical ports, last observed LLDP neighbors and FDB reachability, RX/TX rates, port details and Recorder or RMON history. Deferred SNMP polls retain bounded last-valid port observations with a visible notice.
+View physical ports, last observed LLDP neighbors and FDB reachability, RX/TX rates, port details and Recorder or RMON history. Deferred SNMP polls retain bounded last-valid port observations with a visible notice. Enable optional system resources for supported switches and customize the section order and visibility in the visual editor.
 
 [Switch Monitor setup and practical examples (SG3428 and SG3210)](docs/SWITCH_MONITOR_CARD.md)
 
@@ -99,7 +99,7 @@ Use entities and attributes in dashboards, templates and automations. Individual
 
 A locally reachable FRITZ!Box with enabled TR-064 access and an authorized user is required. Additional sources are optional. Switch monitoring requires a compatible switch with a local read-only SNMPv3 user using authentication and encryption (authPriv). SNMPv1/v2c is not configured by the current integration.
 
-The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Vendor-specific CPU, memory and temperature metrics are not available. The Switch Monitor displays only observed physical interfaces.
+The integration does not guarantee a complete physical topology, complete device information or uninterrupted measurements for every device. Unmanaged switches remain a blind spot at port level. Optional CPU and RAM sensors are available only when supported by readable standard or verified vendor MIBs. TP-Link SG3428 and SG3210 were tested. Temperature remains diagnostic-only; other hardware sensors are not published. The Switch Monitor displays only observed physical interfaces.
 
 ## Installation and updates
 
@@ -131,7 +131,7 @@ The release package includes the integration, card, translations and vendor data
 
 Never share FRITZ!Box passwords, SNMP credentials or unredacted diagnostic logs.
 
-Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.4.0 is newer than 0.4.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
+Before updating from a development version, create a backup, keep the existing config entry, and select a compatible regular version. The final version 0.5.0 is newer than 0.5.0-dev.*. Do not assume a downgrade from later development versions is safe. See [CHANGELOG](CHANGELOG.md) for migration notes.
 
 ## Configuration help
 

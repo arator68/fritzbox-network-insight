@@ -31,6 +31,7 @@ class Kind(StrEnum):
     RMON_CONTROL = "rmon_control"
     RMON_HISTORY = "rmon_history"
     CONFIG_TEST = "config_test"
+    RESOURCE = "resource"
 
 
 _PRIORITY = {kind: index for index, kind in enumerate(Kind)}

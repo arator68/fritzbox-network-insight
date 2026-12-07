@@ -1,4 +1,5 @@
 """Network Center projection uses the central resolver, not names or UI sensors."""
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import importlib
 import sys
@@ -116,6 +117,61 @@ class NetworkCenterTests(unittest.TestCase):
         view = self.view()
         self.assertIn(W, view["unassigned_ids"])
         self.assertNotIn(W, [mac for g in view["groups"] for mac in g["device_ids"]])
+
+    def test_matched_repeater_signal_overrides_master_zero_in_both_projections(self):
+        health = importlib.import_module(PKG + ".network_health_view")
+        now = datetime.now(timezone.utc)
+        stamp = (now - timedelta(seconds=120)).isoformat()
+        old_mesh_stamp = (now - timedelta(seconds=710)).isoformat()
+        self.hosts[A]["ip_address"] = "192.0.2.30"
+        details = self.details[W] = DeviceDetails(W)
+        details.add("mesh_reported_link", {"peer_mac": ALIAS, "link_type": "WLAN",
+                    "link_state": "CONNECTED"}, source="avm_mesh")
+        for field, value, source, observed_at in (
+            ("wifi_signal_strength", 0, "tr064_wlan_configuration_1", stamp),
+            ("wifi_speed_mbps", 0, "tr064_wlan_configuration_1", stamp),
+            ("mesh_rx_rcpi_raw", -48, "avm_mesh_radio", old_mesh_stamp),
+            ("repeater_tr064_wifi_signal_strength", 93, "tr064_repeater:192.0.2.30", stamp),
+            ("repeater_tr064_wifi_speed_mbps", 6, "tr064_repeater:192.0.2.30", stamp),
+            ("repeater_tr064_wifi_signal_strength", 12, "tr064_repeater:192.0.2.99", stamp),
+        ):
+            details.add(field, value, source=source, observed_at=observed_at)
+        wlan_views = importlib.import_module(PKG + ".wlan_views").PublishedWlanViews()
+        wlan_views.publish(self.hosts, self.details, self.mesh)
+        wlan = wlan_views.view(W)
+        signal = model.select_wlan_signal(wlan["rows"], wlan["metadata"], self.hosts,
+                                          self.mesh, now=now)
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertEqual(node["signal"], signal)
+        self.assertEqual(signal["observation"]["value"], 93)
+        self.assertEqual(signal["observation"]["source"], "tr064_repeater:192.0.2.30")
+        self.assertEqual(signal["bars"], 4)
+        self.assertEqual(signal["quality"], "good")
+        result = health.build_health_view(self.hosts, {}, {W: signal},
+                                          router=R, scan_ok=True, enabled_snmp=set())
+        self.assertEqual(result["wlan"]["poor"], 0)
+        self.assertEqual(result["wlan"]["measured"], 1)
+        self.assertEqual(wlan["metrics"]["signal_strength"]["value"], -48)
+        self.assertIn(0, [r["value"] for r in wlan["rows"]
+                          if r["field"] == "wifi_signal_strength"])
+        self.assertIsNone(model.select_wlan_signal(wlan["rows"], wlan["metadata"],
+                          self.hosts, self.mesh, now=now+timedelta(seconds=661)))
+        ambiguous = dict(self.hosts, **{S: dict(self.hosts[S], ip_address="192.0.2.30")})
+        self.assertIsNone(model.select_wlan_signal(wlan["rows"], wlan["metadata"],
+                          ambiguous, self.mesh, now=now))
+        missing = [row for row in wlan["rows"]
+                   if row.get("source") != "tr064_repeater:192.0.2.30"]
+        self.assertIsNone(model.select_wlan_signal(missing, wlan["metadata"],
+                          self.hosts, self.mesh, now=now))
+        zero = [{**row, "value": 0} if row.get("source") == "tr064_repeater:192.0.2.30"
+                else row for row in wlan["rows"]]
+        self.assertIsNone(model.select_wlan_signal(zero, wlan["metadata"], self.hosts,
+                          self.mesh, now=now))
+        weak = [{**row, "value": 30} if row.get("source") == "tr064_repeater:192.0.2.30"
+                and row["field"] == "repeater_tr064_wifi_signal_strength" else row
+                for row in wlan["rows"]]
+        self.assertEqual(model.select_wlan_signal(weak, wlan["metadata"], self.hosts,
+                         self.mesh, now=now)["quality"], "poor")
 
     def test_signal_missing_invalid_offline(self):
         self.details[W] = DeviceDetails(W)

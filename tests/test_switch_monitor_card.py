@@ -68,6 +68,96 @@ const compactDefault=new h.SwitchCard();
 compactDefault.setConfig({switch_mac:m});
 assert.equal(compactDefault.config.columns,24);
 
+// Optional resource tiles consume validated backend states by MAC and explicit metadata.
+const res=(id,kind,index,state,extra={})=>({entity_id:id,state,attributes:{
+  switch_mac:m,resource_metric:kind,resource_index:index,provider:"tplink",
+  unit_of_measurement:"%",source:"TPLINK-SYSMONITOR-MIB",
+  observed_at:"2026-12-07T11:38:31Z",...extra}});
+const cpu=res("sensor.renamed_cpu","cpu_5_minutes","1","30");
+const ram=res("sensor.renamed_ram","memory_utilization","1","38");
+const remote=res("sensor.remote_cpu","cpu_5_minutes","1","99",{switch_mac:"00:11:22:33:44:55"});
+const short=res("sensor.old_cpu","cpu_5_seconds","1","96");
+const resources={...states,[cpu.entity_id]:cpu,[ram.entity_id]:ram,[remote.entity_id]:remote,[short.entity_id]:short};
+assert.deepEqual(h.resourceMeasurements(resources,h.mac(m)).map(x=>[x.kind,x.value]),
+  [["cpu_5_minutes",30],["memory_utilization",38]]);
+const missing=res("sensor.missing","memory_utilization","2","unavailable");
+const invalid=res("sensor.invalid","cpu_5_minutes","2","101");
+const zero=res("sensor.zero","cpu_1_minute","3","0",{provider:"standard",source:"HOST-RESOURCES-MIB"});
+assert.deepEqual(h.resourceMeasurements({...resources,[missing.entity_id]:missing,[invalid.entity_id]:invalid,[zero.entity_id]:zero},h.mac(m)).map(x=>x.value),[0,30,38]);
+const duplicate=res("sensor.duplicate_cpu","cpu_5_minutes","1","50");
+assert.deepEqual(h.resourceMeasurements({...resources,[duplicate.entity_id]:duplicate},h.mac(m)).map(x=>x.kind),["memory_utilization"]);
+const resourceCard=new h.SwitchCard();
+resourceCard.setConfig({switch_mac:m});
+resourceCard.hass={language:"de",states:resources};
+resourceCard._render(true);
+assert.doesNotMatch(resourceCard.shadowRoot.innerHTML,/class="section resource-section"/);
+resourceCard.setConfig({switch_mac:m,show_resources:true});
+resourceCard._render(true);
+let markup=resourceCard.shadowRoot.innerHTML;
+assert.match(markup,/Systemressourcen/);
+assert.match(markup,/CPU \(5 Min\.\)/);
+assert.match(markup,/30 %/);
+assert.match(markup,/38 %/);
+assert.ok(markup.indexOf('class="section resource-section"')<markup.indexOf('class="ports"'));
+assert.doesNotMatch(markup,/99 %|96 %/);
+resourceCard.hass={language:"en",states:{...resources,[cpu.entity_id]:{...cpu,state:"31"}}};
+resourceCard._render();
+assert.match(resourceCard.shadowRoot.innerHTML,/System resources/);
+assert.match(resourceCard.shadowRoot.innerHTML,/31 %/);
+resourceCard.hass={language:"en",states};
+resourceCard._render();
+assert.match(resourceCard.shadowRoot.innerHTML,/No current resource measurements/);
+assert.doesNotMatch(resourceCard.shadowRoot.innerHTML,/31 %/);
+assert.throws(()=>resourceCard.setConfig({show_resources:"true"}));
+assert.equal(h.SwitchCard.getStubConfig().show_resources,false);
+assert.match(editor.shadowRoot.innerHTML,/Angezeigte Bereiche/);
+assert.match(editor.shadowRoot.innerHTML,/Systemressourcen/);
+const resourceToggle={dataset:{id:"resources",sectionAction:"toggle"}};
+const moveDown={dataset:{id:"resources",sectionAction:"down"}};
+const hideHistory={dataset:{id:"history",sectionAction:"toggle"}};
+const grip={dataset:{sectionDrag:"history"}};
+const dropRow={dataset:{sectionRow:"ports"},classList:{add(){},remove(){}}};
+editor.shadowRoot.querySelectorAll=selector=>selector==="[data-section-action]"?
+  [resourceToggle,moveDown,hideHistory]:selector==="[data-section-drag]"?[grip]:selector==="[data-section-row]"?[dropRow]:[];
+editor._signature="";editor._render();
+resourceToggle.onclick();
+assert.equal(editor.lastEvent.detail.config.show_resources,true);
+assert.deepEqual(editor.lastEvent.detail.config.port_rows,[[99]]);
+assert.equal(editor.lastEvent.detail.config.switch_mac,m);
+assert.deepEqual(h.sectionOrder({section_order:["history","history","bogus","ports"]}),["history","ports","resources","stats","traffic","details"]);
+assert.deepEqual(h.hiddenSections({hidden_sections:["history","history","resources","bad"]}),["history"]);
+assert.deepEqual(h.moveSection(["a","b","c"],"a","c"),["b","c","a"]);
+moveDown.onclick();
+assert.deepEqual(editor.lastEvent.detail.config.section_order.slice(0,2),["ports","resources"]);
+hideHistory.onclick();
+assert.deepEqual(editor.lastEvent.detail.config.hidden_sections,["history"]);
+const transfer={setData(){},effectAllowed:"",dropEffect:""};
+grip.ondragstart({dataTransfer:transfer});
+dropRow.ondragover({preventDefault(){},dataTransfer:transfer});
+dropRow.ondrop({preventDefault(){}});
+assert.equal(editor.lastEvent.detail.config.section_order[0],"history");
+const layoutCard=new h.SwitchCard();
+layoutCard.setConfig({...editor.lastEvent.detail.config,section_order:["stats","traffic","resources","ports"],hidden_sections:["history","details"]});
+layoutCard.hass={language:"en",states:resources};
+layoutCard._render(true);
+const layoutMarkup=layoutCard.shadowRoot.innerHTML;
+assert.ok(layoutMarkup.indexOf('class="stats"')<layoutMarkup.indexOf('class="section resource-section"'));
+assert.ok(layoutMarkup.indexOf('class="section resource-section"')<layoutMarkup.indexOf('class="ports"'));
+assert.doesNotMatch(layoutMarkup,/class="section history-section"|Port details/);
+layoutCard.isConnected=true;
+layoutCard._hass.callApi=()=>{throw Error("hidden history must not request Recorder");};
+layoutCard._ensureHistory();
+layoutCard._ensureRmon({attributes:{if_index:1}},h.mac(m));
+assert.equal(layoutCard._historyQueued,false);
+assert.equal(layoutCard._rmonSubscription,null);
+editor.shadowRoot.getElementById("reset-sections").onclick();
+assert.equal(editor.lastEvent.detail.config.section_order,undefined);
+assert.equal(editor.lastEvent.detail.config.hidden_sections,undefined);
+assert.equal(editor.lastEvent.detail.config.show_resources,undefined);
+assert.deepEqual(editor.lastEvent.detail.config.port_rows,[[99]]);
+
+
+
 assert.match(reloaded.shadowRoot.innerHTML,/data-history-source="rmon"/);
 assert.match(reloaded.shadowRoot.innerHTML,/Load history/);
 const secondCard=new h.SwitchCard();

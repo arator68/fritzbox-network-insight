@@ -1411,7 +1411,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 for key, value in clients.get(mac, {}).items():
                     details.add(
                         key, value, source=f"tr064_repeater:{repeater_host}",
-                        observed_at=self._repeater_diag_observed_at,
+                        observed_at=self.repeater_raw_store.data.get(repeater_host, {}).get("observed_at"),
                     )
             for radio in self._mesh_wlan_details.get(mac, []):
                 for key, value in radio.items():
