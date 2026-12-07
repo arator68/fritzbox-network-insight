@@ -20,7 +20,7 @@ def matches_enterprise(oid):
             and all(part.isascii() and part.isdecimal() for part in oid.split(".")))
 
 
-async def collect_tplink_resources(scalar, walk):
+async def collect_resources(scalar, walk):
     """Preserve per-unit raw evidence, with validated percentage values."""
     tables = {}
     for name, base in WALKS.items():
