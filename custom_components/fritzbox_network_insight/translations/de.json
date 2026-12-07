@@ -510,8 +510,8 @@
       }
     },
     "resource_diagnostics": {
-      "name": "Standard-Systemressourcendiagnose",
-      "description": "Standardisierte CPU-, Speicher- und Hardwaresensor-MIBs einmalig auslesen. Keine zyklischen Abfragen, neuen Entitäten oder Geräteänderungen.",
+      "name": "Systemressourcendiagnose",
+      "description": "Standardisierte oder eindeutig zugeordnete herstellerspezifische Systemressourcen-MIBs einmalig auslesen. Keine zyklischen Abfragen oder neuen Entitäten.",
       "fields": {
         "mac": {
           "name": "MAC-Adresse",
@@ -520,6 +520,10 @@
         "entry_id": {
           "name": "Konfigurationseintrags-ID",
           "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        },
+        "profile": {
+          "name": "Diagnoseprofil",
+          "description": "Standard-MIBs als Vorgabe; Hersteller-MIBs werden anhand der frisch abgefragten sysObjectID ausgewählt."
         }
       }
     },
