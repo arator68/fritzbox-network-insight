@@ -6,6 +6,10 @@ from datetime import datetime, timezone
 
 from .snmp_columns import EXCEPTION_VALUES, async_read_bulk_column
 from .switch_monitoring import _read_monitoring, normalize_mac, select_target
+from . import resource_vendor_tplink
+
+SYS_OBJECT_ID = "1.3.6.1.2.1.1.2.0"
+VENDOR_PROVIDERS = (resource_vendor_tplink,)
 
 # RFC 2790, RFC 3433 and ENTITY-MIB physical labels. No enterprise OIDs.
 WALKS = {
@@ -59,10 +63,36 @@ async def collect_resource_diagnostics(scalar, walk):
     return result
 
 
-async def async_resource_session(engine, user, target):
+async def collect_vendor_diagnostics(scalar, walk):
+    """Only select a provider from a fresh, successful sysObjectID read."""
+    value, status = await scalar(SYS_OBJECT_ID)
+    result = {
+        "source": "snmp_v3_vendor_resource_mibs",
+        "sys_object_id": {"oid": SYS_OBJECT_ID, "status": status},
+    }
+    if status == "ok" and value is not None:
+        oid = str(value).lstrip(".")
+        if oid and all(part.isascii() and part.isdecimal() for part in oid.split(".")):
+            result["sys_object_id"]["value"] = oid
+            for provider in VENDOR_PROVIDERS:
+                if provider.matches_enterprise(oid):
+                    result.update(await provider.collect_resources(scalar, walk))
+                    break
+            else:
+                result["result"] = "no_matching_provider"
+        else:
+            result["sys_object_id"]["status"] = "invalid_value"
+            result["result"] = "identity_unavailable"
+    else:
+        result["result"] = "identity_unavailable"
+    result["observed_at"] = datetime.now(timezone.utc).isoformat()
+    return result
+
+
+async def async_resource_session(engine, user, target, *, profile="standard"):
     from pysnmp.hlapi.v3arch.asyncio import ContextData, ObjectIdentity, ObjectType, get_cmd
 
-    async def scalar(oid):
+    async def raw_scalar(oid):
         try:
             error, status, _, bindings = await asyncio.wait_for(
                 get_cmd(engine, user, target, ContextData(),
@@ -74,37 +104,49 @@ async def async_resource_session(engine, user, target):
                     continue
                 if type(value).__name__ in EXCEPTION_VALUES:
                     return None, "empty"
-                try:
-                    parsed = int(str(value))
-                except (ValueError, TypeError):
-                    return None, "invalid_value"
-                return parsed, "ok"
+                return value, "ok"
             return None, "empty"
         except TimeoutError:
             return None, "timeout"
         except Exception:
             return None, "snmp_error"
 
+    async def scalar(oid):
+        value, status = await raw_scalar(oid)
+        if status != "ok":
+            return None, status
+        try:
+            return int(str(value)), "ok"
+        except (ValueError, TypeError):
+            return None, "invalid_value"
+
     async def walk(base):
         return await async_read_bulk_column(
             engine, user, target, base, timeout=3, max_rows=MAX_ROWS)
 
+    if profile == "vendor":
+        return await collect_vendor_diagnostics(raw_scalar, walk)
     return await collect_resource_diagnostics(scalar, walk)
 
 
-async def async_resource_diagnostics(coordinators, entry_id, requested_mac):
+async def async_resource_diagnostics(coordinators, entry_id, requested_mac, profile="standard"):
     """Use saved SNMPv3 credentials and the existing manual-job admission path."""
+    if profile not in ("standard", "vendor"):
+        return {"result": "invalid_profile"}
     coordinator, ip, settings, error = select_target(coordinators, entry_id, requested_mac)
     if error:
         return {"result": error}
     from .snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
     mac = normalize_mac(requested_mac)
     host = dict(coordinator.data[mac])
+    async def session(engine, user, target):
+        return await async_resource_session(engine, user, target, profile=profile)
+
     try:
         result = await async_guarded_snmp(
             coordinator, mac, host, settings,
             lambda: asyncio.to_thread(lambda: asyncio.run(
-                _read_monitoring(ip, settings, session_reader=async_resource_session,
+                _read_monitoring(ip, settings, session_reader=session,
                                  scan_timeout=SCAN_TIMEOUT))),
             timeout=SCAN_TIMEOUT + 2,
         )
