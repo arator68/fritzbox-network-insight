@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .resource_diagnostics import SYS_OBJECT_ID, WALKS as STANDARD
-from .resource_vendor_tplink import WALKS as TPLINK
+from .resource_vendor_tplink import MONITORING_KINDS, WALKS as TPLINK
 
 RAM_TYPE = "1.3.6.1.2.1.25.2.1.2"  # hrStorageRam
 MAX_METRICS = 32
@@ -92,7 +92,8 @@ def vendor_plan(snapshot, standard):
         return ()
     covered = {_category(metric.kind) for metric in standard}
     metrics = []
-    for kind, base in TPLINK.items():
+    for kind in MONITORING_KINDS:
+        base = TPLINK[kind]
         if _category(kind) in covered:
             continue
         for index, value in _rows(snapshot, kind, "values_percent").items():
