@@ -1,10 +1,12 @@
 """Resource monitoring uses observed instances and the shared low-priority dispatcher."""
+import ast
 import importlib
+import re
 from pathlib import Path
 import sys
 import types
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "_resource_monitor_test"
@@ -186,3 +188,45 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await resource.refresh(), {})
         self.assertEqual(parent.snmp_dispatch.submit.await_count, 1)
         self.assertEqual(str(resource.targets[MAC].ip), "192.168.178.53")
+
+
+class RegistryMigration(unittest.TestCase):
+    def test_only_active_short_window_tplink_entries_disabled(self):
+        domain = "fritzbox_network_insight"
+        def row(key, disabled=None, platform=domain, domain_name="sensor"):
+            return NS(domain=domain_name, platform=platform, disabled_by=disabled,
+                      entity_id="sensor." + key, unique_id="host_001122334455_resource_" + key)
+        short = row("tplink_cpu_5_seconds_1")
+        already_disabled = row("tplink_cpu_1_minute_1", "user")
+        other = row("tplink_cpu_1_minute_2", platform="other")
+        retained = [row("tplink_cpu_5_minutes_1"), row("tplink_memory_utilization_1"),
+                    row("standard_cpu_1_minute_1")]
+        rows = [short, already_disabled, other, *retained]
+        registry = NS(async_update_entity=Mock(), async_remove=Mock())
+        dispatch = NS(register_periodic=Mock(), request_periodic=Mock())
+        parent = NS(data={MAC: {}}, retired_macs=set(), snmp_dispatch=dispatch,
+                    async_add_listener=Mock(return_value=lambda: None))
+        coordinator = NS(
+            monitor=NS(snapshot=lambda: {}, parent=parent),
+            targets_changed=lambda: None, async_add_listener=Mock(return_value=lambda: None),
+            async_refresh=AsyncMock())
+        entry = NS(entry_id="entry", async_on_unload=Mock())
+        added = []
+        tree = ast.parse((ROOT / "resource_sensors.py").read_text())
+        nodes = [node for node in tree.body
+                 if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name)
+                     and t.id == "KEY_PATTERN" for t in node.targets))
+                 or getattr(node, "name", "") == "async_setup_resource_monitoring"]
+        ns = dict(re=re, DOMAIN=domain, INTERVAL=300, callback=lambda fn: fn,
+                  ResourceCoordinator=lambda *args: coordinator,
+                  ResourceSensor=lambda coord, mac, key, kind, index: key,
+                  er=NS(async_get=lambda hass: registry,
+                        async_entries_for_config_entry=lambda reg, eid: rows,
+                        RegistryEntryDisabler=NS(INTEGRATION="integration")))
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "resource_sensors.py", "exec"), ns)
+        ns["async_setup_resource_monitoring"](object(), entry, parent, added.extend)
+        registry.async_update_entity.assert_called_once_with(
+            short.entity_id, disabled_by="integration")
+        registry.async_remove.assert_not_called()
+        self.assertEqual(set(added), {"tplink_cpu_5_minutes_1",
+                                     "tplink_memory_utilization_1", "standard_cpu_1_minute_1"})
