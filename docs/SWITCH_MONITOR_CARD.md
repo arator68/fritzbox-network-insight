@@ -43,6 +43,7 @@ title: Switch Monitor
 columns: 24
 history_hours: 24
 animate_leds: true
+show_resources: false
 ```
 
 Open the visual card editor, choose the switch by name, and save the
@@ -59,6 +60,12 @@ observed monitoring sample blink. The CSS animation is decorative, not actual
 packet timing; idle, down, unknown and deferred ports do not blink. No extra
 polling, timers or entities. Reduced-motion preferences are respected.
 Existing advanced YAML options are preserved.
+
+### Optional system resources / Optionale Systemressourcen
+
+**DE:** Im Karteneditor **Systemressourcen anzeigen** aktivieren (YAML `show_resources: true`). Standardmäßig aus; vorhandene Karten behalten ihr Layout. Oberhalb der Ports zeigt die Karte kompakte CPU-/RAM-Prozentwerte aus den vorhandenen Ressourcenentitäten des gewählten Switches. Die Ressourcenüberwachung muss separat in den SNMP-Geräteoptionen aktiviert sein. Die Karte ordnet Werte über `switch_mac`, `resource_metric`, `resource_index` und Provider zu, nicht über Entitätsnamen. Mehrere gemeldete Indizes bleiben getrennt. Keine eigenen Mittelwerte, keine zusätzlichen SNMP-Abfragen, keine zusätzlichen Entitäten, keine erfundenen Nullwerte. Fehlende/ungültige Messwerte werden nicht dargestellt; ohne gültige Werte erscheint ein neutraler Hinweis. Messzeit und Quelle stehen im Tooltip.
+
+**EN:** Enable **Show system resources** in the visual editor (YAML `show_resources: true`). Off by default; existing cards retain their layout. Compact CPU/RAM percentages from existing resource entities for the selected switch appear above the ports. Resource monitoring must be enabled separately in SNMP device options. Values are matched by `switch_mac`, `resource_metric`, `resource_index` and provider, not entity names. Multiple reported indices remain separate. No derived averages, extra SNMP requests, extra entities or invented zero values. Missing/invalid samples are not displayed; a neutral notice appears if no valid samples are available. Observation time and source are available in the tooltip.
 
 DE: Portkacheln sind maximal 80 CSS-Pixel breit und linksbündig. Je nach verfügbarer Kartenbreite brechen sie automatisch um. `columns` legt die maximale Spaltenzahl fest (2–24, Standard 24); explizit gespeicherte Werte bleiben erhalten. Höhe und Innenabstände bleiben unverändert.
 
@@ -97,7 +104,7 @@ front-panel placement.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.
 - Future work: verified hardware-specific port layout
-  where available, history across multiple ports, aggregate throughput/utilization only with sufficient evidence. CPU/RAM/temperature are not available yet.
+  where available, history across multiple ports, aggregate throughput/utilization only with sufficient evidence. CPU/RAM can be displayed from the optional backend resource sensors; temperature remains diagnostic-only.
 
 ## Device tooltips / Geräte-Tooltips
 
