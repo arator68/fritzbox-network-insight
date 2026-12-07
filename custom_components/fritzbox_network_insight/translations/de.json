@@ -195,6 +195,18 @@
       "refresh_tplink": {
         "name": "Letzte TP-Link-Erkennung"
       },
+      "resource_cpu_5_seconds": {
+        "name": "CPU-Auslastung (5 s, Index {index})"
+      },
+      "resource_cpu_1_minute": {
+        "name": "CPU-Auslastung (1 min, Index {index})"
+      },
+      "resource_cpu_5_minutes": {
+        "name": "CPU-Auslastung (5 min, Index {index})"
+      },
+      "resource_memory_utilization": {
+        "name": "RAM-Auslastung (Index {index})"
+      },
       "switch_agent_uptime": {
         "name": "SNMP-Betriebszeit"
       },
@@ -341,7 +353,8 @@
           "priv_protocol": "Verschlüsselungsprotokoll",
           "auth_password": "Authentifizierungspasswort",
           "priv_password": "Verschlüsselungspasswort",
-          "enabled": "Aktiviert"
+          "enabled": "Aktiviert",
+            "resource_monitoring": "Systemressourcen überwachen"
         },
         "description": "Verwende einen auf dem Gerät eingerichteten SNMPv3-Benutzer mit Lesezugriff und Authentifizierung sowie Verschlüsselung (authPriv). Beide Protokolle müssen zu den Geräteeinstellungen passen. Beim Bearbeiten bleiben nicht neu eingegebene Passwörter erhalten.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)",
         "data_description": {
@@ -351,7 +364,8 @@
           "auth_password": "Authentifizierungspasswort des SNMPv3-Benutzers. Beim Bearbeiten leer lassen, um es zu behalten.",
           "priv_protocol": "Verschlüsselungsverfahren passend zum Gerät (AES-128 oder DES).",
           "priv_password": "Verschlüsselungspasswort des SNMPv3-Benutzers. Beim Bearbeiten leer lassen, um es zu behalten.",
-          "enabled": "Aktiviert die zusätzlichen SNMP-Abfragen für dieses Gerät."
+          "enabled": "Aktiviert die zusätzlichen SNMP-Abfragen für dieses Gerät.",
+            "resource_monitoring": "Optional CPU und RAM dieses erkannten SNMP-Switches alle fünf Minuten erfassen. Nur tatsächlich verfügbare Werte, keine Geräteänderungen."
         }
       },
       "snmp_test": {
@@ -506,6 +520,24 @@
         "entry_id": {
           "name": "Konfigurationseintrags-ID",
           "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        }
+      }
+    },
+    "resource_diagnostics": {
+      "name": "Systemressourcendiagnose",
+      "description": "Standardisierte oder eindeutig zugeordnete herstellerspezifische Systemressourcen-MIBs einmalig auslesen. Keine zyklischen Abfragen oder neuen Entitäten.",
+      "fields": {
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse eines bekannten Geräts mit aktivierter SNMPv3-Konfiguration."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrags-ID",
+          "description": "Bei mehreren geladenen FRITZ!Box-Einträgen erforderlich."
+        },
+        "profile": {
+          "name": "Diagnoseprofil",
+          "description": "Standard-MIBs als Vorgabe; Hersteller-MIBs werden anhand der frisch abgefragten sysObjectID ausgewählt."
         }
       }
     },
