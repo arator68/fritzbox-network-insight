@@ -19,7 +19,8 @@ HELP_STEPS = {"init", "repeaters", "repeater_edit", "repeater_discovery",
               "icmp", "icmp_devices", "port_status", "fritzbox"}
 FIELD_STEPS = {"init": {"section"}, "repeater_edit": {"host", "username", "password", "enabled"},
                "repeater_discovery": {"host"}, "snmp_edit": {"mac", "snmp_username",
-               "auth_protocol", "auth_password", "priv_protocol", "priv_password", "enabled"},
+               "auth_protocol", "auth_password", "priv_protocol", "priv_password", "enabled",
+               "resource_monitoring"},
                "port_status": {"devices"}}
 
 

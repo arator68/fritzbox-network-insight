@@ -43,6 +43,7 @@ title: Switch Monitor
 columns: 24
 history_hours: 24
 animate_leds: true
+show_resources: false
 ```
 
 Open the visual card editor, choose the switch by name, and save the
@@ -60,6 +61,12 @@ packet timing; idle, down, unknown and deferred ports do not blink. No extra
 polling, timers or entities. Reduced-motion preferences are respected.
 Existing advanced YAML options are preserved.
 
+### Optional system resources / Optionale Systemressourcen
+
+**DE:** Im Karteneditor im Bereich **Angezeigte Bereiche** das Auge bei **Systemressourcen** aktivieren (YAML `show_resources: true`). Standardmäßig aus; vorhandene Karten behalten ihr Layout. Oberhalb der Ports zeigt die Karte kompakte CPU-/RAM-Prozentwerte aus den vorhandenen Ressourcenentitäten des gewählten Switches. Die Ressourcenüberwachung muss separat in den SNMP-Geräteoptionen aktiviert sein. Die Karte ordnet Werte über `switch_mac`, `resource_metric`, `resource_index` und Provider zu, nicht über Entitätsnamen. Mehrere gemeldete Indizes bleiben getrennt. Keine eigenen Mittelwerte, keine zusätzlichen SNMP-Abfragen, keine zusätzlichen Entitäten, keine erfundenen Nullwerte. Fehlende/ungültige Messwerte werden nicht dargestellt; ohne gültige Werte erscheint ein neutraler Hinweis. Messzeit und Quelle stehen im Tooltip.
+
+**EN:** Enable **System resources** via the eye in **Displayed sections** in the visual editor (YAML `show_resources: true`). Off by default; existing cards retain their layout. Compact CPU/RAM percentages from existing resource entities for the selected switch appear above the ports. Resource monitoring must be enabled separately in SNMP device options. Values are matched by `switch_mac`, `resource_metric`, `resource_index` and provider, not entity names. Multiple reported indices remain separate. No derived averages, extra SNMP requests, extra entities or invented zero values. Missing/invalid samples are not displayed; a neutral notice appears if no valid samples are available. Observation time and source are available in the tooltip.
+
 DE: Portkacheln sind maximal 80 CSS-Pixel breit und linksbündig. Je nach verfügbarer Kartenbreite brechen sie automatisch um. `columns` legt die maximale Spaltenzahl fest (2–24, Standard 24); explizit gespeicherte Werte bleiben erhalten. Höhe und Innenabstände bleiben unverändert.
 
 EN: Port tiles are at most 80 CSS pixels wide and left-aligned, wrapping automatically to fit the available card width. `columns` caps the number of columns (2–24, default 24); explicit saved values are preserved. Tile height and padding are unchanged.
@@ -69,6 +76,20 @@ values in the desired physical order, never guessed port numbers. Unknown
 indices are omitted and unlisted observed ports remain visible. By default
 the card sorts observed labels naturally; this is not a claim about physical
 front-panel placement.
+
+## Section layout / Bereichsreihenfolge
+
+**DE:** Im Karteneditor unter **Angezeigte Bereiche** lassen sich Systemressourcen, physische Ports, Statistik (aktive Ports/Betriebszeit/weitere Schnittstellen), Verkehr pro Port, Portdetails und Verkehrsverlauf am Griff verschieben und über das Auge ein- oder ausblenden. Die Pfeile funktionieren auch auf Touchscreens und per Tastatur. Titel/Gerätename und Quellenhinweis bleiben fest. **Standard wiederherstellen** setzt ausschließlich Reihenfolge und Sichtbarkeit zurück (Systemressourcen standardmäßig aus). Bestehende Karten ohne Layoutoptionen behalten ihre bisherige Reihenfolge und Sichtbarkeit. Ausgeblendeter Verlauf startet keine Recorder-Abfrage oder RMON-Kartenabonnements; zentrale SNMP-Erfassung bleibt unverändert. Bei ausgeblendeten Ports kann die Auswahl weiterhin über das Verkehrsdiagramm erfolgen; sind beide ausgeblendet, wird der erste aktive oder erste vorhandene Port automatisch ausgewählt.
+
+**EN:** Under **Displayed sections**, drag the handle to reorder system resources, physical ports, statistics (active ports/uptime/other interfaces), per-port traffic, port details and traffic history; use the eye to show/hide each. Arrow buttons support touch and keyboard. Title/device name and source footer stay fixed. **Restore defaults** resets only order/visibility (resources off by default). Existing configurations retain their layout. Hidden history starts no Recorder request or card RMON subscription; central SNMP monitoring is unchanged. With ports hidden, the traffic chart can still select a port; if both are hidden the first active or first available port is selected automatically.
+
+```yaml
+show_resources: true
+section_order: [ports, stats, resources, traffic, details, history]
+hidden_sections: [details]
+```
+
+Unknown or duplicate section IDs are ignored, and omitted known sections are appended in default order. Resource visibility remains controlled by the backward-compatible `show_resources` option; other sections by `hidden_sections`.
 
 ## Data / Daten
 
@@ -97,7 +118,7 @@ front-panel placement.
 - German/English UI using the HA frontend language. Responsive generic
   port grid, no switch chassis or vendor-specific port table.
 - Future work: verified hardware-specific port layout
-  where available, history across multiple ports, aggregate throughput/utilization only with sufficient evidence. CPU/RAM/temperature are not available yet.
+  where available, history across multiple ports, aggregate throughput/utilization only with sufficient evidence. CPU/RAM can be displayed from the optional backend resource sensors; temperature remains diagnostic-only.
 
 ## Device tooltips / Geräte-Tooltips
 

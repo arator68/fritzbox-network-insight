@@ -195,6 +195,18 @@
       "refresh_tplink": {
         "name": "Last TP-Link discovery"
       },
+      "resource_cpu_5_seconds": {
+        "name": "CPU utilization (5 s, index {index})"
+      },
+      "resource_cpu_1_minute": {
+        "name": "CPU utilization (1 min, index {index})"
+      },
+      "resource_cpu_5_minutes": {
+        "name": "CPU utilization (5 min, index {index})"
+      },
+      "resource_memory_utilization": {
+        "name": "RAM utilization (index {index})"
+      },
       "switch_agent_uptime": {
         "name": "SNMP agent uptime"
       },
@@ -341,7 +353,8 @@
           "priv_protocol": "Privacy protocol",
           "auth_password": "Authentication password",
           "priv_password": "Privacy password",
-          "enabled": "Enabled"
+          "enabled": "Enabled",
+            "resource_monitoring": "Monitor system resources"
         },
         "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
         "data_description": {
@@ -351,7 +364,8 @@
           "auth_password": "Authentication password of the SNMPv3 user. Leave blank when editing to retain it.",
           "priv_protocol": "Privacy protocol matching the device (AES-128 or DES).",
           "priv_password": "Privacy password of the SNMPv3 user. Leave blank when editing to retain it.",
-          "enabled": "Enables additional SNMP queries for this device."
+          "enabled": "Enables additional SNMP queries for this device.",
+            "resource_monitoring": "Optionally read CPU and RAM of this verified SNMP switch every five minutes. Only observed values; no device configuration changes."
         }
       },
       "snmp_test": {
@@ -506,6 +520,24 @@
         "entry_id": {
           "name": "Configuration entry ID",
           "description": "Required if multiple FRITZ!Box entries are loaded."
+        }
+      }
+    },
+    "resource_diagnostics": {
+      "name": "System resource MIB diagnostics",
+      "description": "Read standard or positively identified vendor system resource MIB observations once. No periodic polling or new entities.",
+      "fields": {
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of a known device with enabled SNMPv3 configuration."
+        },
+        "entry_id": {
+          "name": "Configuration entry ID",
+          "description": "Required if multiple FRITZ!Box entries are loaded."
+        },
+        "profile": {
+          "name": "Diagnostic profile",
+          "description": "Standard MIBs by default; vendor uses a fresh sysObjectID to select a matching provider."
         }
       }
     },
