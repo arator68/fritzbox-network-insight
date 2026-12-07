@@ -481,15 +481,19 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
     def _snmp_configs(self):
         return dict(self.config_entry.options.get("snmp_devices", {}))
 
-    def _save_snmp(self, devices):
+    def _save_snmp(self, devices, resources=None):
         def normalized(configs):
             return {mac: {"enabled": True, **config} for mac, config in configs.items()}
 
-        if normalized(devices) == normalized(self._snmp_configs()):
-            return self.async_create_entry(title="", data=dict(self.config_entry.options))
-        return self.async_create_entry(
-            title="", data={**self.config_entry.options, "snmp_devices": devices},
-        )
+        options = dict(self.config_entry.options)
+        existing = options.get("resource_devices", {})
+        requested = existing if resources is None else resources
+        requested = {mac: True for mac in devices if requested.get(mac) is True}
+        if normalized(devices) != normalized(self._snmp_configs()):
+            options["snmp_devices"] = devices
+        if requested != existing:
+            options["resource_devices"] = requested
+        return self.async_create_entry(title="", data=options)
 
     async def async_step_snmp(self, user_input=None):
         devices = self._snmp_configs()
@@ -561,6 +565,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         devices = self._snmp_configs()
         mac = getattr(self, "_editing_snmp_mac", None)
         current = devices.get(mac, {})
+        resources = dict(self.config_entry.options.get("resource_devices", {}))
         choices = {
             key: f"{host.get('name') or key} ({key})"
             for key, host in sorted(self._snmp_hosts().items()) if key not in devices
@@ -585,7 +590,11 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
                     "auth_password": auth, "priv_password": priv,
                     "enabled": user_input["enabled"],
                 }
-                return self._save_snmp(devices)
+                if user_input.get("resource_monitoring", resources.get(target, False)):
+                    resources[target] = True
+                else:
+                    resources.pop(target, None)
+                return self._save_snmp(devices, resources)
         password = selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
         )
@@ -599,6 +608,7 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
             vol.Required("priv_protocol", default=current.get("priv_protocol", "DES")): vol.In(["DES", "AES-128"]),
             vol.Optional("priv_password"): password,
             vol.Required("enabled", default=current.get("enabled", True)): bool,
+            vol.Optional("resource_monitoring", default=resources.get(mac, False)): bool,
         })
         return show_help_form(self,
             step_id="snmp_edit", data_schema=vol.Schema(fields), errors=errors,

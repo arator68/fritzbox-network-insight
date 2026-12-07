@@ -10,6 +10,7 @@ WALKS = {
     "cpu_5_minutes": CPU_BASE + ".4",
     "memory_utilization": ENTERPRISE + ".6.4.1.2.1.1.2",
 }
+MONITORING_KINDS = ("cpu_5_minutes", "memory_utilization")
 # TPLINK-SYSMONITOR-MIB: OCTET STRING, no assumed unit or format.
 TEMPERATURE = ENTERPRISE + ".6.4.1.3.0"
 
@@ -20,10 +21,12 @@ def matches_enterprise(oid):
             and all(part.isascii() and part.isdecimal() for part in oid.split(".")))
 
 
-async def collect_resources(scalar, walk):
+async def collect_resources(scalar, walk, *, monitoring_only=False):
     """Preserve per-unit raw evidence, with validated percentage values."""
     tables = {}
     for name, base in WALKS.items():
+        if monitoring_only and name not in MONITORING_KINDS:
+            continue
         rows, status = await walk(base)
         table = {"oid": base, "status": status, "rows": {}, "values_percent": {}}
         if status == "ok":
@@ -50,6 +53,13 @@ async def collect_resources(scalar, walk):
                     table["status"] = ("partial_invalid_values" if table["values_percent"]
                                        else "invalid_values")
         tables[name] = table
+    if monitoring_only:
+        return {
+            "provider": "tplink", "mib": "TPLINK-SYSMONITOR-MIB",
+            "tables": tables,
+            "result": ("ok" if any(t["values_percent"] for t in tables.values())
+                       else "no_readable_values"),
+        }
     raw, status = await scalar(TEMPERATURE)
     temperature = {"oid": TEMPERATURE, "status": status}
     if status == "ok":

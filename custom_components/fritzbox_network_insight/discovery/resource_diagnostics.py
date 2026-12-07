@@ -63,7 +63,7 @@ async def collect_resource_diagnostics(scalar, walk):
     return result
 
 
-async def collect_vendor_diagnostics(scalar, walk):
+async def collect_vendor_diagnostics(scalar, walk, *, monitoring_only=False):
     """Only select a provider from a fresh, successful sysObjectID read."""
     value, status = await scalar(SYS_OBJECT_ID)
     result = {
@@ -76,7 +76,8 @@ async def collect_vendor_diagnostics(scalar, walk):
             result["sys_object_id"]["value"] = oid
             for provider in VENDOR_PROVIDERS:
                 if provider.matches_enterprise(oid):
-                    result.update(await provider.collect_resources(scalar, walk))
+                    result.update(await provider.collect_resources(
+                        scalar, walk, monitoring_only=monitoring_only))
                     break
             else:
                 result["result"] = "no_matching_provider"
@@ -124,8 +125,9 @@ async def async_resource_session(engine, user, target, *, profile="standard"):
         return await async_read_bulk_column(
             engine, user, target, base, timeout=3, max_rows=MAX_ROWS)
 
-    if profile == "vendor":
-        return await collect_vendor_diagnostics(raw_scalar, walk)
+    if profile in ("vendor", "monitor_vendor"):
+        return await collect_vendor_diagnostics(
+            raw_scalar, walk, monitoring_only=profile == "monitor_vendor")
     return await collect_resource_diagnostics(scalar, walk)
 
 
