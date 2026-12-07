@@ -104,7 +104,7 @@ missing-data messages remain visible irrespective of these settings.
 
 ![Weak Wi-Fi section with no weak signals among measured devices / Keine schwachen gemessenen WLAN-Signale](images/health-wlan.png)
 
-**DE:** Nur gemessene Geräte werden bewertet. 0 % ohne positive aktuelle Datenrate aus derselben Quelle und demselben Messzeitpunkt gilt als nicht auswertbar. Bei 0 % und 0 Mbit/s entsteht keine neue Warnung; eine bestehende Warnung bleibt bis zu neuer belastbarer Information unbestätigt. Kein Rückgriff auf ältere Mesh-Signalwerte.
+**DE:** Nur gemessene Geräte werden bewertet. 0 % ohne positive aktuelle Datenrate aus derselben Quelle und demselben Messzeitpunkt gilt als nicht auswertbar. Bei 0 % und 0 Mbit/s entsteht keine neue Warnung; eine bestehende Warnung bleibt bis zu neuer belastbarer Information unbestätigt. Kein Rückgriff auf ältere Mesh-Signalwerte. Network Center und Gesundheitsübersicht verwenden dieselbe Auswahl: Ist der per AVM Mesh zugeordnete Access Point über MAC/Alias und eindeutige IP einem abgefragten Repeater zuordenbar, hat dessen Signalbeobachtung Vorrang. Höchstens 660 Sekunden alte Messwerte werden akzeptiert; bei unbestätigter oder abgelaufener Messung kein Rückgriff auf fremde Quellen. Zeitstempel stammen aus dem jeweiligen Repeater-Snapshot. Rohwerte und Sensor-IDs bleiben erhalten.
 
 **EN:** Only devices with valid measurements are assessed. A 0% signal without a positive current link rate from the same source and timestamp is unassessable; it does not create a new warning. An existing episode becomes unconfirmed until valid evidence arrives. No fallback to older Mesh signal values.
 
