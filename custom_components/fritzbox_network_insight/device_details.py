@@ -6,6 +6,7 @@ Only observed, usable values are represented; competing sources are retained.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -224,6 +225,39 @@ def add_snmp_details(
                     source="snmp_v3_if_mib",
                     observed_at=discovery.get("port_telemetry_observed_at", observed_at),
                 )
+
+
+def index_device_detail_links(
+    links: list[dict[str, Any]],
+    observations: Mapping[str, list[dict[str, Any]]],
+) -> tuple[dict, dict]:
+    """Group existing observations by device for one detail-building batch.
+
+    Mesh matching remains exact (no extra normalization or alias inference).
+    LLDP uses the same normalized endpoints as add_lldp_link_details.
+    Retain input order, duplicates, self-links and unmatched peer values.
+    """
+    mesh_by_mac = defaultdict(list)
+    lldp_by_mac = defaultdict(dict)
+    for link in links:
+        if not isinstance(link, dict):
+            continue
+        source, target = link.get("source_mac"), link.get("target_mac")
+        if isinstance(source, str):
+            mesh_by_mac[source].append(link)
+        if isinstance(target, str) and target != source:
+            mesh_by_mac[target].append(link)
+    for source_mac, rows in observations.items():
+        source = normalize_mac(source_mac)
+        for link in rows:
+            if not isinstance(link, dict):
+                continue
+            target = normalize_mac(link.get("target_mac"))
+            if source is not None:
+                lldp_by_mac[source].setdefault(source_mac, []).append(link)
+            if target is not None and target != source:
+                lldp_by_mac[target].setdefault(source_mac, []).append(link)
+    return dict(mesh_by_mac), dict(lldp_by_mac)
 
 
 def add_mesh_link_details(

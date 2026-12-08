@@ -42,6 +42,7 @@ from .repeater_raw_store import RepeaterRawStore, fetch_repeater_raw
 from .device_details import (
     DeviceDetails, details_from_host, add_snmp_details,
     add_mesh_link_details, add_lldp_link_details, add_wlan_details,
+    index_device_detail_links,
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
@@ -1395,10 +1396,13 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.device_details = {
             mac: details_from_host(host) for mac, host in indexed.items()
         }
+        mesh_detail_links, lldp_detail_links = index_device_detail_links(
+            self.mesh_topology.get("links", []), self.topology_observations,
+        )
         for mac, details in self.device_details.items():
             add_snmp_details(details, self.discovery_results.get(mac))
-            add_mesh_link_details(details, self.mesh_topology.get("links", []))
-            add_lldp_link_details(details, self.topology_observations)
+            add_mesh_link_details(details, mesh_detail_links.get(mac, []))
+            add_lldp_link_details(details, lldp_detail_links.get(mac, {}))
             add_wlan_details(
                 details, self._wlan_observations.get(mac),
                 observed_at=self._wlan_observed_at,
