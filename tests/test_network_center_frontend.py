@@ -26,7 +26,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -99,7 +99,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -168,6 +168,9 @@ for(const key of ['legend','status','summary','traffic'])assert(holo.includes('d
 assert(holo.includes('Unbekannt'));
 assert(holo.includes('Keine gemessenen Gesamtverkehrswerte'));
 assert(!html.includes('data-holo-panel='));
+assert(holo.includes('class="fnc-map-frame"'));
+assert(!html.includes('class="fnc-map-frame"'));
+assert(source.includes('translations/de.js?v=117-panels2'));
 const panelView={components:[{kind:'router',online:true},{kind:'switch',online:false},{kind:'switch',online:true},{kind:'repeater',online:null}],stats:{total:9,components:4,online:6,offline:2}};
 const panelMarkup=card._holographicPanels(panelView);
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
@@ -262,7 +265,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -322,7 +325,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -392,7 +395,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -471,7 +474,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -537,7 +540,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -636,7 +639,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -687,7 +690,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -781,7 +784,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
  CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
- const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -865,7 +868,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
- const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
