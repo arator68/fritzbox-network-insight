@@ -31,7 +31,8 @@ def build_snapshot(hass, coordinator):
     return {"network_center": build_network_center(
         hosts, coordinator.get_combined_topology_snapshot(),
         coordinator.device_details, coordinator.mesh_topology,
-        entity_ids=entity_ids, router_names=names)}
+        entity_ids=entity_ids, router_names=names,
+        wlan_views=coordinator.get_published_wlan_views())}
 
 
 class NetworkCenterHub:

@@ -10,7 +10,7 @@ from .wlan_connection_metadata import connection_metadata
 
 class PublishedWlanViews:
     def __init__(self):
-        self._views = {}
+        self._published = (None, None, None, {})
 
     def publish(self, hosts, details_by_mac, mesh_topology):
         views = {}
@@ -26,7 +26,15 @@ class PublishedWlanViews:
             metadata = connection_metadata(mac, host, details, hosts, mesh_topology)
             views[mac] = {"rows": rows, "metrics": metrics, "metadata": metadata}
         # Replace the entire projection, including removed/changed MACs.
-        self._views = views
+        self._published = (hosts, details_by_mac, mesh_topology, views)
 
     def view(self, mac):
-        return self._views.get(mac, {})
+        return self._published[3].get(mac, {})
+
+    def for_snapshot(self, hosts, details_by_mac, mesh_topology):
+        """Return views only for the exact successfully published input batch."""
+        published_hosts, published_details, published_mesh, views = self._published
+        if (hosts is published_hosts and details_by_mac is published_details
+                and mesh_topology is published_mesh):
+            return views
+        return None

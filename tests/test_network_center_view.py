@@ -6,6 +6,7 @@ import sys
 import types
 import unittest
 from unittest.mock import patch
+from copy import deepcopy
 
 BASE = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "_network_center_test"
@@ -14,6 +15,7 @@ package.__path__ = [str(BASE)]
 sys.modules[PKG] = package
 model = importlib.import_module(PKG + ".network_center_view")
 DeviceDetails = importlib.import_module(PKG + ".device_details").DeviceDetails
+PublishedWlanViews = importlib.import_module(PKG + ".wlan_views").PublishedWlanViews
 
 R = "00:00:00:00:00:01"
 S = "00:00:00:00:00:02"
@@ -230,6 +232,52 @@ class NetworkCenterTests(unittest.TestCase):
                               now=now + timedelta(seconds=661), peer_sources=index))
             self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, {},
                              now=now, peer_sources={})["quality"], "good")
+
+    def test_reuse_published_wlan_rows_metadata_metrics_preserves_entire_view(self):
+        for mac in self.hosts:
+            self.details.setdefault(mac, DeviceDetails(mac))
+        self.details[W].add("wifi_channel", 108, source="tr064", observed_at="sample")
+        self.details[W].add("wifi_rate_rx_mbps", 0, source="mesh")
+        self.details[W].add("mesh_rx_rcpi_raw", -58, source="mesh")
+        views = PublishedWlanViews()
+        views.publish(self.hosts, self.details, self.mesh)
+        published = views.for_snapshot(self.hosts, self.details, self.mesh)
+        expected = self.view()
+        before = deepcopy(published)
+        with patch.object(model, "wlan_details_attribute", side_effect=AssertionError("rows rebuilt")), \
+             patch.object(model, "connection_metadata", side_effect=AssertionError("metadata rebuilt")), \
+             patch.object(model, "metric_observation", side_effect=AssertionError("metric rebuilt")):
+            actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                         entity_ids={W: "sensor.renamed_status"},
+                         router_names={R: "FRITZ!Box 7590 AX"}, wlan_views=published)
+        self.assertEqual(actual, expected)
+        self.assertEqual(published, before)
+
+    def test_reuse_preserves_resolved_status_and_missing_views(self):
+        self.details[W].add("wifi_channel", 108, source="tr064")
+        views = PublishedWlanViews()
+        for raw, resolved in ((False, True), (True, False), (1, True), (None, True)):
+            with self.subTest(raw=raw, resolved=resolved):
+                self.hosts[W].update(active=raw, status_active=resolved)
+                views.publish(self.hosts, self.details, self.mesh)
+                published = views.for_snapshot(self.hosts, self.details, self.mesh)
+                expected = self.view()
+                for supplied in (published, {}, None):
+                    actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                                 entity_ids={W: "sensor.renamed_status"},
+                                 router_names={R: "FRITZ!Box 7590 AX"}, wlan_views=supplied)
+                    self.assertEqual(actual, expected)
+
+    def test_reuse_ignores_views_when_host_keys_need_normalizing(self):
+        host = self.hosts.pop(W)
+        self.hosts[W.replace(":", "-")] = host
+        expected = self.view()
+        # A supplied view cannot be trusted after host-key normalization.
+        actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                     entity_ids={W: "sensor.renamed_status"},
+                     router_names={R: "FRITZ!Box 7590 AX"},
+                     wlan_views={W: {"metadata": {"invalid": True}}})
+        self.assertEqual(actual, expected)
 
     def test_signal_missing_invalid_offline(self):
         self.details[W] = DeviceDetails(W)

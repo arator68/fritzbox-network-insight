@@ -35,6 +35,24 @@ class WlanViewTests(unittest.TestCase):
         self.views.publish({}, {}, {})
         self.assertEqual(self.views.view("A"), {})
 
+    def test_snapshot_identity_and_failed_publication_guard(self):
+        hosts = {"A": {"active": True}}
+        details = {"A": [{"field": "channel", "value": 104, "source": "mesh"}]}
+        mesh = {}
+        self.assertIsNone(self.views.for_snapshot(hosts, details, mesh))
+        self.views.publish(hosts, details, mesh)
+        original = self.views.for_snapshot(hosts, details, mesh)
+        self.assertIs(original["A"], self.views.view("A"))
+        for replacement in ((dict(hosts), details, mesh),
+                            (hosts, dict(details), mesh), (hosts, details, dict(mesh))):
+            self.assertIsNone(self.views.for_snapshot(*replacement))
+        new_hosts = dict(hosts)
+        self.rows.side_effect = ValueError("projection failed")
+        with self.assertRaises(ValueError):
+            self.views.publish(new_hosts, details, mesh)
+        self.assertIsNone(self.views.for_snapshot(new_hosts, details, mesh))
+        self.assertIs(self.views.for_snapshot(hosts, details, mesh), original)
+
     def test_offline_keeps_raw_observations_but_no_live_metric(self):
         self.views.publish({"A": {"active": False, "interface_type": "802.11"}},
                            {"A": [{"field": "channel", "value": 104, "source": "mesh"}]}, {})

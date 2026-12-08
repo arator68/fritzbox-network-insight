@@ -96,6 +96,41 @@ class PublicationTests(unittest.TestCase):
         c.listeners[0]()
         self.assertEqual(receive.call_args.args[0], c.view)
 
+    def test_snapshot_builder_passes_matching_wlan_views(self):
+        tree = ast.parse(SOURCE.read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "build_snapshot")
+        published = {"A": {"rows": [], "metadata": {}, "metrics": {}}}
+        coordinator = SimpleNamespace(data={"A": {}}, entry=object(), device_details={},
+                        mesh_topology={}, get_combined_topology_snapshot=Mock(return_value={}),
+                        get_published_wlan_views=Mock(return_value=published))
+        builder = Mock(return_value={})
+        registry = SimpleNamespace(async_get_entity_id=Mock(return_value=None))
+        ns = {"er": SimpleNamespace(async_get=lambda hass: registry), "DOMAIN": "test",
+              "router_mac": lambda *args: None, "build_network_center": builder}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), ns)
+        ns[fn.name](object(), coordinator)
+        self.assertIs(builder.call_args.kwargs["wlan_views"], published)
+        coordinator.get_published_wlan_views.assert_called_once_with()
+
+    def test_coordinator_reuses_wlan_views_only_on_success(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text())
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxDataUpdateCoordinator")
+        fn = next(node for node in cls.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "get_published_wlan_views")
+        ns = {}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<coordinator>", "exec"), ns)
+        cache = Mock()
+        coordinator = SimpleNamespace(last_update_success=False, data={}, device_details={},
+                                      mesh_topology={}, _wlan_views=cache)
+        self.assertIsNone(ns[fn.name](coordinator))
+        cache.for_snapshot.assert_not_called()
+        coordinator.last_update_success = True
+        self.assertIs(ns[fn.name](coordinator), cache.for_snapshot.return_value)
+        cache.for_snapshot.assert_called_once_with(
+            coordinator.data, coordinator.device_details, coordinator.mesh_topology)
+
     def test_subscription_handler_only_reads_cached_projection(self):
         tree = ast.parse(SOURCE.read_text())
         fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)

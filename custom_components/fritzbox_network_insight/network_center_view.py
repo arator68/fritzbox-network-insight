@@ -133,7 +133,8 @@ def _layout_rows(component_ids, edges, routers):
     return [rows[level] for level in sorted(rows)]
 
 
-def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details):
+def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details,
+                               *, wlan_metrics=None):
     """Reuse the sensor readers; preserve values, units and measurement evidence."""
     result = {}
     if online is not True:
@@ -144,7 +145,8 @@ def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, de
         if wlan.get("band"):
             result["band"] = dict(wlan["band"])
         for key in ("channel", "channel_width", "signal_strength", "rx_rate", "tx_rate"):
-            observation = metric_observation(rows, key)
+            observation = (metric_observation(rows, key) if wlan_metrics is None
+                           else wlan_metrics.get(key))
             if observation is None or not isfinite(observation["value"]):
                 continue
             unit = WLAN_METRICS[key][2]
@@ -234,10 +236,16 @@ def _component_detail_views(nodes, groups):
 
 
 def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
-                         router_names=None):
+                         router_names=None, wlan_views=None):
     """Project a single coordinator snapshot, independent of HA sensor states."""
-    hosts = {mac: host for raw, host in hosts.items()
+    raw_hosts = hosts
+    hosts = {mac: host for raw, host in raw_hosts.items()
              if (mac := normalize_mac(raw))}
+    # The published metadata resolved peers using the original host keys.
+    # If normalization changes those keys, use the original map projection path.
+    if len(hosts) != len(raw_hosts) or any(mac not in raw_hosts for mac in hosts):
+        wlan_views = None
+    wlan_views = wlan_views or {}
     snapshot_nodes = {normalize_mac(node.get("mac")): node
                       for node in snapshot.get("nodes", [])}
     aliases = mesh.get("aliases") or {}
@@ -258,7 +266,9 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         connection = connection_details(mac, host, snapshot, index=connection_index)
         confirmed_connections[mac] = connection["connections"]
         observations = details.get(mac)
-        wlan = connection_metadata(mac, host, observations, hosts, mesh)
+        published = wlan_views.get(mac)
+        wlan = (published["metadata"] if published is not None else
+                connection_metadata(mac, host, observations, hosts, mesh))
         selected = connection.get("selected_connection")
         peer = None
         if connection["connection_type"] == "wlan":
@@ -283,7 +293,12 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
                 peer = None
             else:
                 peer["mac"] = peer_mac
-        rows = wlan_details_attribute(observations, host.get("interface_type"))
+        rows = (published["rows"] if published is not None else
+                wlan_details_attribute(observations, host.get("interface_type")))
+        # Sensor metrics require raw TR-064 active=True; the map uses resolved
+        # online status. Preserve its own reading path when these differ.
+        wlan_metrics = (published["metrics"] if published is not None
+                        and host.get("active") is True else None)
         node = {
             "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
             "name": (router_names.get(mac) or host.get("display_name")
@@ -291,7 +306,8 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             "online": online, "peer": peer,
             "connection_type": connection["connection_type"],
             "signal": select_wlan_signal(rows, wlan, hosts, mesh, peer_sources=peer_sources) if online is True and connection["connection_type"] == "wlan" else None,
-            "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details),
+            "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details,
+                                                            wlan_metrics=wlan_metrics),
         }
         for field in ("ip_address", "dns_name", "last_verified_dns_name", "display_name_source",
                       "device_manufacturer", "device_model",
