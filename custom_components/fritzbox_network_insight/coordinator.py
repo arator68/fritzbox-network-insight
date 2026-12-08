@@ -252,6 +252,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         """Return the already published WLAN projection, without recalculation."""
         return self._wlan_views.view(mac)
 
+    def get_published_wlan_views(self):
+        """Reuse only a matching successful host publication, not a failed refresh."""
+        if not self.last_update_success:
+            return None
+        return self._wlan_views.for_snapshot(self.data, self.device_details, self.mesh_topology)
+
     def get_device_connection_view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read the published topology and per-MAC connection without rescanning."""
         return self._connection_views.view(mac)
