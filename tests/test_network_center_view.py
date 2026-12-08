@@ -5,6 +5,7 @@ import importlib
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "_network_center_test"
@@ -172,6 +173,63 @@ class NetworkCenterTests(unittest.TestCase):
                 for row in wlan["rows"]]
         self.assertEqual(model.select_wlan_signal(weak, wlan["metadata"], self.hosts,
                          self.mesh, now=now)["quality"], "poor")
+
+    def test_peer_source_index_preserves_unique_ip_and_exact_host_keys(self):
+        hosts = {
+            A: {"ip_address": "192.0.2.30"},
+            R: {"ip_address": "192.0.2.1"},
+            S: {"ip_address": "2001:0db8:0:0:0:0:0:1"},
+            W: {"ip_address": "2001:db8::1"},
+            E: {"ip_address": "invalid"},
+            O: {"ip_address": None},
+            U: {},
+            ALIAS.lower(): {"ip_address": "192.0.2.31"},
+        }
+        self.assertEqual(model.build_wlan_peer_sources(hosts), {
+            A: "tr064_repeater:192.0.2.30",
+            R: "tr064_repeater:192.0.2.1",
+            ALIAS.lower(): "tr064_repeater:192.0.2.31",
+        })
+        hosts.pop(W)
+        self.assertEqual(model.build_wlan_peer_sources(hosts)[S], "tr064_repeater:2001:db8::1")
+
+    def test_repeated_signal_selection_uses_one_ip_parse_per_host(self):
+        now = datetime.now(timezone.utc)
+        hosts = {A: {"ip_address": "192.0.2.30"},
+                 R: {"ip_address": "192.0.2.1"}, W: {"ip_address": "192.0.2.50"}}
+        metadata = {"peer": {"source": "avm_mesh", "peer_mac": ALIAS}}
+        mesh = {"aliases": {ALIAS: A}}
+        rows = [{"field": "wifi_signal_strength", "value": 20,
+                 "source": "tr064_wlan_configuration_1", "observed_at": now.isoformat()},
+                {"field": "repeater_tr064_wifi_signal_strength", "value": 90,
+                 "source": "tr064_repeater:192.0.2.30", "observed_at": now.isoformat()}]
+        expected = model.select_wlan_signal(rows, metadata, hosts, mesh, now=now)
+        self.assertEqual(expected["quality"], "good")
+        with patch.object(model, "ip_address", wraps=model.ip_address) as parse:
+            index = model.build_wlan_peer_sources(hosts)
+            for _ in range(100):
+                self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, mesh,
+                                 now=now, peer_sources=index), expected)
+            self.assertEqual(parse.call_count, len(hosts))
+        # A rebuilt index must respect changed ownership immediately.
+        hosts[W]["ip_address"] = hosts[A]["ip_address"]
+        index = model.build_wlan_peer_sources(hosts)
+        self.assertNotIn(A, index)
+        self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, mesh,
+                         now=now, peer_sources=index)["quality"], "poor")
+
+    def test_empty_peer_source_index_is_not_rebuilt_and_freshness_still_applies(self):
+        now = datetime.now(timezone.utc)
+        hosts = {A: {"ip_address": "192.0.2.30"}}
+        metadata = {"peer": {"source": "avm_mesh", "peer_mac": A}}
+        rows = [{"field": "repeater_tr064_wifi_signal_strength", "value": 90,
+                 "source": "tr064_repeater:192.0.2.30", "observed_at": now.isoformat()}]
+        index = model.build_wlan_peer_sources(hosts)
+        with patch.object(model, "build_wlan_peer_sources", side_effect=AssertionError("unexpected rebuild")):
+            self.assertIsNone(model.select_wlan_signal(rows, metadata, hosts, {},
+                              now=now + timedelta(seconds=661), peer_sources=index))
+            self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, {},
+                             now=now, peer_sources={})["quality"], "good")
 
     def test_signal_missing_invalid_offline(self):
         self.details[W] = DeviceDetails(W)
