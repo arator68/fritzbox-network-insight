@@ -14,15 +14,17 @@ class RecorderWlanDiagnosticsTests(unittest.TestCase):
         self.cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                         and node.name == "FritzBoxHostStatusSensor")
 
-    def test_only_raw_wlan_details_excluded(self):
+    def test_only_approved_diagnostics_excluded(self):
         node = next(node for node in self.cls.body if isinstance(node, ast.Assign)
                     and any(isinstance(target, ast.Name)
                             and target.id == "_unrecorded_attributes" for target in node.targets))
         ns = {}
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), ns)
-        self.assertEqual(ns["_unrecorded_attributes"], frozenset({"wlan_details"}))
+        self.assertEqual(ns["_unrecorded_attributes"], frozenset({
+            "wlan_details", "ha_registry", "registry_identity_sources",
+        }))
 
-    def test_current_wlan_diagnostics_and_connection_attributes_preserved(self):
+    def test_current_wlan_registry_diagnostics_and_connection_attributes_preserved(self):
         node = next(node for node in self.cls.body if isinstance(node, ast.FunctionDef)
                     and node.name == "extra_state_attributes")
         node.decorator_list = []
@@ -33,10 +35,15 @@ class RecorderWlanDiagnosticsTests(unittest.TestCase):
                  "observed_at": "2026-12-08T08:00:00+00:00"}]
         connection = {"connection_type": "wlan", "connections": []}
         online = {"tr064": {"active": True}}
-        registry = {"status": "matched"}
+        registry = {"status": "external_registry", "integrations": ["shelly"],
+                    "metadata": {"manufacturer": "Shelly", "model": "Plus Plug S"}}
+        sources = {"device_model": {"source": "ha_registry", "integrations": ["shelly"]}}
         host = {"mac": mac, "name": "WLAN device", "ip_address": "192.168.1.23",
                 "active": True, "interface_type": "802.11",
-                "online_observations": online, "ha_registry": registry}
+                "online_observations": online, "ha_registry": registry,
+                "registry_identity_sources": sources,
+                "device_manufacturer": "Shelly", "device_model": "Plus Plug S",
+                "device_software_version": "1.7.0", "device_serial_number": "TEST123"}
         coordinator = SimpleNamespace(
             entry=SimpleNamespace(options={}), device_details={
                 mac: SimpleNamespace(values=lambda key: ())},
@@ -48,4 +55,9 @@ class RecorderWlanDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["connection_details"], connection)
         self.assertEqual(result["online_observations"], online)
         self.assertEqual(result["ha_registry"], registry)
+        self.assertEqual(result["registry_identity_sources"], sources)
+        self.assertEqual(result["device_manufacturer"], "Shelly")
+        self.assertEqual(result["device_model"], "Plus Plug S")
+        self.assertEqual(result["device_software_version"], "1.7.0")
+        self.assertEqual(result["device_serial_number"], "TEST123")
         self.assertTrue(result["active"])
