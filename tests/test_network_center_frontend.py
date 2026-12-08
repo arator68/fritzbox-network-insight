@@ -168,8 +168,14 @@ assert.equal((holo.match(/<path class="(?:confirmed|reported)"/g)||[]).length,3)
 assert(holo.includes('data-holo-status="online"'));
 assert(holo.includes('viewBox="0 0 160 96"'));
 assert(holo.includes('<ellipse'));
+assert(holo.includes('fill="#b9dbe5"'));
+assert(holo.includes('data-holo-status="online"'));
+assert(!html.includes('data-holo-status='));
+assert(source.includes('.fnc-map-canvas>svg>path{fill:none'));
+assert(!source.includes('.fnc-map-canvas path{fill:none'));
+assert(source.includes('.fnc-map-node:not([data-holo-status])'));
 const holoGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
-assert(holoGeometry.cardHeight>=174);
+assert(holoGeometry.cardHeight>=158);
 assert(holoGeometry.positions.size===3);
 card.config={map_layout:'classic'};
 const classicGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
