@@ -62,6 +62,84 @@ class PublishedConnectionTests(unittest.TestCase):
         self.cache.publish({B: self.hosts[B]}, self.snapshot)
         self.assertEqual(self.cache.view(A)[1], {})
 
+    def test_batch_index_visits_each_source_list_once(self):
+        class CountedList(list):
+            def __init__(self, values):
+                super().__init__(values)
+                self.iterations = 0
+
+            def __iter__(self):
+                self.iterations += 1
+                return super().__iter__()
+
+        snapshot = {key: CountedList(value) for key, value in self.snapshot.items()}
+        hosts = {f"00:11:22:33:44:{i:02X}": {"interface_type": "Ethernet"}
+                 for i in range(100)}
+        self.cache.publish(hosts, snapshot)
+        self.assertEqual([rows.iterations for rows in snapshot.values()], [1] * 4)
+        for mac in hosts:
+            self.cache.view(mac)
+        self.assertEqual([rows.iterations for rows in snapshot.values()], [1] * 4)
+
+    def test_index_preserves_order_duplicates_and_refinement(self):
+        router, switch, client = A, B, "00:11:22:33:44:77"
+        uplink = {"source_mac": router, "target_mac": switch,
+                  "source_interface": "LAN 1", "target_interface": "1",
+                  "link_type": "LAN", "link_state": "CONNECTED"}
+        client_link = {"source_mac": client, "target_mac": router,
+                       "source_interface": None, "target_interface": "LAN 1",
+                       "link_type": "LAN", "link_state": "CONNECTED"}
+        fdb = {"source_mac": switch, "target_mac": client,
+               "interface_name": "2", "connection": "reachable_via_port"}
+        snapshot = {
+            "nodes": [{"mac": router, "mesh_role": "master", "name": "Router"},
+                      {"mac": switch, "name": "Old"},
+                      {"mac": switch.lower().replace(":", "-"), "name": "Switch"}],
+            "mesh_links": [uplink, client_link],
+            "reachable_via_port": [fdb, dict(fdb)],
+            "direct_links": [],
+        }
+        host = {"interface_type": "Ethernet"}
+        index = module.ConnectionIndex(snapshot)
+        result = module.connection_details(client, host, snapshot, index=index)
+        self.assertEqual(result["connected_to_mac"], switch)
+        self.assertEqual(result["connected_to"], "Switch")
+        self.assertEqual(result["selected_connection"]["peer_port"], "2")
+        self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+        self.assertEqual(len(result["reachable_via_switch_ports"]), 2)
+        self.assertEqual(result["mesh_reported_connections"][0]["connected_to_mac"], router)
+        wlan = module.connection_details(client, {"interface_type": "802.11"},
+                                         snapshot, index=index)
+        self.assertIsNone(wlan["connected_to_mac"])
+        self.assertEqual(wlan["connections"], [])
+        self.assertEqual(wlan["reachable_via_switch_ports"], result["reachable_via_switch_ports"])
+        # Duplicate uplink observations remain ambiguous; they are not deduplicated.
+        snapshot["mesh_links"].append(dict(uplink))
+        self.assertEqual(module.connection_details(client, host, snapshot)["connected_to_mac"], router)
+        # Reversed orientation of the same single uplink must produce the same result.
+        snapshot["mesh_links"] = [client_link, dict(
+            uplink, source_mac=switch, target_mac=router,
+            source_interface="1", target_interface="LAN 1")]
+        self.assertEqual(module.connection_details(client, host, snapshot), result)
+
+    def test_index_preserves_direct_link_last_observation_and_wlan_guard(self):
+        first = {"source_mac": A, "target_mac": B, "source_port_id": 1,
+                 "target_port_id": 2, "connection": "direct_confirmed",
+                 "observed_at": "first"}
+        last = dict(first, target_port_id=3, observed_at="last")
+        snapshot = {"nodes": self.snapshot["nodes"], "direct_links": [
+            first, {"source_mac": A, "target_mac": A, "connection": "direct_confirmed"},
+            {"source_mac": "invalid", "target_mac": B, "connection": "direct_confirmed"},
+            last]}
+        index = module.ConnectionIndex(snapshot)
+        result = module.connection_details(A, self.hosts[A], snapshot, index=index)
+        self.assertEqual(result["connections"], [{
+            "connected_to": "B", "connected_to_mac": B, "connected_to_port": "1",
+            "peer_port": "3", "evidence": "lldp_last_observed", "observed_at": "last"}])
+        self.assertEqual(result["connection_count"], 1)
+        self.assertEqual(module.connection_details(B, self.hosts[B], snapshot, index=index)["connections"], [])
+        self.assertEqual(module.connection_details("invalid", {}, snapshot, index=index)["connections"], [])
+
     def test_manual_publish_before_notification_and_sensor_reads_use_view(self):
         tree = ast.parse((ROOT / "coordinator.py").read_text())
         cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "FritzBoxDataUpdateCoordinator")

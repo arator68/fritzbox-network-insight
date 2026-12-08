@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from ipaddress import ip_address
 from math import ceil, isfinite
 
-from .connection_details import connection_details
+from .connection_details import ConnectionIndex, connection_details
 from .device import normalize_mac
 from .wlan_connection_metadata import connection_metadata
 from .wlan_device_attributes import wlan_details_attribute
@@ -238,6 +238,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     router_names = router_names or {}
     nodes = {}
     confirmed_connections = {}
+    connection_index = ConnectionIndex(snapshot)
     for mac, host in sorted(hosts.items()):
         observed_node = snapshot_nodes.get(mac, {})
         device_type = observed_node.get("device_type") or host.get("device_type")
@@ -246,7 +247,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             kind = "device"
         active = host.get("status_active", host.get("active"))
         online = active if isinstance(active, bool) else None
-        connection = connection_details(mac, host, snapshot)
+        connection = connection_details(mac, host, snapshot, index=connection_index)
         confirmed_connections[mac] = connection["connections"]
         observations = details.get(mac)
         wlan = connection_metadata(mac, host, observations, hosts, mesh)
