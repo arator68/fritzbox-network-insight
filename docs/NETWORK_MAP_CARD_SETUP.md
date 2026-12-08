@@ -30,3 +30,16 @@ This is an **initial independent frontend implementation**, not a byte-for-byte 
 ## Current-device filtering (PR #48 update)
 
 The existing read-only `topology_view` response now exposes the already-computed `known_host` flag from the internal graph. The card renders only `known_host: true` nodes and only links whose endpoints both occur in that current-host list. Saved LLDP/FDB-only identities are not shown as current devices. Component positions are grouped by reported device type; no graph traversal or physical topology inference runs in the frontend. The card does not remove Home Assistant device-registry entries or delete historical evidence.
+
+## Optional holographic map layout
+
+The existing card editor offers Classic (default) and Holographic / 3D independently of the card design. Optional YAML:
+
+```yaml
+map_layout: holographic
+holographic_glow: true
+holographic_grid: true
+animate_connections: true
+```
+
+The isometric SVG symbols represent device categories, not exact hardware models. Connection animation is decorative, not a measured traffic rate. Existing backend relationships, details, zoom, and history are unchanged. The classic mode remains available for existing configurations.
