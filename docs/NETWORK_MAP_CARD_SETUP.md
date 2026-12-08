@@ -43,3 +43,5 @@ animate_connections: true
 ```
 
 The isometric SVG symbols represent device categories, not exact hardware models. Connection animation is decorative, not a measured traffic rate. Existing backend relationships, details, zoom, and history are unchanged. The classic mode remains available for existing configurations.
+
+The holographic overview also supports independent switches `holographic_legend`, `holographic_status`, `holographic_summary` and `holographic_traffic` (all default true). Status counts describe the last published device online observations. Internet, SNMP and AVM refresh status and aggregate traffic are explicitly unknown/unavailable until a verified data source is connected. No additional polling is performed.
