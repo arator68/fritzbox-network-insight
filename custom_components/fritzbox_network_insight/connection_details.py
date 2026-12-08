@@ -1,17 +1,77 @@
 """Per-device connection view derived from the existing combined topology."""
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any, Mapping
 
 from .device import normalize_mac
+
+
+class ConnectionIndex:
+    """Index one topology snapshot, preserving observation order and duplicates.
+
+    The index is local to a batch of projections, not a persistent cache.
+    No connection selection or new evidence is introduced here.
+    """
+
+    def __init__(self, snapshot: Mapping[str, Any]) -> None:
+        self.names = {}
+        self.router_macs = set()
+        self.direct = defaultdict(list)
+        self.reachable = defaultdict(list)
+        self.mesh = defaultdict(list)
+        self.uplinks = defaultdict(list)
+        for node in snapshot.get("nodes", []):
+            if not isinstance(node, Mapping):
+                continue
+            mac = normalize_mac(node.get("mac"))
+            if mac is None:
+                continue
+            self.names[mac] = node.get("name") or mac
+            if str(node.get("mesh_role") or "").lower() == "master":
+                self.router_macs.add(mac)
+        for link in snapshot.get("direct_links", []):
+            if not isinstance(link, Mapping) or link.get("connection") != "direct_confirmed":
+                continue
+            source = normalize_mac(link.get("source_mac"))
+            remote = normalize_mac(link.get("target_mac"))
+            if source is None or remote is None or source == remote:
+                continue
+            item = (source, remote, link)
+            self.direct[source].append(item)
+            self.direct[remote].append(item)
+        for link in snapshot.get("reachable_via_port", []):
+            if not isinstance(link, Mapping) or link.get("connection") != "reachable_via_port":
+                continue
+            target = normalize_mac(link.get("target_mac"))
+            source = normalize_mac(link.get("source_mac"))
+            if target is not None and source is not None:
+                self.reachable[target].append((source, link))
+        for link in snapshot.get("mesh_links", []):
+            if not isinstance(link, Mapping):
+                continue
+            source = normalize_mac(link.get("source_mac"))
+            remote = normalize_mac(link.get("target_mac"))
+            if source is None or remote is None or source == remote:
+                continue
+            item = (source, remote, link)
+            self.mesh[source].append(item)
+            self.mesh[remote].append(item)
+            if link.get("link_type") == "LAN" and link.get("link_state") == "CONNECTED":
+                local_port = link.get("source_interface")
+                peer_port = link.get("target_interface")
+                self.uplinks[(source, remote)].append((local_port, peer_port))
+                self.uplinks[(remote, source)].append((peer_port, local_port))
 
 
 def connection_details(
     mac: str,
     host: Mapping[str, Any],
     snapshot: Mapping[str, Any],
+    *,
+    index: ConnectionIndex | None = None,
 ) -> dict[str, Any]:
-    """Project combined topology evidence onto one MAC without rescanning."""
+    """Project existing topology evidence, optionally using a batch index."""
     interface = str(host.get("interface_type") or "").strip().lower()
     kind = (
         "wlan" if interface in {"802.11", "wlan", "wifi", "wi-fi"}
@@ -31,20 +91,10 @@ def connection_details(
     if target is None:
         return result
 
-    names = {
-        normalized: node.get("name") or normalized
-        for node in snapshot.get("nodes", [])
-        if isinstance(node, Mapping)
-        if (normalized := normalize_mac(node.get("mac"))) is not None
-    }
+    index = index if index is not None else ConnectionIndex(snapshot)
+    names = index.names
     direct: dict[tuple[str, str | None], dict[str, Any]] = {}
-    for link in snapshot.get("direct_links", []):
-        if kind == "wlan" or not isinstance(link, Mapping) or link.get("connection") != "direct_confirmed":
-            continue
-        source = normalize_mac(link.get("source_mac"))
-        remote = normalize_mac(link.get("target_mac"))
-        if source is None or remote is None or source == remote:
-            continue
+    for source, remote, link in (() if kind == "wlan" else index.direct.get(target, ())):
         if target == source:
             peer = remote
             local_port = link.get("source_port_id")
@@ -76,14 +126,7 @@ def connection_details(
         result["connection_evidence"] = (connections[0]["evidence"] if len(connections) == 1 else "multiple_confirmed_sources")
     # FDB only establishes reachability via a switch port, not direct wiring.
     reachable = []
-    for link in snapshot.get("reachable_via_port", []):
-        if not isinstance(link, Mapping) or link.get("connection") != "reachable_via_port":
-            continue
-        if normalize_mac(link.get("target_mac")) != target:
-            continue
-        switch_mac = normalize_mac(link.get("source_mac"))
-        if switch_mac is None:
-            continue
+    for switch_mac, link in index.reachable.get(target, ()):
         reachable.append({
             "switch_mac": switch_mac,
             "interface_name": link.get("interface_name"),
@@ -94,13 +137,7 @@ def connection_details(
 
     # AVM reports its own topology; preserve the distinction from LLDP.
     mesh_links = []
-    for link in snapshot.get("mesh_links", []):
-        if not isinstance(link, Mapping):
-            continue
-        source = normalize_mac(link.get("source_mac"))
-        remote = normalize_mac(link.get("target_mac"))
-        if source is None or remote is None or source == remote:
-            continue
+    for source, remote, link in index.mesh.get(target, ()):
         if target == source and remote is not None:
             peer = remote
             local_port = link.get("source_interface")
@@ -128,12 +165,7 @@ def connection_details(
         item for item in mesh_links
         if item["link_state"] == "CONNECTED" and item["link_type"] == "LAN"
     ]
-    router_macs = {
-        normalize_mac(node.get("mac"))
-        for node in snapshot.get("nodes", [])
-        if isinstance(node, Mapping)
-        and str(node.get("mesh_role") or "").lower() == "master"
-    }
+    router_macs = index.router_macs
     selected = None
     if target not in router_macs and kind != "wlan":
         # Prefer the AVM upstream, using LLDP to refine its port evidence.
@@ -157,16 +189,7 @@ def connection_details(
             port = entry["interface_name"]
             if not port or switch == target or switch == selected["connected_to_mac"]:
                 continue
-            uplinks = []
-            for edge in snapshot.get("mesh_links", []):
-                if edge.get("link_type") != "LAN" or edge.get("link_state") != "CONNECTED":
-                    continue
-                source = normalize_mac(edge.get("source_mac"))
-                remote = normalize_mac(edge.get("target_mac"))
-                if source == switch and remote == selected["connected_to_mac"]:
-                    uplinks.append((edge.get("source_interface"), edge.get("target_interface")))
-                elif remote == switch and source == selected["connected_to_mac"]:
-                    uplinks.append((edge.get("target_interface"), edge.get("source_interface")))
+            uplinks = index.uplinks.get((switch, selected["connected_to_mac"]), ())
             if len(uplinks) != 1:
                 continue
             uplink, router_port = uplinks[0]
@@ -217,7 +240,9 @@ class PublishedConnectionViews:
         self._published: tuple[dict[str, Any], dict[str, dict[str, Any]]] = ({}, {})
 
     def publish(self, hosts: Mapping[str, Mapping[str, Any]], snapshot: dict[str, Any]) -> None:
-        views = {mac: connection_details(mac, host, snapshot) for mac, host in hosts.items()}
+        index = ConnectionIndex(snapshot)
+        views = {mac: connection_details(mac, host, snapshot, index=index)
+                 for mac, host in hosts.items()}
         self._published = (snapshot, views)
 
     def view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
