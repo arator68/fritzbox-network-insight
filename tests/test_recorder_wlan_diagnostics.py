@@ -2,6 +2,7 @@
 import ast
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight/sensor.py"
@@ -25,7 +26,7 @@ class RecorderWlanDiagnosticsTests(unittest.TestCase):
         node = next(node for node in self.cls.body if isinstance(node, ast.FunctionDef)
                     and node.name == "extra_state_attributes")
         node.decorator_list = []
-        ns = {"avm_lan_metrics": lambda *args: {}}
+        ns = {"Any": Any, "avm_lan_metrics": lambda *args: {}}
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), ns)
         mac = "00:11:22:33:44:55"
         rows = [{"field": "wifi_signal_strength", "value": 70, "source": "tr064",
