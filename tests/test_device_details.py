@@ -204,6 +204,57 @@ class TestDeviceDetails(unittest.TestCase):
         self.assertFalse(details.available("wifi_band"))
         self.assertFalse(details.available("wifi_signal_rx_dbm"))
 
+    def test_indexed_link_details_equal_full_scan_including_duplicates(self):
+        a, b, c = "00:11:22:33:44:55", "00:11:22:33:44:66", "00:11:22:33:44:77"
+        edge = {"source_mac": a, "target_mac": b, "link_type": "WLAN",
+                "link_state": "CONNECTED"}
+        mesh = [edge, dict(edge), {"source_mac": b, "target_mac": b},
+                {"source_mac": a.lower().replace(":", "-"), "target_mac": c},
+                {"source_mac": c, "target_mac": None}, None,
+                {"source_mac": [], "target_mac": a}]
+        lldp_row = {"target_mac": b.lower().replace(":", "-"),
+                    "source_port_id": "1", "target_port_id": "2",
+                    "match_status": "matched", "observed_at": "one"}
+        lldp = {
+            a.lower().replace(":", "-"): [lldp_row, dict(lldp_row),
+                                          {"target_mac": a}, None],
+            b: [{"target_mac": a, "observed_at": "two"},
+                {"target_mac": None}],
+            "invalid": [{"target_mac": c, "observed_at": "three"}],
+        }
+        mesh_index, lldp_index = model.index_device_detail_links(mesh, lldp)
+        for mac in (a, b, c, "00:11:22:33:44:88"):
+            expected = model.DeviceDetails(mac)
+            model.add_mesh_link_details(expected, mesh)
+            model.add_lldp_link_details(expected, lldp)
+            actual = model.DeviceDetails(mac)
+            model.add_mesh_link_details(actual, mesh_index.get(mac, []))
+            model.add_lldp_link_details(actual, lldp_index.get(mac, {}))
+            self.assertEqual(actual.observations, expected.observations)
+        self.assertNotIn("00:11:22:33:44:88", mesh_index)
+
+    def test_link_index_traverses_raw_sources_once(self):
+        class CountedList(list):
+            def __init__(self, rows):
+                super().__init__(rows)
+                self.iterations = 0
+
+            def __iter__(self):
+                self.iterations += 1
+                return super().__iter__()
+
+        a, b = "00:11:22:33:44:55", "00:11:22:33:44:66"
+        mesh = CountedList([{"source_mac": a, "target_mac": b}])
+        rows = CountedList([{"target_mac": b}])
+        mesh_index, lldp_index = model.index_device_detail_links(mesh, {a: rows})
+        for i in range(100):
+            mac = f"00:11:22:33:44:{i:02X}"
+            details = model.DeviceDetails(mac)
+            model.add_mesh_link_details(details, mesh_index.get(mac, []))
+            model.add_lldp_link_details(details, lldp_index.get(mac, {}))
+        self.assertEqual(mesh.iterations, 1)
+        self.assertEqual(rows.iterations, 1)
+
     def test_invalid_identity_and_missing_source_rejected(self):
         with self.assertRaises(ValueError):
             model.build_device_details("invalid", {"tr064": {"name": "x"}})
