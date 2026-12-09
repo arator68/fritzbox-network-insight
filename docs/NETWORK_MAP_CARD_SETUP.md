@@ -50,4 +50,4 @@ In the holographic layout, a solid cyan line represents a backend-reported `medi
 
 ### Responsive holografische Übersicht
 
-Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst. Die vier optionalen Informationsfelder bleiben bei ausreichendem Platz in den Ecken. Wenn eine Überlagerung mit der Zeichnung oder anderen Feldern nicht sicher vermeidbar ist, werden stattdessen kompakte aufklappbare Felder ober- und unterhalb der Karte angezeigt. Die manuelle Zoomsteuerung bleibt verfügbar. Die klassische Karte und die Backend-Topologie bleiben unverändert.
+Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst. Die vier optionalen Informationsfelder bleiben bei ausreichendem Platz in den Ecken. Wenn eine Überlagerung mit der Zeichnung oder anderen Feldern nicht sicher vermeidbar ist, werden stattdessen kompakte aufklappbare Bedienelemente an den vier Ecken der Karte angezeigt. Die manuelle Zoomsteuerung bleibt verfügbar. Die klassische Karte und die Backend-Topologie bleiben unverändert.
