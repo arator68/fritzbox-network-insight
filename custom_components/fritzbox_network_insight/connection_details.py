@@ -182,7 +182,16 @@ def connection_details(
             selected = connections[0]
     # Refine AVM LAN attachment only when the switch is on the same
     # AVM router port and the FDB ingress differs from its uplink.
-    if kind == "lan" and selected and selected["evidence"] == "avm_mesh":
+    # A missing TR-064 interface must not disable an otherwise unambiguous
+    # AVM LAN/FDB refinement. Only infer the medium if that refinement succeeds.
+    # An explicit interface or conflicting active mesh medium is not overridden.
+    missing_interface_lan = (
+        not interface
+        and len(active_mesh) == 1
+        and all(item["link_type"] == "LAN" for item in mesh_links
+                if item["link_state"] == "CONNECTED")
+    )
+    if (kind == "lan" or missing_interface_lan) and selected and selected["evidence"] == "avm_mesh":
         candidates = []
         for entry in reachable:
             switch = entry["switch_mac"]
@@ -197,6 +206,8 @@ def connection_details(
                 continue
             candidates.append((switch, port))
         if len(set(candidates)) == 1:
+            if missing_interface_lan:
+                result["connection_type"] = "lan"
             switch, port = candidates[0]
             # The AVM/FDB path already established this upstream switch.
             # Preserve stronger LLDP evidence only for the same exact port
