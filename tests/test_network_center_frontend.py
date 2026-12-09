@@ -242,6 +242,8 @@ card.config={map_layout:'holographic',animate_connections:true};
 const holoAnimated=card._mapHtml(view);
 assert(holoAnimated.includes('class="fnc-map-pulse lan"')&&holoAnimated.includes('class="fnc-map-pulse wlan"'));
 assert(!holoAnimated.includes('data-edge-index="2"'));
+assert(rawMapSource.includes('.fnc-holographic.fnc-holo-glow .fnc-map-canvas>svg>path:not(.fnc-map-pulse){filter:drop-shadow(0 0 3px #4bdcff80)}'));
+assert(!rawMapSource.includes('.fnc-holographic.fnc-holo-glow .fnc-map-canvas>svg>path{filter:drop-shadow(0 0 3px #4bdcff80)}'));
 card.config={map_layout:'holographic',animate_connections:false};
 assert(holo.includes('data-holo-status="online"'));
 assert(holo.includes('viewBox="0 0 160 96"'));
