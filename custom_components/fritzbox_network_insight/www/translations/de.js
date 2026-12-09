@@ -195,6 +195,8 @@ export default {
   "nc.holo_status": "Netzwerkstatus",
   "nc.holo_summary": "Netzwerkübersicht",
   "nc.holo_traffic": "Netzwerkverkehr",
+  "nc.holo_lan": "LAN-Verbindung",
+  "nc.holo_wlan": "WLAN-Verbindung",
   "nc.holo_confirmed": "Bestätigte Direktverbindung",
   "nc.holo_reported": "Gemeldete Zuordnung",
   "nc.holo_internet": "Internetverbindung",

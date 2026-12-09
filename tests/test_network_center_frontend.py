@@ -113,8 +113,8 @@ card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a',
  {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
  {component_id:'c',device_ids:[],device_count:0,component_neighbor_count:2}],
  offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:42,components:3,online:3,offline:0},
- layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true},
- {source:'a',target:'c',evidence:'two'},{source:'b',target:'c',evidence:'three'}]}};
+ layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true,medium:'lan'},
+ {source:'a',target:'c',evidence:'two',medium:'wlan'},{source:'b',target:'c',evidence:'three',medium:null}]}};
 assert(card._validData(card._data));
 assert(!card._validData({nodes:[],edges:[]}));
 const view=card._view();
@@ -124,7 +124,7 @@ assert.equal(view.stats.total,42);
 assert.equal(card._online(d),null);
 card._data.network_center.detail_views={a:{node_ids:['a','d'],
  layout_rows:[['a'],['d']],edges:[
- {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false}]}};
+ {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false,medium:'lan'}]}};
 const detailView=card._view();
 card._selectedComponent='a';
 const detailGraph=card._mapGraph(detailView);
@@ -171,8 +171,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=117-panels2'));
-assert(rawMapSource.includes('translations/en.js?v=117-panels2'));
+assert(rawMapSource.includes('translations/de.js?v=117-medium1'));
+assert(rawMapSource.includes('translations/en.js?v=117-medium1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -195,7 +195,26 @@ assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'
 card.config={map_layout:'holographic',holographic_legend:false,holographic_status:false,holographic_summary:false,holographic_traffic:false};
 assert(!card._mapHtml(view).includes('data-holo-panel='));
 card.config={map_layout:'holographic',animate_connections:false};
-assert.equal((holo.match(/<path class="(?:confirmed|reported)"/g)||[]).length,3);
+assert.equal((holo.match(/<path class="(?:lan|wlan)"/g)||[]).length,2);
+assert(holo.includes('class="lan" data-edge-index="0"'));
+assert(holo.includes('class="wlan" data-edge-index="1"'));
+assert(!holo.includes('data-edge-index="2"'));
+assert(holo.includes('LAN-Verbindung')&&holo.includes('WLAN-Verbindung'));
+assert(holo.includes('<title>one</title>')&&holo.includes('<title>two</title>'));
+const reportedLan={...view,edges:[{...view.edges[0],physical_link_confirmed:false},{...view.edges[1],medium:'unknown'},{...view.edges[2],medium:undefined}]};
+const reportedLanHtml=card._mapHtml(reportedLan);
+assert(reportedLanHtml.includes('class="lan" data-edge-index="0"'));
+assert(!reportedLanHtml.includes('data-edge-index="1"'));
+assert(!reportedLanHtml.includes('data-edge-index="2"'));
+card._selectedComponent='a';
+const holoDetail=card._mapHtml(detailView);
+assert(holoDetail.includes('class="lan" data-edge-index="0"'));
+card._selectedComponent=null;
+card.config={map_layout:'holographic',animate_connections:true};
+const holoAnimated=card._mapHtml(view);
+assert(holoAnimated.includes('class="fnc-map-pulse lan"')&&holoAnimated.includes('class="fnc-map-pulse wlan"'));
+assert(!holoAnimated.includes('data-edge-index="2"'));
+card.config={map_layout:'holographic',animate_connections:false};
 assert(holo.includes('data-holo-status="online"'));
 assert(holo.includes('viewBox="0 0 160 96"'));
 assert(holo.includes('<ellipse'));
