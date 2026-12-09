@@ -47,3 +47,7 @@ The isometric SVG symbols represent device categories, not exact hardware models
 The holographic overview also supports independent switches `holographic_legend`, `holographic_status`, `holographic_summary` and `holographic_traffic` (all default true). Status counts describe the last published device online observations. Internet, SNMP and AVM refresh status and aggregate traffic are explicitly unknown/unavailable until a verified data source is connected. No additional polling is performed.
 
 In the holographic layout, a solid cyan line represents a backend-reported `medium: lan` and a dashed amber line represents `medium: wlan`, in both overview and component detail. Edges with missing or unknown medium are not drawn; device visibility and backend layout rows are unchanged. Evidence remains available in the link tooltip; a LAN line does not by itself prove direct physical cabling. Classic layout keeps its existing evidence-based styling.
+
+### Responsive holografische Übersicht
+
+Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst. Die vier optionalen Informationsfelder bleiben bei ausreichendem Platz in den Ecken. Wenn eine Überlagerung mit der Zeichnung oder anderen Feldern nicht sicher vermeidbar ist, werden stattdessen kompakte aufklappbare Felder ober- und unterhalb der Karte angezeigt. Die manuelle Zoomsteuerung bleibt verfügbar. Die klassische Karte und die Backend-Topologie bleiben unverändert.
