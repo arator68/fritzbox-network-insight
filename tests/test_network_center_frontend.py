@@ -227,6 +227,23 @@ assert(source.includes('.fnc-map-node:not([data-holo-status])'));
 const holoGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
 assert(holoGeometry.cardHeight>=158);
 assert(holoGeometry.positions.size===3);
+assert(holo.includes('data-holo-rim=""'));
+const platformMatrix={a:1,b:0,c:0,d:1,e:100,f:200};
+const platformCanvas={getBoundingClientRect:()=>({left:20,top:40}),querySelectorAll:()=>[
+  {dataset:{mapNode:'a'},querySelector:()=>({getScreenCTM:()=>platformMatrix})},
+  {dataset:{mapNode:'b'},querySelector:()=>({getScreenCTM:()=>({...platformMatrix,e:300,f:400})})},
+  {dataset:{mapNode:'c'},querySelector:()=>null}]};
+const anchors=card._measurePlatformAnchors(platformCanvas,2);
+assert.equal(anchors.size,2);
+assert.equal(anchors.get('a').front.x,80);
+assert.equal(anchors.get('a').front.y,124.5);
+const anchoredGeometry={...holoGeometry,platformAnchors:anchors};
+const anchoredPath=card._mapPath(view.edges[0],anchoredGeometry);
+assert(anchoredPath.startsWith('M 80 124.5 L '));
+assert(anchoredPath.endsWith(' L 180 210.5'));
+assert.equal(card._mapPath(view.edges[1],anchoredGeometry),card._mapCardPath(view.edges[1],anchoredGeometry));
+assert(!anchoredPath.includes('NaN'));
+
 card.config={map_layout:'classic'};
 const classicGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
 assert(classicGeometry.cardHeight<=120);
