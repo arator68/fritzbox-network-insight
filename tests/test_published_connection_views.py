@@ -157,6 +157,32 @@ class PublishedConnectionTests(unittest.TestCase):
                                                          interface_type=None), snapshot)
         self.assertEqual(missing, known)
 
+        # Explicit WLAN and other reported media are never overridden.
+        for interface in ("802.11", "unknown", "other"):
+            with self.subTest(interface=interface):
+                view = module.connection_details(client, dict(online, interface_type=interface), snapshot)
+                self.assertNotEqual(view["connection_type"], "lan")
+                self.assertNotEqual(view["connected_to_mac"], switch)
+
+        # Missing, conflicting or ambiguous evidence cannot establish LAN.
+        mesh = snapshot["mesh_links"]
+        fdb = snapshot["reachable_via_port"]
+        for label, change in (
+            ("no_fdb", {"reachable_via_port": []}),
+            ("no_mesh", {"mesh_links": []}),
+            ("disconnected", {"mesh_links": [mesh[0], dict(mesh[1], link_state="DISCONNECTED")]}),
+            ("mixed_medium", {"mesh_links": mesh + [dict(mesh[1], link_type="WLAN")]}),
+            ("duplicate_uplink", {"mesh_links": mesh + [dict(mesh[0])]}),
+            ("duplicate_client_link", {"mesh_links": mesh + [dict(mesh[1])]}),
+            ("ambiguous_switch", {"mesh_links": mesh + [dict(mesh[0], target_mac=other)]}),
+            ("uplink_port", {"reachable_via_port": [dict(fdb[0], interface_name="1"), fdb[1]]}),
+        ):
+            with self.subTest(label=label):
+                view = module.connection_details(client, dict(online, interface_type=None),
+                                                 dict(snapshot, **change))
+                self.assertEqual(view["connection_type"], "unknown")
+                self.assertNotEqual(view["connected_to_mac"], switch)
+
     def test_index_preserves_direct_link_last_observation_and_wlan_guard(self):
         first = {"source_mac": A, "target_mac": B, "source_port_id": 1,
                  "target_port_id": 2, "connection": "direct_confirmed",
