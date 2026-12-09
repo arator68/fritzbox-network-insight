@@ -9,7 +9,6 @@ function networkCenterText(hass,key,params={}){
   return String(translations["nc."+key]??networkCenterEn["nc."+key]??key).replace(/\{(\w+)\}/g,(match,name)=>Object.hasOwn(params,name)?String(params[name]):match);
 }
 /* Network Insight – Network Center view. Read-only; no topology inference. */
-let networkCenterPanelGroup=0;
 class FritzNetworkInsightMapCard extends HTMLElement {
   static getConfigElement(){return document.createElement("fritz-network-insight-map-card-editor");}
   static getStubConfig(){return {design:"modern-dark",map_layout:"classic",holographic_glow:true,holographic_grid:true,holographic_legend:true,holographic_status:true,holographic_summary:true,holographic_traffic:true,height:620,animate_connections:true};}
@@ -276,7 +275,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     // The frame retains its allocated size in either mode.
     frame.classList.remove("fnc-holo-compact");
     frame.classList.add("fnc-holo-overlays");
-    for(const d of disclosures){d.removeAttribute?.("name");d.open=true;}
+    for(const d of disclosures)d.open=true;
     const viewport=frame.querySelector(".fnc-map-scroll");
     const w=viewport?.clientWidth||width,h=viewport?.clientHeight||height;
     const geometry=this._graphGeometry(graph,w,h,1);
@@ -319,11 +318,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       frame.style?.setProperty("--fnc-holo-popup-height",Math.max(1,height-100)+"px");
       // A transition from full overlays always starts with closed controls.
       // Subsequent refits preserve the explicitly opened compact panel.
-      this._holoPanelGroup ||= "fni-holo-"+(++networkCenterPanelGroup);
-      for(const d of disclosures){
-        d.open=expanded.has(d.dataset.holoKey);
-        d.setAttribute?.("name",this._holoPanelGroup);
-      }
+      for(const d of disclosures)d.open=expanded.has(d.dataset.holoKey);
     }
   }
   _fitMap(root){
