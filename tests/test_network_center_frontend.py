@@ -26,7 +26,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -99,7 +99,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -113,8 +113,8 @@ card._data={network_center:{schema_version:1,nodes:[a,b,c,d],component_ids:['a',
  {component_id:'b',device_ids:[],device_count:0,component_neighbor_count:2},
  {component_id:'c',device_ids:[],device_count:0,component_neighbor_count:2}],
  offline_ids:[],unassigned_ids:[],unassigned_count:0,stats:{total:42,components:3,online:3,offline:0},
- layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true},
- {source:'a',target:'c',evidence:'two'},{source:'b',target:'c',evidence:'three'}]}};
+ layout_rows:[['a'],['b','c']],component_edges:[{source:'a',target:'b',evidence:'one',physical_link_confirmed:true,medium:'lan'},
+ {source:'a',target:'c',evidence:'two',medium:'wlan'},{source:'b',target:'c',evidence:'three',medium:null}]}};
 assert(card._validData(card._data));
 assert(!card._validData({nodes:[],edges:[]}));
 const view=card._view();
@@ -124,7 +124,7 @@ assert.equal(view.stats.total,42);
 assert.equal(card._online(d),null);
 card._data.network_center.detail_views={a:{node_ids:['a','d'],
  layout_rows:[['a'],['d']],edges:[
- {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false}]}};
+ {source:'a',target:'d',evidence:'assigned-by-backend',physical_link_confirmed:false,medium:'lan'}]}};
 const detailView=card._view();
 card._selectedComponent='a';
 const detailGraph=card._mapGraph(detailView);
@@ -160,6 +160,158 @@ card.config={animate_connections:false};
 const staticHtml=card._mapHtml(view);
 assert.equal((staticHtml.match(/<path /g)||[]).length,3);
 assert(!staticHtml.includes('fnc-map-pulse'));
+card.config={map_layout:'holographic',animate_connections:false};
+const holo=card._mapHtml(view);
+assert(holo.includes('fnc-holographic fnc-holo-glow fnc-holo-grid'));
+assert.equal((holo.match(/class="fnc-holo-icon"/g)||[]).length,7);
+for(const key of ['legend','status','summary','traffic'])assert(holo.includes('data-holo-panel="holo_'+key+'"'));
+assert(holo.includes('Unbekannt'));
+assert(holo.includes('Keine gemessenen Gesamtverkehrswerte'));
+assert(!html.includes('data-holo-panel='));
+assert(holo.includes('class="fnc-map-frame"'));
+assert(!html.includes('class="fnc-map-frame"'));
+const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
+assert(rawMapSource.includes('translations/de.js?v=117-medium1'));
+assert(rawMapSource.includes('translations/en.js?v=117-medium1'));
+// The overlay decision must be invoked by the actual fit path.
+assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
+const overlayClasses=new Set();
+const overlayPanels=[{dataset:{holoPanel:'holo_legend'},offsetWidth:230,offsetHeight:130},{dataset:{holoPanel:'holo_status'},offsetWidth:260,offsetHeight:145},{dataset:{holoPanel:'holo_summary'},offsetWidth:240,offsetHeight:80},{dataset:{holoPanel:'holo_traffic'},offsetWidth:200,offsetHeight:80}];
+const disclosures=overlayPanels.map(p=>({dataset:{holoKey:p.dataset.holoPanel},open:false,setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];}}));
+const overlayFrame={clientWidth:1700,clientHeight:610,querySelectorAll:q=>q==='.fnc-holo-disclosure'?disclosures:overlayPanels,querySelector:()=>({clientWidth:overlayFrame.clientWidth-2,clientHeight:overlayFrame.clientHeight-2}),classList:{contains:k=>overlayClasses.has(k),add:k=>overlayClasses.add(k),remove:k=>overlayClasses.delete(k),toggle:(k,on)=>on?overlayClasses.add(k):overlayClasses.delete(k)}};
+const overlayRoot={querySelector:q=>q==='.fnc-map-frame'?overlayFrame:null};
+const savedView=card._view;
+card._view=()=>({...view,rows:[['a'],['b','c'],['d']]});
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'));
+assert(disclosures.every(d=>d.open));
+overlayFrame.clientWidth=700;overlayFrame.clientHeight=380;
+card._placeHolographicPanels(overlayRoot);
+assert(!overlayClasses.has('fnc-holo-overlays'));
+assert(overlayClasses.has('fnc-holo-compact'));
+assert(disclosures.every(d=>!d.open));
+assert(disclosures.every(d=>!d.name));
+assert(rawMapSource.includes('.fnc-map-frame.fnc-holo-compact>.fnc-holo-panels{position:absolute;'));
+assert(rawMapSource.includes('.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure{flex:0 1 auto;'));
+disclosures[0].open=true;
+disclosures[2].open=true;
+card._placeHolographicPanels(overlayRoot);
+assert(disclosures[0].open&&!disclosures[1].open&&disclosures[2].open&&!disclosures[3].open);
+assert(disclosures.every(d=>!d.name));
+disclosures[0].open=false;
+card._placeHolographicPanels(overlayRoot);
+assert(!disclosures[0].open&&disclosures[2].open);
+for(const disclosure of disclosures)disclosure.open=true;
+card._placeHolographicPanels(overlayRoot);
+assert(disclosures.every(d=>d.open&&!d.name));
+assert(!rawMapSource.includes('_holoPanelGroup'));
+overlayFrame.clientWidth=1700;overlayFrame.clientHeight=610;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'));
+assert(!overlayClasses.has('fnc-holo-compact'));
+assert(disclosures.every(d=>d.open&&!d.name));
+assert(!rawMapSource.includes('width>=1100'));
+assert(holo.includes('<details class="fnc-holo-disclosure"'));
+assert(holo.includes('<summary>Legende</summary>'));
+assert(rawMapSource.includes('this._mapAutoFit=deviceId===null&&this.config?.map_layout==="holographic"'));
+card._view=savedView;
+const panelView={components:[{kind:'router',online:true},{kind:'switch',online:false},{kind:'switch',online:true},{kind:'repeater',online:null}],stats:{total:9,components:4,online:6,offline:2}};
+const panelMarkup=card._holographicPanels(panelView);
+assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
+assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));
+assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'));
+card.config={map_layout:'holographic',holographic_legend:false,holographic_status:false,holographic_summary:false,holographic_traffic:false};
+assert(!card._mapHtml(view).includes('data-holo-panel='));
+card.config={map_layout:'holographic',animate_connections:false};
+assert.equal((holo.match(/<path class="(?:lan|wlan)"/g)||[]).length,2);
+assert(holo.includes('class="lan" data-edge-index="0"'));
+assert(holo.includes('class="wlan" data-edge-index="1"'));
+assert(!holo.includes('data-edge-index="2"'));
+assert(holo.includes('LAN-Verbindung')&&holo.includes('WLAN-Verbindung'));
+assert(holo.includes('<title>one</title>')&&holo.includes('<title>two</title>'));
+const reportedLan={...view,edges:[{...view.edges[0],physical_link_confirmed:false},{...view.edges[1],medium:'unknown'},{...view.edges[2],medium:undefined}]};
+const reportedLanHtml=card._mapHtml(reportedLan);
+assert(reportedLanHtml.includes('class="lan" data-edge-index="0"'));
+assert(!reportedLanHtml.includes('data-edge-index="1"'));
+assert(!reportedLanHtml.includes('data-edge-index="2"'));
+card._selectedComponent='a';
+const holoDetail=card._mapHtml(detailView);
+assert(holoDetail.includes('class="lan" data-edge-index="0"'));
+card._selectedComponent=null;
+card.config={map_layout:'holographic',animate_connections:true};
+const holoAnimated=card._mapHtml(view);
+assert(holoAnimated.includes('class="fnc-holo-motion lan"')&&holoAnimated.includes('class="fnc-holo-motion wlan"'));
+assert(!holoAnimated.includes('fnc-map-pulse'));
+assert.equal((holoAnimated.match(/data-motion-edge=/g)||[]).length,2);
+assert(!holoAnimated.includes('data-motion-edge="2"'));
+assert(!holo.includes('data-motion-edge='));
+assert(!holoAnimated.includes('offset-path:path('));
+assert(!rawMapSource.includes('offset-distance:100%'));
+const motionPath={dataset:{edgeIndex:0},getAttribute:()=> 'M 0 0 L 120 0',getTotalLength:()=>120,getPointAtLength:x=>({x,y:0})};
+let motionCalls=0,motionFrames,motionOptions,motionCancelled=0;
+const motionPulse={dataset:{motionEdge:0},style:{},animate(frames,options){motionCalls++;motionFrames=frames;motionOptions=options;return {cancel(){motionCancelled++;},pause(){},play(){}};}};
+const motionCanvas={querySelectorAll:q=>q==='[data-edge-index]'?[motionPath]:[motionPulse]};
+card._prepareMapMotion(motionCanvas);
+assert.equal(motionCalls,1);
+assert.equal(motionFrames.length,121);
+assert.equal(motionOptions.duration,4000);
+assert.equal(motionFrames[60].transform,'translate3d(60.00px,0.00px,0)');
+assert.equal(motionFrames[60].easing,'steps(1,end)');
+card._prepareMapMotion(motionCanvas);
+assert.equal(motionCalls,1);
+card._stopMapMotion();
+assert.equal(motionCancelled,1);
+assert.equal(motionPulse.style.visibility,'hidden');
+assert(!holoAnimated.includes('data-edge-index="2"'));
+assert(!rawMapSource.includes('filter:drop-shadow('));
+assert(holo.includes('class="fnc-holo-halo"'));
+assert.equal((holo.match(/data-halo-edge=/g)||[]).length,4);
+assert(!holo.includes('data-halo-edge="2"'));
+assert(!rawMapSource.includes('.fnc-holographic.fnc-holo-glow .fnc-map-canvas>svg>path{filter:drop-shadow(0 0 3px #4bdcff80)}'));
+card.config={map_layout:'holographic',animate_connections:false};
+assert(holo.includes('data-holo-status="online"'));
+assert(holo.includes('viewBox="0 0 160 96"'));
+assert(holo.includes('<ellipse'));
+assert(holo.includes('fill="#b9dbe5"'));
+assert(holo.includes('data-holo-status="online"'));
+assert(!html.includes('data-holo-status='));
+assert(source.includes('.fnc-map-canvas>svg>path{fill:none'));
+assert(!source.includes('.fnc-map-canvas path{fill:none'));
+assert(source.includes('.fnc-map-node:not([data-holo-status])'));
+const holoGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
+assert(holoGeometry.cardHeight>=158);
+assert(holoGeometry.positions.size===3);
+assert(holo.includes('data-holo-rim=""'));
+const platformMatrix={a:1,b:0,c:0,d:1,e:100,f:200};
+const platformCanvas={getBoundingClientRect:()=>({left:20,top:40}),querySelectorAll:()=>[
+  {dataset:{mapNode:'a'},querySelector:()=>({getScreenCTM:()=>platformMatrix})},
+  {dataset:{mapNode:'b'},querySelector:()=>({getScreenCTM:()=>({...platformMatrix,e:300,f:400})})},
+  {dataset:{mapNode:'c'},querySelector:()=>null}]};
+const anchors=card._measurePlatformAnchors(platformCanvas,2);
+assert.equal(anchors.size,2);
+assert.equal(anchors.get('a').front.x,80);
+assert.equal(anchors.get('a').front.y,124.5);
+const anchoredGeometry={...holoGeometry,platformAnchors:anchors};
+const anchoredPath=card._mapPath(view.edges[0],anchoredGeometry);
+assert(anchoredPath.startsWith('M 80 124.5 L '));
+assert(anchoredPath.endsWith(' L 180 210.5'));
+assert.equal(card._mapPath(view.edges[1],anchoredGeometry),card._mapCardPath(view.edges[1],anchoredGeometry));
+assert(!anchoredPath.includes('NaN'));
+
+card.config={map_layout:'classic'};
+const classicGeometry=card._graphGeometry(card._mapGraph(view),900,450,1);
+assert(classicGeometry.cardHeight<=120);
+assert(classicGeometry.positions.size===holoGeometry.positions.size);
+card.config={map_layout:'holographic',animate_connections:false};
+assert(!holo.includes('fnc-map-pulse'));
+assert(!html.includes('fnc-holo-icon'));
+card.config={map_layout:'holographic',holographic_glow:false,holographic_grid:false};
+const minimal=card._mapHtml(view);
+assert(minimal.includes('fnc-map-page fnc-holographic"'));
+assert(!minimal.includes('fnc-holo-glow'));
+assert(!minimal.includes('class="fnc-holo-halo"'));
+assert(!minimal.includes('data-halo-edge='));
+assert(!minimal.includes('fnc-holo-grid'));
 card.config=undefined;
 assert(!html.includes('fnc-stats'));
 assert(!html.includes('Datenquelle:'));
@@ -221,7 +373,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -281,7 +433,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -351,7 +503,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -430,7 +582,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -496,7 +648,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -595,7 +747,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -646,7 +798,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
 vm.createContext(sandbox);
 const path=require('path');
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
-  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -740,7 +892,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
  CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
- const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);
@@ -824,7 +976,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
- const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative),'utf8');
+ const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
 vm.runInContext(source,sandbox);

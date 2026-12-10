@@ -30,3 +30,24 @@ This is an **initial independent frontend implementation**, not a byte-for-byte 
 ## Current-device filtering (PR #48 update)
 
 The existing read-only `topology_view` response now exposes the already-computed `known_host` flag from the internal graph. The card renders only `known_host: true` nodes and only links whose endpoints both occur in that current-host list. Saved LLDP/FDB-only identities are not shown as current devices. Component positions are grouped by reported device type; no graph traversal or physical topology inference runs in the frontend. The card does not remove Home Assistant device-registry entries or delete historical evidence.
+
+## Optional holographic map layout
+
+The existing card editor offers Classic (default) and Holographic / 3D independently of the card design. Optional YAML:
+
+```yaml
+map_layout: holographic
+holographic_glow: true
+holographic_grid: true
+animate_connections: true
+```
+
+The isometric SVG symbols represent device categories, not exact hardware models. Connection animation is decorative, not a measured traffic rate. Existing backend relationships, details, zoom, and history are unchanged. The classic mode remains available for existing configurations.
+
+The holographic overview also supports independent switches `holographic_legend`, `holographic_status`, `holographic_summary` and `holographic_traffic` (all default true). Status counts describe the last published device online observations. Internet, SNMP and AVM refresh status and aggregate traffic are explicitly unknown/unavailable until a verified data source is connected. No additional polling is performed.
+
+In the holographic layout, a solid cyan line represents a backend-reported `medium: lan` and a dashed amber line represents `medium: wlan`, in both overview and component detail. Edges with missing or unknown medium are not drawn; device visibility and backend layout rows are unchanged. Evidence remains available in the link tooltip; a LAN line does not by itself prove direct physical cabling. Classic layout keeps its existing evidence-based styling.
+
+### Responsive holografische Übersicht
+
+Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst. Die vier optionalen Informationsfelder bleiben bei ausreichendem Platz in den Ecken. Wenn eine Überlagerung mit der Zeichnung oder anderen Feldern nicht sicher vermeidbar ist, werden stattdessen kompakte aufklappbare Bedienelemente an den vier Ecken der Karte angezeigt. Im kompakten Modus können alle vier Informationsfelder unabhängig voneinander geöffnet und geschlossen werden; mehrere dürfen gleichzeitig geöffnet sein. Der Öffnungszustand bleibt bei Datenaktualisierungen im kompakten Modus erhalten. Die manuelle Zoomsteuerung bleibt verfügbar. Die klassische Karte und die Backend-Topologie bleiben unverändert.

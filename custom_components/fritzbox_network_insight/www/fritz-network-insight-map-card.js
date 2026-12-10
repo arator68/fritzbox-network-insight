@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js";
-import networkCenterEn from "./translations/en.js";
+import networkCenterDe from "./translations/de.js?v=117-medium1";
+import networkCenterEn from "./translations/en.js?v=117-medium1";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -11,8 +11,8 @@ function networkCenterText(hass,key,params={}){
 /* Network Insight – Network Center view. Read-only; no topology inference. */
 class FritzNetworkInsightMapCard extends HTMLElement {
   static getConfigElement(){return document.createElement("fritz-network-insight-map-card-editor");}
-  static getStubConfig(){return {design:"modern-dark",height:620,animate_connections:true};}
-  setConfig(config){const previousEntry=this.config?.entry_id;this.config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",height:620,animate_connections:true,...config};if(!this._stateInitialized){this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();this._selectedComponent=null;this._mapZoom=1;this._mapAutoFit=false;this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;}else if(previousEntry!==this.config.entry_id){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();this._closeMap(false);this._selectedComponent=null;this._selectedDevice=null;this._deviceReturn=null;if(this._active){this._unsubscribe();this.render();this._subscribe();}}}
+  static getStubConfig(){return {design:"modern-dark",map_layout:"classic",holographic_glow:true,holographic_grid:true,holographic_legend:true,holographic_status:true,holographic_summary:true,holographic_traffic:true,height:620,animate_connections:true};}
+  setConfig(config){const previousEntry=this.config?.entry_id;this.config={title:"Network Center",theme:"auto",design:"modern-dark",map_layout:"classic",holographic_glow:true,holographic_grid:true,holographic_legend:true,holographic_status:true,holographic_summary:true,holographic_traffic:true,heading_color:"",background_color:"",height:620,animate_connections:true,...config};if(!this._stateInitialized){this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();this._selectedComponent=null;this._mapZoom=1;this._mapAutoFit=false;this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;}else if(previousEntry!==this.config.entry_id){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();this._closeMap(false);this._selectedComponent=null;this._selectedDevice=null;this._deviceReturn=null;if(this._active){this._unsubscribe();this.render();this._subscribe();}}}
   connectedCallback(){this._active=true;this._fontListener=()=>this._scheduleGroupMeasure();document.fonts?.addEventListener("loadingdone",this._fontListener);this._observeGroupWidths();this._subscribe();}
   disconnectedCallback(){this._active=false;this._unsubscribe();document.fonts?.removeEventListener("loadingdone",this._fontListener);this._closeMap(false);this._mapDialog?.remove();this._mapDialog=null;this._mapMarkup=null;this._stopMapResize();this._stopGroupResize();}
   set hass(hass){
@@ -104,11 +104,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     // Pure visual layout: preserve every row and node supplied by Python.
     const count=Math.max(1,...rows.map(row=>row.length));
     const levels=Math.max(1,rows.length);
-    const padding=12, minGap=16, minWidth=168, minHeight=88, minLevelGap=24;
+    const holo=this.config?.map_layout==="holographic";
+    const padding=12, minGap=16, minWidth=168, minHeight=holo?158:88, minLevelGap=holo?28:24;
     const width=Math.max(Math.floor(availableWidth)||0,2*padding+count*minWidth+(count-1)*minGap);
     const height=Math.max(Math.floor(availableHeight)||0,2*padding+levels*minHeight+(levels-1)*minLevelGap);
     const cardWidth=Math.min(300,Math.max(minWidth,(width-2*padding-(count-1)*minGap)/count));
-    const cardHeight=Math.min(120,Math.max(minHeight,(height-2*padding-(levels-1)*minLevelGap)/levels));
+    const cardHeight=Math.min(holo?184:120,Math.max(minHeight,(height-2*padding-(levels-1)*minLevelGap)/levels));
     const levelGap=levels>1?Math.max(minLevelGap,Math.min(96,(height-2*padding-levels*cardHeight)/(levels-1))):0;
     const usedHeight=levels*cardHeight+(levels-1)*levelGap;
     const top=(height-usedHeight)/2;
@@ -152,7 +153,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       next+=size;
     }
     const levels=1+deviceRows.length;
-    const levelGap=48,cardHeight=cardWidth>=240?100:116;
+    const holo=this.config?.map_layout==="holographic";
+    const levelGap=48,cardHeight=holo?166:cardWidth>=240?100:116;
     const used=levels*cardHeight+Math.max(0,levels-1)*levelGap;
     const height=Math.max(Math.floor(availableHeight)||0,used+2*padding);
     const top=padding;
@@ -187,6 +189,43 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       : this._mapGeometry(graph.rows,width,height,zoom);
   }
   _mapPath(edge,geometry){
+    const base=this._mapCardPath(edge,geometry);
+    if(!base||this.config?.map_layout!=="holographic")return base;
+    const anchors=geometry.platformAnchors;
+    if(!anchors)return base;
+    const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
+    if(!p||!q)return base;
+    let first=edge.source,last=edge.target;
+    if(geometry.detailRoot&&(first===geometry.detailRoot||last===geometry.detailRoot)){
+      if(last===geometry.detailRoot)[first,last]=[last,first];
+    }else if(p.y>q.y||(p.y===q.y&&p.x>q.x))[first,last]=[last,first];
+    const a=anchors.get(first),b=anchors.get(last);
+    if(!a||!b)return base;
+    const sameRow=p.y===q.y;
+    // Use side rims on horizontal links; front/back rims for vertical links.
+    const from=sameRow?a.right:a.front,to=sameRow?b.left:b.back;
+    const start=base.match(/^M ([\d.eE+\-]+) ([\d.eE+\-]+)/);
+    if(!start)return base;
+    return 'M '+from.x+' '+from.y+' L '+start[1]+' '+start[2]+base.slice(start[0].length)+' L '+to.x+' '+to.y;
+  }
+  _measurePlatformAnchors(canvas,zoom){
+    const anchors=new Map();
+    if(!canvas?.getBoundingClientRect||!Number.isFinite(zoom)||zoom<=0)return anchors;
+    const origin=canvas.getBoundingClientRect();
+    for(const node of canvas.querySelectorAll("[data-map-node]")){
+      const rim=node.querySelector?.("[data-holo-rim]");
+      const matrix=rim?.getScreenCTM?.();
+      if(!matrix)continue;
+      // The ellipse belongs to the existing category illustration.
+      // getScreenCTM includes the SVG aspect ratio, actual label height and zoom.
+      const point=(x,y)=>({x:(matrix.a*x+matrix.c*y+matrix.e-origin.left)/zoom,
+        y:(matrix.b*x+matrix.d*y+matrix.f-origin.top)/zoom});
+      const a={front:point(80,89),back:point(80,61),left:point(7,75),right:point(153,75)};
+      if(Object.values(a).every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))anchors.set(node.dataset.mapNode,a);
+    }
+    return anchors;
+  }
+  _mapCardPath(edge,geometry){
     const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
     if(!p||!q)return "";
     const h=geometry.cardHeight;
@@ -220,7 +259,70 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     // Never enlarge a map automatically or change its supplied relationships.
     return Math.min(1,width/geometry.width,height/geometry.height);
   }
+  _placeHolographicPanels(root){
+    const frame=root?.querySelector?.(".fnc-map-frame");
+    if(!frame)return;
+    const graph=this._mapGraph(this._view());
+    if(!graph||this._selectedComponent)return;
+    const width=frame.clientWidth,height=frame.clientHeight;
+    if(!width||!height)return;
+    const panels=Array.from(frame.querySelectorAll("[data-holo-panel]"));
+    const disclosures=Array.from(frame.querySelectorAll(".fnc-holo-disclosure"));
+    const wasCompact=frame.classList.contains("fnc-holo-compact");
+    const expanded=new Set(wasCompact?disclosures.filter(d=>d.open).map(d=>d.dataset.holoKey):[]);
+    const gap=12;
+    // Measure the intended overlay layout, not the stretched normal-flow panels.
+    // The frame retains its allocated size in either mode.
+    frame.classList.remove("fnc-holo-compact");
+    frame.classList.add("fnc-holo-overlays");
+    for(const d of disclosures)d.open=true;
+    const viewport=frame.querySelector(".fnc-map-scroll");
+    const w=viewport?.clientWidth||width,h=viewport?.clientHeight||height;
+    const geometry=this._graphGeometry(graph,w,h,1);
+    const scale=this._mapAutoFit?this._autoFitScale(geometry,w,h):(this._mapZoom||1);
+    const drawingWidth=geometry.width*scale,drawingHeight=geometry.height*scale;
+    const dx=Math.max(0,(w-drawingWidth)/2);
+    const boxes=Array.from(geometry.positions.values());
+    const rowBounds=(ids)=>{
+      const row=ids.map(id=>geometry.positions.get(id)).filter(Boolean);
+      if(!row.length)return null;
+      return {left:Math.min(...row.map(p=>dx+(p.x-geometry.cardWidth/2)*scale)),
+        right:Math.max(...row.map(p=>dx+(p.x+geometry.cardWidth/2)*scale)),
+        top:Math.min(...row.map(p=>p.y*scale)),
+        bottom:Math.max(...row.map(p=>(p.y+geometry.cardHeight)*scale))};
+    };
+    const upper=rowBounds(graph.rows[0]||[]),lower=rowBounds(graph.rows[graph.rows.length-1]||[]);
+    const occupied=[];
+    const safe=drawingWidth<=w+.5&&drawingHeight<=h+.5&&upper&&lower&&panels.every(panel=>{
+      const key=panel.dataset.holoPanel;
+      const top=key==="holo_legend"||key==="holo_status";
+      const left=key==="holo_legend"||key==="holo_summary";
+      const c=top?upper:lower;
+      const pw=panel.offsetWidth,ph=panel.offsetHeight;
+      if(!pw||!ph)return false;
+      const x=left?gap:w-gap-pw,y=top?gap:h-gap-ph;
+      if(x<gap||y<gap||x+pw>w-gap+.5||y+ph>h-gap+.5)return false;
+      if(occupied.some(b=>x<b.x+b.w+gap&&x+pw+gap>b.x&&y<b.y+b.h+gap&&y+ph+gap>b.y))return false;
+      occupied.push({x,y,w:pw,h:ph});
+      // A corner panel must stay alongside the first or last row, outside
+      // its horizontal extent and outside the inter-row connection corridors.
+      if(top?y+ph>c.bottom:y<c.top)return false;
+      if(left?x+pw+gap>c.left:x-gap<c.right)return false;
+      return boxes.every(p=>x+pw+gap<=dx+(p.x-geometry.cardWidth/2)*scale||x-gap>=dx+(p.x+geometry.cardWidth/2)*scale||y+ph<=p.y*scale||y>= (p.y+geometry.cardHeight)*scale);
+    });
+    frame.classList.toggle("fnc-holo-overlays",Boolean(safe));
+    frame.classList.toggle("fnc-holo-compact",!safe);
+    if(!safe){
+      // Popups are bounded by the map itself, not the browser viewport.
+      frame.style?.setProperty("--fnc-holo-popup-width",Math.max(1,width-16)+"px");
+      frame.style?.setProperty("--fnc-holo-popup-height",Math.max(1,height-100)+"px");
+      // A transition from full overlays always starts with closed controls.
+      // Subsequent refits preserve the explicitly opened compact panel.
+      for(const d of disclosures)d.open=expanded.has(d.dataset.holoKey);
+    }
+  }
   _fitMap(root){
+    this._placeHolographicPanels(root);
     const viewport=root?.querySelector?.(".fnc-map-scroll");
     const stage=viewport?.querySelector?.(".fnc-map-stage");
     const canvas=stage?.querySelector?.(".fnc-map-canvas");
@@ -245,9 +347,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       Object.assign(node.style,{left:(p.x-geometry.cardWidth/2)+"px",top:p.y+"px",
         width:geometry.cardWidth+"px",height:geometry.cardHeight+"px",fontSize:geometry.fontSize+"px"});
     }
+    if(this.config?.map_layout==="holographic")geometry.platformAnchors=this._measurePlatformAnchors(canvas,zoom);
     for(const path of canvas.querySelectorAll("[data-edge-index]")){
       const edge=graph.edges[Number(path.dataset.edgeIndex)];
-      if(edge)path.setAttribute("d",this._mapPath(edge,geometry));
+      if(edge){const next=this._mapPath(edge,geometry);if(path.getAttribute?.("d")!==next)path.setAttribute("d",next);}
+    }
+    if(this.config?.map_layout==="holographic"){
+      for(const halo of canvas.querySelectorAll("[data-halo-edge]")){
+        const edge=graph.edges[Number(halo.dataset.haloEdge)];
+        if(edge){const next=this._mapPath(edge,geometry);if(halo.getAttribute?.("d")!==next)halo.setAttribute("d",next);}
+      }
+      if(this.config?.animate_connections!==false)this._prepareMapMotion(canvas);
     }
     const label=root.querySelector("[data-zoom-label]");
     if(label)label.textContent=Math.round((this._mapZoom||1)*100)+" %";
@@ -259,7 +369,57 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(fit)fit.setAttribute("aria-pressed",String(Boolean(this._mapAutoFit)));
     if(this._mapAutoFit){viewport.scrollLeft=0;viewport.scrollTop=0;}
   }
+  _prepareMapMotion(canvas){
+    // Read SVG geometry once per changed path, never during an animation frame.
+    const paths=new Map(Array.from(canvas.querySelectorAll("[data-edge-index]"),p=>[String(p.dataset.edgeIndex),p]));
+    for(const pulse of canvas.querySelectorAll("[data-motion-edge]")){
+      const path=paths.get(String(pulse.dataset.motionEdge));
+      if(!path?.getTotalLength||!path?.getPointAtLength||!pulse.animate)continue;
+      const shape=path.getAttribute("d");
+      if(!shape||pulse.dataset.motionPath===shape)continue;
+      pulse._fniMotion?.cancel();
+      let length;
+      try{length=path.getTotalLength();}catch(e){continue;}
+      if(!Number.isFinite(length)||length<=0)continue;
+      const frames=[];
+      // 120 discrete positions per four seconds, no timer or frame loop.
+      for(let i=0;i<=120;i++){
+        const point=path.getPointAtLength(length*i/120);
+        frames.push({offset:i/120,transform:"translate3d("+point.x.toFixed(2)+"px,"+point.y.toFixed(2)+"px,0)",easing:"steps(1,end)"});
+      }
+      pulse._fniMotion=pulse.animate(frames,{duration:4000,iterations:Infinity,delay:-Number(pulse.dataset.motionEdge)*190});
+      pulse.dataset.motionPath=shape;
+      pulse.style.visibility="visible";
+    }
+    this._mapMotionCanvas=canvas;
+    if(!this._mapMotionVisibility){
+      this._mapMotionVisibility=()=>{
+        const hidden=this.ownerDocument?.hidden||this.ownerDocument?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        for(const pulse of this._mapMotionCanvas?.querySelectorAll?.("[data-motion-edge]")||[]){
+          if(hidden)pulse._fniMotion?.pause();else pulse._fniMotion?.play();
+        }
+      };
+      this.ownerDocument?.addEventListener?.("visibilitychange",this._mapMotionVisibility);
+      this._mapMotionPreference=this.ownerDocument?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)");
+      this._mapMotionPreference?.addEventListener?.("change",this._mapMotionVisibility);
+    }
+    this._mapMotionVisibility();
+  }
+  _stopMapMotion(){
+    for(const pulse of this._mapMotionCanvas?.querySelectorAll?.("[data-motion-edge]")||[]){
+      pulse._fniMotion?.cancel();
+      pulse._fniMotion=null;
+      delete pulse.dataset.motionPath;
+      pulse.style.visibility="hidden";
+    }
+    this._mapMotionCanvas=null;
+    this.ownerDocument?.removeEventListener?.("visibilitychange",this._mapMotionVisibility);
+    this._mapMotionPreference?.removeEventListener?.("change",this._mapMotionVisibility);
+    this._mapMotionPreference=null;
+    this._mapMotionVisibility=null;
+  }
   _stopMapResize(){
+    this._stopMapMotion();
     this._mapResizeObserver?.disconnect();
     this._mapResizeObserver=null;
     this._mapResizeTarget=null;
@@ -356,6 +516,55 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const diagnosis=diagnostic.length?'<details class="fnc-info-section fnc-info-diagnostics" data-info-diagnostics'+(this._infoDiagnosticsOpen?' open':'')+'><summary>'+esc(t("diagnostics"))+'</summary><dl>'+diagnostic.join("")+'</dl></details>':"";
     return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(n.name)+'</h2>'+statusHtml+'</div><div class="fnc-info-grid">'+section(t("network"),basic)+section(t("identity"),identity)+section(t("connection"),connection)+section(t("wlan"),radio)+section(t("lan"),lan)+'</div>'+diagnosis+'</div></div>';
   }
+  _holographicIcon(kind){
+    // Illustrative category symbols, not model-specific hardware or live LEDs.
+    const platform='<ellipse cx="80" cy="79" rx="76" ry="15" fill="#082336" stroke="#226b8b"/><ellipse data-holo-rim="" cx="80" cy="75" rx="73" ry="14" fill="#0b293e" stroke="currentColor" stroke-width="1.5"/><ellipse cx="80" cy="75" rx="54" ry="10" fill="none" stroke="currentColor" opacity=".55"/><ellipse cx="80" cy="75" rx="41" ry="7" fill="#159fc322" stroke="#269cb766"/><circle cx="80" cy="89" r="2" fill="currentColor"/>';
+    const router='<path d="M37 44L108 35 133 50 61 61Z" fill="#b9dbe5" stroke="#effcff"/><path d="M37 44L61 61 61 70 37 53Z" fill="#55798d"/><path d="M61 61L133 50 133 59 61 70Z" fill="#234c62" stroke="#6ca5bf"/><path d="M43 40L42 18M113 36L113 12" stroke="#97c9dc" stroke-width="4" stroke-linecap="round"/><path d="M51 46L112 39" stroke="#24718e" stroke-width="3"/><path d="M68 63L75 62 M81 61L88 60 M94 59L101 58" stroke="#7ee8fc" stroke-width="1.5"/>';
+    const switchBody='<path d="M26 39L112 29 139 43 53 54Z" fill="#4a718b" stroke="#8bd3f4"/><path d="M26 39L53 54 53 68 26 53Z" fill="#132f46" stroke="#5d9bb8"/><path d="M53 54L139 43 139 57 53 68Z" fill="#102331" stroke="#84bfd6"/>'+Array.from({length:8},(_,i)=>'<path d="M'+(59+i*9)+' '+(55-i*1.15)+' l6 -.8 v7 l-6 .8z" fill="#08101a" stroke="#88aaba" stroke-width=".8"/>').join("");
+    const radio='<path d="M60 25L83 18 98 28 98 65 75 73 60 63Z" fill="#7294a6" stroke="#c6edf5"/><path d="M60 25L75 35 98 28 83 18Z" fill="#ddf3f5"/><path d="M75 35L98 28 98 65 75 73Z" fill="#294a60"/><path d="M60 25L75 35 75 73 60 63Z" fill="#a2c2d0"/><path d="M81 42L92 39M81 47L92 44" stroke="#739aa9"/><circle cx="87" cy="58" r="1.5" fill="currentColor"/>';
+    const waves='<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".8"><path d="M61 12Q80 -3 99 12"/><path d="M67 17Q80 7 93 17"/><path d="M74 22Q80 17 86 22"/></g>';
+    const device='<path d="M55 22L103 34 103 65 55 53Z" fill="#375d74" stroke="#94d5e6"/><path d="M60 27L98 37 98 58 60 48Z" fill="#0d273a" stroke="#6ab7d2"/><path d="M78 59V69L64 72 92 75" fill="none" stroke="#9ac8da" stroke-width="2"/>';
+    const body=kind==="router"?router:kind==="switch"?switchBody:kind==="repeater"||kind==="access_point"?radio+waves:device;
+    // Layered translucent outlines provide a static halo without SVG/CSS filters.
+    const halo=this.config?.holographic_glow!==false?'<g class="fnc-holo-halo" fill="none" stroke="currentColor" pointer-events="none"><ellipse cx="80" cy="75" rx="76" ry="17" stroke-width="9" opacity=".045"/><ellipse cx="80" cy="75" rx="75" ry="16" stroke-width="6" opacity=".10"/><ellipse cx="80" cy="75" rx="74" ry="15" stroke-width="3" opacity=".24"/><ellipse cx="80" cy="44" rx="48" ry="32" fill="currentColor" stroke="none" opacity=".035"/><ellipse cx="80" cy="44" rx="38" ry="26" fill="currentColor" stroke="none" opacity=".045"/></g>':"";
+    return '<svg class="fnc-holo-icon" viewBox="0 0 160 96" aria-hidden="true" focusable="false">'+halo+platform+body+'</svg>';
+  }
+  _holographicPanels(view){
+    const t=k=>this._esc(this._t(k)),esc=v=>this._esc(v);
+    const enabled=k=>this.config?.[k]!==false;
+    const panel=(name,body)=>'<details class="fnc-holo-disclosure" data-holo-key="'+name+'"><summary>'+t(name)+'</summary><section class="fnc-holo-panel" data-holo-panel="'+name+'"><h4>'+t(name)+'</h4>'+body+'</section></details>';
+    const item=(icon,label)=>'<div class="fnc-holo-legend-item">'+icon+'<span>'+t(label)+'</span></div>';
+    const legend=enabled("holographic_legend")?panel("holo_legend",
+      '<div class="fnc-holo-legend">'+
+      ["router","switch","repeater","access_point"].map(kind=>item(this._holographicIcon(kind),kind)).join("")+
+      item('<i class="fnc-holo-line lan"></i>',"holo_lan")+
+      item('<i class="fnc-holo-line wlan"></i>',"holo_wlan")+'</div>'):"";
+    const stateRow=(label,state,value)=>'<div class="fnc-holo-state"><i class="'+state+'"></i><span>'+t(label)+'</span><strong>'+esc(value)+'</strong></div>';
+    const reachability=(label,kinds)=>{
+      const nodes=view.components.filter(n=>kinds.includes(n.kind));
+      const online=nodes.filter(n=>n.online===true).length;
+      const offline=nodes.filter(n=>n.online===false).length;
+      const state=!nodes.length||online+offline<nodes.length?"unknown":offline===0?"ok":online===0?"offline":"warning";
+      return stateRow(label,state,nodes.length?online+" / "+nodes.length:t("holo_unknown"));
+    };
+    const health=enabled("holographic_status")?panel("holo_status",
+      stateRow("holo_internet","unknown",t("holo_unknown"))+
+      reachability("holo_router_reach",["router"])+
+      reachability("holo_mesh_reach",["repeater","access_point"])+
+      reachability("holo_switch_reach",["switch"])+
+      stateRow("holo_snmp","unknown",t("holo_unknown"))+
+      stateRow("holo_avm","unknown",t("holo_unknown"))+
+      '<small>'+t("holo_status_note")+'</small>'):"";
+    const stats=view.stats||{};
+    const value=k=>Number.isInteger(stats[k])&&stats[k]>=0?stats[k]:t("holo_unknown");
+    const endDevices=Number.isInteger(stats.total)&&Number.isInteger(stats.components)&&stats.total>=stats.components&&stats.components>=0?stats.total-stats.components:t("holo_unknown");
+    const summary=enabled("holographic_summary")?panel("holo_summary",
+      '<div class="fnc-holo-summary">'+[["holo_components",value("components")],["holo_end_devices",endDevices],["online",value("online")],["offline",value("offline")]].map(([label,v])=>'<div><strong>'+esc(v)+'</strong><small>'+t(label)+'</small></div>').join("")+'</div>'):"";
+    const traffic=enabled("holographic_traffic")?panel("holo_traffic",
+      '<div class="fnc-holo-traffic"><span>↓ RX <strong>—</strong></span><span>↑ TX <strong>—</strong></span></div><small>'+t("holo_traffic_note")+'</small>'):"";
+    return {top:legend||health?'<div class="fnc-holo-panels fnc-holo-top">'+legend+health+'</div>':"",
+      bottom:summary||traffic?'<div class="fnc-holo-panels fnc-holo-bottom">'+summary+traffic+'</div>':""};
+  }
   _mapHtml(view){
     if(this._selectedDevice)return this._deviceInfoHtml(view);
     const esc=v=>this._esc(v),t=(k,p)=>esc(this._t(k,p)),{groupInfo}=view;
@@ -363,6 +572,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const graph=this._mapGraph(view);
     const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>'+t("back_overview")+'</button><h3>'+esc(selected.name)+' · '+t("assigned")+'</h3>':'<h3>'+t("topology_heading")+'</h3>';
     if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-tools">'+heading+'</div><p>'+t("missing_details")+'</p></div>';
+    const holographic=this.config?.map_layout==="holographic";
     const geometry=this._graphGeometry(graph,900,450,1);
     const zoom=this._mapZoom||1;
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
@@ -376,18 +586,31 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const signal=component?'':this._signalIcon(n);
       const detail=component?'<small>'+t(g.device_count===1?"device_count":"devices_count",{count:g.device_count})+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
       const displayName=component&&!isSelected?esc(n.name):esc(n.name).replace(/([.-])/g,"$1<wbr>");
-      return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●")+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
+       const icon=holographic?this._holographicIcon(n.kind):({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●");
+       const state=holographic?' data-holo-status="'+(n.online===true?"online":n.online===false?"offline":"unknown")+'"':"";
+      return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+state+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+icon+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
     const animateConnections=this.config?.animate_connections!==false;
     const line=(e,index)=>{
       const path=this._mapPath(e,geometry);
       if(!path)return "";
-      const kind=e.physical_link_confirmed?"confirmed":"reported";
+      // The backend owns both endpoints and the connection medium.
+      // Evidence is retained in the tooltip; reported LAN is still LAN.
+      if(holographic&&e.medium!=="lan"&&e.medium!=="wlan")return "";
+      const kind=holographic?e.medium:(e.physical_link_confirmed?"confirmed":"reported");
       const base='<path class="'+kind+'" data-edge-index="'+index+'" d="'+path+'"><title>'+esc(e.evidence)+'</title></path>';
-      return base+(animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
+      const halo=holographic&&this.config?.holographic_glow!==false?'<path class="fnc-holo-edge-halo '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/><path class="fnc-holo-edge-halo inner '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/>':"";
+      return halo+base+(!holographic&&animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
     };
-    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div><div class="fnc-map-scroll" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+graph.edges.map(line).join("")+'</svg>'+graph.nodes.map(node).join("")+'</div></div></div>'+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
-    return '<div class="fnc-map-page">'+content+'</div>';
+    const pulses=holographic&&animateConnections?graph.edges.map((e,index)=>{
+      if(e.medium!=="lan"&&e.medium!=="wlan")return "";
+      const path=this._mapPath(e,geometry);
+      if(!path)return "";
+      return '<span class="fnc-holo-motion '+e.medium+'" data-motion-edge="'+index+'" aria-hidden="true"></span>';
+    }).join(""):"";
+    const panels=holographic&&!selected?this._holographicPanels(view):{top:"",bottom:""};
+    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div>'+(panels.top||panels.bottom?'<div class="fnc-map-frame">':'')+panels.top+'<div class="fnc-map-scroll" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+graph.edges.map(line).join("")+'</svg>'+pulses+graph.nodes.map(node).join("")+'</div></div></div>'+panels.bottom+(panels.top||panels.bottom?'</div>':'')+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
+    return '<div class="fnc-map-page'+(holographic?' fnc-holographic'+(this.config.holographic_glow!==false?' fnc-holo-glow':'')+(this.config.holographic_grid!==false?' fnc-holo-grid':''):'')+'">'+content+'</div>';
   }
   _openMap(deviceId=null){
     if(!this._data||this._standaloneMap)return;
@@ -420,7 +643,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._deviceReturn=null;
     this._infoDiagnosticsOpen=false;
     this._mapZoom=1;
-    this._mapAutoFit=false;
+    this._mapAutoFit=deviceId===null&&this.config?.map_layout==="holographic";
     this._mapSessionOpen=true;
     dialog.className="fnc-map-dialog"+(this._mapDirectDevice?" fnc-direct-device-dialog":"");
     this._localizeDialogHeader(dialog);
@@ -475,7 +698,14 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const left=content.scrollLeft,top=content.scrollTop;
     const mapScroll=content.querySelector(".fnc-map-scroll");
     const graphLeft=mapScroll?.scrollLeft||0,graphTop=mapScroll?.scrollTop||0;
+    const oldFrame=content.querySelector(".fnc-map-frame.fnc-holo-compact");
+    const openPanels=oldFrame?Array.from(oldFrame.querySelectorAll(".fnc-holo-disclosure[open]")).map(d=>d.dataset.holoKey):[];
     content.innerHTML=markup;
+    const newFrame=content.querySelector(".fnc-map-frame");
+    if(oldFrame&&newFrame){
+      newFrame.classList.add("fnc-holo-compact");
+      for(const d of newFrame.querySelectorAll(".fnc-holo-disclosure"))d.open=openPanels.includes(d.dataset.holoKey);
+    }
     this._mapMarkup=markup;
     this._bindMapClicks(content);
     this._bindDeviceClicks(content);
@@ -489,7 +719,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._selectedDevice=null;
     this._deviceReturn=null;
     this._mapZoom=1;
-    this._mapAutoFit=false;
+    this._mapAutoFit=!id&&this.config?.map_layout==="holographic";
     const viewport=(this._mapDialog?.open?this._mapDialog:this._overviewRoot)?.querySelector(".fnc-map-scroll");
     if(viewport){viewport.scrollLeft=0;viewport.scrollTop=0;}
     if(this._mapDialog?.open){this._syncMapDialog(this._view());this._applyPalette();}
@@ -505,6 +735,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   _openMapDevice(id){
     if(this._selectedDevice)return;
     const root=this._deviceMapRoot();
+    this._placeHolographicPanels(root);
     const viewport=root?.querySelector(".fnc-map-scroll");
     this._deviceReturn={left:viewport?.scrollLeft||0,top:viewport?.scrollTop||0,
       zoom:this._mapZoom||1,autoFit:Boolean(this._mapAutoFit),component:this._selectedComponent};
@@ -543,7 +774,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     force(".fnc-card,.fnc-wrap,.fnc-map-dialog",{"background-color":palette.background,color:palette.text});
     force(".fnc-stat",{"background-color":palette.background,color:palette.text,"border-color":palette.border});
     force(".fnc-stat strong,.fnc-group-head b",{"color":palette.accent});
-    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node,.fnc-map-close,.fnc-map-back,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
+    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node:not([data-holo-status]),.fnc-map-close,.fnc-map-back,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
     force(".fnc-group-head strong,.fnc-device strong",{color:palette.text});
     force(".fnc-group-head small,.fnc-device small",{color:palette.text==="\x231f2937"?"#526277":"#a6bce1"});
     force(".fnc-wrap h2,.fnc-wrap h3",{"color":heading});
@@ -629,8 +860,11 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       '</div></ha-card><style>'+
       ':host{display:block;width:100%;min-width:0}.fnc-card{background:#161a20;color:#e7eaf0;border-radius:30px;overflow:hidden}.fnc-wrap{padding:14px;box-sizing:border-box;font-family:inherit}.fnc-wrap h2{font-size:22px;font-weight:500;margin:0 0 32px}.fnc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fnc-stat{border:1px solid #344052;border-radius:10px;padding:12px;min-height:75px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}.fnc-stat strong{font-size:26px;color:#03a9f4;line-height:1.1}.fnc-stat small{font-size:12px;color:#b8c8e0}.fnc-meta{display:flex;gap:12px;margin-top:12px;font-size:12px;color:#a8bde0}.fnc-actions{display:flex;justify-content:flex-end;margin:12px 0 10px}.fnc-map-toggle{background:#03a9f4;color:#071522;border:0;border-radius:9px;padding:12px 18px;cursor:pointer;font-weight:600}.fnc-controls{display:flex;gap:8px;margin:8px 0 16px}.fnc-search,.fnc-filter{background:#222c3a;border:1px solid #354357;border-radius:9px;color:#e7eaf0;padding:12px;font:inherit;box-sizing:border-box}.fnc-search{flex:1;min-width:0}.fnc-filter{width:135px}.fnc-wrap h3{font-size:12px;margin:16px 0 10px;font-weight:700}.fnc-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fnc-group-min-width,190px)),1fr));gap:8px}.fnc-group{min-width:0;align-self:start}.fnc-group-items{min-width:0;grid-template-columns:minmax(0,1fr)}.fnc-group-head{width:100%;min-height:72px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:4px;border:1px solid #344052;background:#222c3a;color:#e7eaf0;border-radius:10px;padding:12px;cursor:pointer}.fnc-group-head strong,.fnc-device strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fnc-group-head small,.fnc-device small{display:block;font-size:11px;color:#a6bce1;margin-top:5px}.fnc-group-head>span{min-width:0}.fnc-group-head b{color:#03a9f4;flex:none}.fnc-group-items{display:grid;gap:5px;padding-top:6px}.fnc-other,.fnc-unassigned{display:flex;flex-wrap:wrap;gap:8px}.fnc-device{display:flex;align-items:center;gap:8px;min-width:190px;max-width:100%;border:1px solid #344052;border-radius:9px;background:#222c3a;color:#e7eaf0;text-align:left;padding:10px;cursor:pointer}.fnc-group-items .fnc-device{width:100%;min-width:0}.fnc-device-text{min-width:0}.fnc-signal{flex:none;margin-left:auto;display:block}.fnc-dot{width:8px;height:8px;flex:none;background:#697383;border-radius:50%}.fnc-dot.on{background:#31cb8b}.fnc-wrap footer{font-size:11px;color:#a6bce1;margin-top:14px}.fnc-error{color:#ff9999}.fnc-info{padding:24px;border:1px solid #344052;border-radius:10px}@media(max-width:850px){.fnc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.fnc-controls{flex-wrap:wrap}.fnc-filter{width:100%}}'+
       '.fnc-exact-result{display:flex;flex-direction:column;gap:10px;min-width:300px;max-width:400px;width:100%;background:#222c3a;color:#f1f5f9;border:1px solid #394454;border-radius:10px;padding:12px;text-align:left;cursor:pointer;font:inherit}.fnc-exact-main{display:flex;align-items:center;gap:12px;min-width:0}.fnc-exact-text{min-width:0}.fnc-exact-text strong{display:block;font-size:14px;overflow-wrap:anywhere}.fnc-exact-text small{display:block;font-size:12px;color:#a6bce1;margin-top:4px}.fnc-exact-owner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #394454;padding-top:10px;font-size:12px;color:#a6bce1}.fnc-exact-owner strong{color:#f1f5f9;font-weight:600}'+
-      '.fnc-map-page{display:flex;flex-direction:column;gap:8px;min-width:0;box-sizing:border-box}.fnc-map-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none}.fnc-map-page .fnc-map-tools h3{margin:0;flex:1;min-width:160px}.fnc-map-page>h3{margin:0;flex:none}.fnc-map-zoom{display:flex;align-items:center;gap:6px;flex:none;font-size:12px}.fnc-map-back,.fnc-map-zoom button{min-width:44px;min-height:44px;border:1px solid #394454;border-radius:8px;background:#222a35;color:inherit;padding:5px 10px;font:inherit;cursor:pointer}.fnc-map-zoom button:disabled{opacity:.45;cursor:default}.fnc-map-zoom span{min-width:45px;text-align:center}.fnc-map-scroll{overflow:auto;width:100%;height:clamp(300px,65vh,760px);min-height:0;flex:none;box-sizing:border-box}.fnc-map-dialog-content>.fnc-map-page:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-map-page>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}@media(max-height:650px){.fnc-map-dialog-content .fnc-map-page{gap:5px}.fnc-map-dialog-content .fnc-map-dialog-content h3{margin:0}}.fnc-map-stage{position:relative;overflow:hidden;margin:0 auto;flex:none}.fnc-map-canvas{position:absolute;top:0;left:0;transform-origin:top left;margin:0}.fnc-map-zoom button[aria-pressed="true"]{outline:2px solid #03a9f4;outline-offset:-2px}.fnc-map-canvas>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.fnc-map-canvas path{fill:none;stroke:#7692ad;stroke-width:2}.fnc-map-canvas path.reported{stroke-dasharray:6 5}.fnc-map-canvas path.fnc-map-pulse{fill:none;stroke:#39e8ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:9 25;stroke-dashoffset:0;opacity:.98;animation:fnc-connection-flow 3.2s linear infinite}.fnc-map-canvas path.fnc-map-pulse.reported{stroke-dasharray:3 31;stroke-width:2.5}@keyframes fnc-connection-flow{to{stroke-dashoffset:-34}}@media(prefers-reduced-motion:reduce){.fnc-map-canvas path.fnc-map-pulse{display:none;animation:none}}.fnc-map-node{position:absolute;display:flex;align-items:center;gap:8px;text-align:left;background:#222c3a;color:#e7eaf0;border:1px solid #344052;border-radius:10px;padding:10px;box-sizing:border-box;cursor:pointer}.fnc-map-node>span:nth-child(2){min-width:0;flex:1}.fnc-map-node strong,.fnc-map-node small{display:block;overflow-wrap:anywhere;white-space:normal;line-height:1.18}.fnc-map-node strong{font-size:1em;font-weight:650}.fnc-map-node small{font-size:.82em;margin-top:4px}.fnc-map-icon{font-size:1.5em;flex:none}.fnc-map-node b{color:#03a9f4}.fnc-map-node.fnc-map-selected{outline:2px solid #03a9f4;outline-offset:-2px}.fnc-map-node.device .fnc-map-icon{color:#a6bce1}.fnc-map-node .fnc-signal{width:24px;flex-shrink:0}.fnc-map-node .fnc-map-device-status{display:flex;align-items:center;gap:6px;min-height:16px}.fnc-map-device-status .fnc-signal{height:16px;margin-left:auto}.fnc-map-back{flex:none}.fnc-device-info{height:auto!important;min-height:0}.fnc-info-body{width:100%;max-width:1060px;margin:0 auto;box-sizing:border-box}.fnc-info-title h2{margin:8px 0;font-size:22px;overflow-wrap:anywhere;min-width:0}.fnc-info-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 14px}.fnc-info-status{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:650;flex:none}.fnc-info-status.online{color:#2cc89a}.fnc-info-status.offline{color:#ff8b87}.fnc-info-status>span{width:9px;height:9px;background:currentColor;border-radius:50%}.fnc-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px;align-items:stretch}.fnc-info-section{border:1px solid #394454;border-radius:12px;padding:16px;background:#222a35;min-width:0;box-sizing:border-box}.fnc-info-section h3{margin:0 0 12px!important;font-size:15px!important}.fnc-info-section dl{margin:0}.fnc-info-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-top:1px solid #64748b55;font-size:13px}.fnc-info-row dt{flex:1;min-width:0;overflow-wrap:anywhere}.fnc-info-row dd{margin:0;flex:1;text-align:right;font-weight:600;min-width:0;overflow-wrap:anywhere}.fnc-info-signal{display:flex;align-items:center;gap:16px;padding:5px 0 14px}.fnc-info-signal dt,.fnc-info-metric dt{font-size:12px;opacity:.8}.fnc-info-signal dd{margin:5px 0 0;font-weight:650;font-size:24px;overflow-wrap:anywhere}.fnc-info-signal .fnc-signal{width:44px;height:30px}.fnc-info-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;border-top:1px solid #64748b55;padding-top:12px}.fnc-info-metric{padding:10px 0;min-width:0}.fnc-info-metric dd{margin:5px 0 0;font-size:20px;font-weight:650;overflow-wrap:anywhere}.fnc-info-diagnostics{margin-top:12px}.fnc-info-diagnostics summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-size:14px;font-weight:600}.fnc-info-diagnostics[open] summary{margin-bottom:8px}'+
+      '.fnc-map-page{display:flex;flex-direction:column;gap:8px;min-width:0;box-sizing:border-box}.fnc-map-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none}.fnc-map-page .fnc-map-tools h3{margin:0;flex:1;min-width:160px}.fnc-map-page>h3{margin:0;flex:none}.fnc-map-zoom{display:flex;align-items:center;gap:6px;flex:none;font-size:12px}.fnc-map-back,.fnc-map-zoom button{min-width:44px;min-height:44px;border:1px solid #394454;border-radius:8px;background:#222a35;color:inherit;padding:5px 10px;font:inherit;cursor:pointer}.fnc-map-zoom button:disabled{opacity:.45;cursor:default}.fnc-map-zoom span{min-width:45px;text-align:center}.fnc-map-scroll{overflow:auto;width:100%;height:clamp(300px,65vh,760px);min-height:0;flex:none;box-sizing:border-box}.fnc-map-dialog-content>.fnc-map-page:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-map-page>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}@media(max-height:650px){.fnc-map-dialog-content .fnc-map-page{gap:5px}.fnc-map-dialog-content .fnc-map-dialog-content h3{margin:0}}.fnc-map-stage{position:relative;overflow:hidden;margin:0 auto;flex:none}.fnc-map-canvas{position:absolute;top:0;left:0;transform-origin:top left;margin:0}.fnc-map-zoom button[aria-pressed="true"]{outline:2px solid #03a9f4;outline-offset:-2px}.fnc-map-canvas>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.fnc-map-canvas>svg>path{fill:none;stroke:#7692ad;stroke-width:2}.fnc-map-canvas>svg>path.reported{stroke-dasharray:6 5}.fnc-map-canvas>svg>path.fnc-map-pulse{fill:none;stroke:#39e8ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:9 25;stroke-dashoffset:0;opacity:.98;animation:fnc-connection-flow 3.2s linear infinite}.fnc-map-canvas>svg>path.fnc-map-pulse.reported{stroke-dasharray:3 31;stroke-width:2.5}@keyframes fnc-connection-flow{to{stroke-dashoffset:-34}}@media(prefers-reduced-motion:reduce){.fnc-map-canvas>svg>path.fnc-map-pulse{display:none;animation:none}}.fnc-map-node{position:absolute;display:flex;align-items:center;gap:8px;text-align:left;background:#222c3a;color:#e7eaf0;border:1px solid #344052;border-radius:10px;padding:10px;box-sizing:border-box;cursor:pointer}.fnc-map-node>span:nth-child(2){min-width:0;flex:1}.fnc-map-node strong,.fnc-map-node small{display:block;overflow-wrap:anywhere;white-space:normal;line-height:1.18}.fnc-map-node strong{font-size:1em;font-weight:650}.fnc-map-node small{font-size:.82em;margin-top:4px}.fnc-map-icon{font-size:1.5em;flex:none}.fnc-map-node b{color:#03a9f4}.fnc-map-node.fnc-map-selected{outline:2px solid #03a9f4;outline-offset:-2px}.fnc-map-node.device .fnc-map-icon{color:#a6bce1}.fnc-map-node .fnc-signal{width:24px;flex-shrink:0}.fnc-map-node .fnc-map-device-status{display:flex;align-items:center;gap:6px;min-height:16px}.fnc-map-device-status .fnc-signal{height:16px;margin-left:auto}.fnc-map-back{flex:none}.fnc-device-info{height:auto!important;min-height:0}.fnc-info-body{width:100%;max-width:1060px;margin:0 auto;box-sizing:border-box}.fnc-info-title h2{margin:8px 0;font-size:22px;overflow-wrap:anywhere;min-width:0}.fnc-info-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 14px}.fnc-info-status{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:650;flex:none}.fnc-info-status.online{color:#2cc89a}.fnc-info-status.offline{color:#ff8b87}.fnc-info-status>span{width:9px;height:9px;background:currentColor;border-radius:50%}.fnc-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px;align-items:stretch}.fnc-info-section{border:1px solid #394454;border-radius:12px;padding:16px;background:#222a35;min-width:0;box-sizing:border-box}.fnc-info-section h3{margin:0 0 12px!important;font-size:15px!important}.fnc-info-section dl{margin:0}.fnc-info-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-top:1px solid #64748b55;font-size:13px}.fnc-info-row dt{flex:1;min-width:0;overflow-wrap:anywhere}.fnc-info-row dd{margin:0;flex:1;text-align:right;font-weight:600;min-width:0;overflow-wrap:anywhere}.fnc-info-signal{display:flex;align-items:center;gap:16px;padding:5px 0 14px}.fnc-info-signal dt,.fnc-info-metric dt{font-size:12px;opacity:.8}.fnc-info-signal dd{margin:5px 0 0;font-weight:650;font-size:24px;overflow-wrap:anywhere}.fnc-info-signal .fnc-signal{width:44px;height:30px}.fnc-info-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;border-top:1px solid #64748b55;padding-top:12px}.fnc-info-metric{padding:10px 0;min-width:0}.fnc-info-metric dd{margin:5px 0 0;font-size:20px;font-weight:650;overflow-wrap:anywhere}.fnc-info-diagnostics{margin-top:12px}.fnc-info-diagnostics summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-size:14px;font-weight:600}.fnc-info-diagnostics[open] summary{margin-bottom:8px}'+
       '.fnc-map-dialog{position:fixed;inset:0;margin:auto;padding:0;width:94vw;height:90vh;height:90dvh;max-width:none;max-height:none;box-sizing:border-box;border:1px solid #394454;border-radius:14px;background:#171b22;color:#f1f5f9;overflow:hidden}.fnc-map-dialog.fnc-direct-device-dialog{width:min(94vw,920px);height:fit-content;max-height:90vh;max-height:90dvh}.fnc-direct-device-dialog .fnc-map-dialog-shell{height:auto;max-height:calc(90vh - 2px);max-height:calc(90dvh - 2px)}.fnc-direct-device-dialog .fnc-map-dialog-content{flex:1 1 auto;min-height:0;overflow:auto}.fnc-map-dialog::backdrop{background:rgba(0,0,0,.68)}.fnc-map-dialog-shell{display:flex;flex-direction:column;height:100%;min-height:0}.fnc-map-dialog-header{display:flex;flex:none;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid #394454;font-size:18px}.fnc-map-close{width:44px;height:44px;border:1px solid #394454;border-radius:9px;font-size:28px;line-height:1;background:#222a35;color:inherit;cursor:pointer}.fnc-map-dialog-content{flex:1;min-height:0;overflow:auto;padding:14px;box-sizing:border-box}.fnc-map-dialog-content h3{font-size:12px;margin:16px 0 10px}.fnc-map-toggle:disabled{opacity:.5;cursor:default}'+
+      ".fnc-holographic .fnc-map-scroll{background:radial-gradient(ellipse at 50% 35%,#12364d55,transparent 70%),#061321;border:1px solid #23566c;border-radius:12px}.fnc-holographic.fnc-holo-grid .fnc-map-canvas:before{content:\"\";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(30deg,transparent 49%,#3f9fbb24 50%,transparent 51%),linear-gradient(150deg,transparent 49%,#3f9fbb24 50%,transparent 51%);background-size:64px 38px;mask-image:linear-gradient(transparent,#000 22%,#000 85%,transparent)}.fnc-holographic .fnc-map-node{--holo:#63dfff;background-image:linear-gradient(135deg,#102e43,#081827);border-radius:8px;color:#e0f7ff!important;border-color:#307e99!important;gap:6px;padding:8px}.fnc-holographic .fnc-map-node.router{--holo:#6af4ff;border-width:2px}.fnc-holographic .fnc-map-node.switch{--holo:#71baff}.fnc-holographic .fnc-map-node.repeater,.fnc-holographic .fnc-map-node.access_point{--holo:#ffd38b}.fnc-holographic .fnc-map-node[data-holo-status=\"offline\"]{--holo:#ff8585}.fnc-holographic .fnc-map-node[data-holo-status=\"unknown\"]{--holo:#9ba9b9}.fnc-holographic .fnc-map-icon{color:var(--holo)!important;width:3.3em;flex:none}.fnc-holographic .fnc-holo-icon{display:block;width:100%;height:auto}.fnc-holographic .fnc-map-node:after{content:\"\";position:absolute;top:6px;right:6px;width:6px;height:6px;background:#9ba9b9;border-radius:50%}.fnc-holographic .fnc-map-node[data-holo-status=\"online\"]:after{background:#45e6a3}.fnc-holographic .fnc-map-node[data-holo-status=\"offline\"]:after{background:#ff8585}.fnc-holographic .fnc-map-node b{color:var(--holo)}.fnc-holographic .fnc-map-node:hover,.fnc-holographic .fnc-map-node:focus-visible{outline:2px solid var(--holo);outline-offset:-2px}.fnc-holographic .fnc-map-canvas>svg>path.confirmed{stroke:#53c9f5}.fnc-holographic .fnc-map-canvas>svg>path.reported{stroke:#dfa76a}.fnc-holographic.fnc-holo-glow .fnc-map-node{box-shadow:0 0 14px #3ecaff30,inset 0 0 10px #3ecaff12}.fnc-holographic .fnc-map-scroll{background:radial-gradient(ellipse at 50% 20%,#12384e88,transparent 65%),#061321}.fnc-holographic.fnc-holo-grid .fnc-map-canvas:before{inset:-55% -40% -50%;transform:perspective(520px) rotateX(46deg);transform-origin:center 45%;background-image:linear-gradient(#439ac52c 1px,transparent 1px),linear-gradient(90deg,#439ac52c 1px,transparent 1px);background-size:50px 50px;mask-image:linear-gradient(transparent,#000 22%,#000 85%,transparent)}.fnc-holographic .fnc-map-node{display:grid;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;align-content:stretch;justify-items:center;gap:0;padding:0 6px 6px;border:0!important;background-color:transparent!important;background-image:none;box-shadow:none!important;text-align:center}.fnc-holographic .fnc-map-node>span:nth-child(2){width:100%;box-sizing:border-box;min-width:0;background:linear-gradient(145deg,#102f43,#081827);border:1px solid #347c99;border-radius:8px;padding:8px 18px 13px 10px;text-align:left;overflow:hidden}.fnc-holographic .fnc-map-node.router>span:nth-child(2){border-color:#54c6e8}.fnc-holographic .fnc-map-node>span:nth-child(2) strong{font-size:.92em;line-height:1.15}.fnc-holographic .fnc-map-node>span:nth-child(2) small{font-size:.78em;margin-top:3px;line-height:1.15}.fnc-holographic .fnc-map-node .fnc-map-icon{width:min(88%,180px);height:100%;min-height:0;display:flex;align-items:flex-end;justify-content:center}.fnc-holographic .fnc-holo-icon{width:100%;height:100%;max-height:106px;overflow:visible}.fnc-holographic .fnc-map-node b{position:absolute;bottom:15px;right:13px;font-size:.95em}.fnc-holographic .fnc-map-node:after{top:auto;bottom:12px;left:13px;right:auto;width:5px;height:5px}.fnc-holographic.fnc-holo-glow .fnc-map-node>span:nth-child(2){box-shadow:0 0 12px #3ecaff25}.fnc-holographic .fnc-map-node:hover>span:nth-child(2),.fnc-holographic .fnc-map-node:focus-visible>span:nth-child(2){border-color:var(--holo)}.fnc-holographic .fnc-map-stage{isolation:isolate}.fnc-holographic .fnc-map-canvas{overflow:hidden}.fnc-holographic .fnc-map-node{background:none!important}.fnc-holographic .fnc-map-node:after{display:none}.fnc-holographic .fnc-map-node strong:before{content:\"\";display:inline-block;width:6px;height:6px;border-radius:50%;background:#9ba9b9;vertical-align:middle;margin-right:6px}.fnc-holographic .fnc-map-node[data-holo-status=\"online\"] strong:before{background:#45e6a3}.fnc-holographic .fnc-map-node[data-holo-status=\"offline\"] strong:before{background:#ff8585}.fnc-holographic .fnc-map-node>span:nth-child(2){padding-bottom:8px}.fnc-holographic .fnc-map-node b{bottom:12px}.fnc-holographic .fnc-map-node.fnc-map-selected{outline:none}.fnc-holographic .fnc-map-node.fnc-map-selected>span:nth-child(2){outline:2px solid #03a9f4;outline-offset:-2px}.fnc-holo-panels{display:flex;justify-content:space-between;align-items:stretch;gap:8px;flex:none;flex-wrap:wrap}.fnc-holo-panel{min-width:0;box-sizing:border-box;flex:0 1 auto;padding:8px 12px;border:1px solid #28617a;border-radius:9px;background:linear-gradient(145deg,#102a3d,#081827);color:#e0f7ff;font-size:12px}.fnc-holo-panel h4{margin:0 0 6px;font-size:13px;font-weight:650}.fnc-holo-panel small{display:block;color:#9eb9cb;font-size:11px}.fnc-holo-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}.fnc-holo-legend-item{display:flex;align-items:center;gap:5px;min-width:0}.fnc-holo-legend-item .fnc-holo-icon{width:26px;height:20px;flex:none;color:#64d9fc;filter:none!important}.fnc-holo-line{width:24px;flex:none;border-top:2px solid #53c9f5}.fnc-holo-line.reported{border-top:2px dashed #dfa76a}.fnc-holo-panel[data-holo-panel=\"holo_status\"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px}.fnc-holo-panel[data-holo-panel=\"holo_status\"] h4,.fnc-holo-panel[data-holo-panel=\"holo_status\"] small{grid-column:1/-1;margin:0}.fnc-holo-state{display:flex;align-items:center;gap:5px;white-space:normal}.fnc-holo-state i{width:7px;height:7px;flex:none;border-radius:50%;background:#8797a8}.fnc-holo-state i.ok{background:#45e6a3}.fnc-holo-state i.warning{background:#ffd38b}.fnc-holo-state i.offline{background:#ff8585}.fnc-holo-state strong{margin-left:auto;font-size:11px;font-weight:600;white-space:nowrap}.fnc-holo-summary{display:flex;flex-wrap:wrap;gap:7px 20px}.fnc-holo-summary strong{display:block;color:#79e3ff;font-size:19px;line-height:1.05}.fnc-holo-traffic{display:flex;gap:16px;margin-bottom:4px}.fnc-holo-traffic strong{margin-left:5px;color:#a6c4d6}.fnc-holo-panel[data-holo-panel=\"holo_traffic\"]{max-width:100%}.fnc-holo-top .fnc-holo-panel{max-width:100%}@media(max-width:600px){.fnc-holo-panels .fnc-holo-panel{flex:1 1 100%}.fnc-holo-panel[data-holo-panel=\"holo_status\"]{grid-template-columns:1fr}.fnc-map-dialog-content>.fnc-holographic{height:auto;min-height:100%}.fnc-map-dialog-content .fnc-holographic>.fnc-map-scroll{flex:none;height:clamp(300px,60vh,650px)}}.fnc-map-frame{position:relative;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}.fnc-map-dialog-content .fnc-map-page>.fnc-map-frame{flex:1 1 0}.fnc-map-dialog-content .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}.fnc-map-frame.fnc-holo-overlays>.fnc-map-scroll{flex:1 1 auto;height:100%;min-height:0}.fnc-map-frame.fnc-holo-overlays>.fnc-holo-panels{position:absolute;left:12px;right:12px;z-index:2;pointer-events:none;align-items:flex-start;flex-wrap:nowrap}.fnc-map-frame.fnc-holo-overlays>.fnc-holo-top{top:12px}.fnc-map-frame.fnc-holo-overlays>.fnc-holo-bottom{bottom:12px;align-items:flex-end}.fnc-map-frame.fnc-holo-overlays .fnc-holo-panel{pointer-events:auto;background:linear-gradient(145deg,#102a3df2,#081827f2)}.fnc-map-frame.fnc-holo-overlays .fnc-holo-panel[data-holo-panel=\"holo_status\"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-panel[data-holo-panel=\"holo_traffic\"]{margin-left:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-panel[data-holo-panel=\"holo_legend\"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-panel[data-holo-panel=\"holo_summary\"]{margin-right:auto}.fnc-holo-panel[data-holo-panel=\"holo_status\"]{max-width:380px}.fnc-holo-panel[data-holo-panel=\"holo_legend\"]{max-width:300px}.fnc-holo-panel[data-holo-panel=\"holo_summary\"]{max-width:330px}.fnc-holo-panel[data-holo-panel=\"holo_traffic\"]{max-width:270px}@media(max-width:600px){.fnc-map-dialog-content .fnc-map-page>.fnc-map-frame{flex:none}.fnc-map-dialog-content .fnc-map-frame>.fnc-map-scroll{flex:none;height:clamp(300px,60vh,650px)}}.fnc-holo-panel[data-holo-panel=\"holo_status\"]{width:260px;max-width:100%;grid-template-columns:minmax(0,1fr);gap:3px}.fnc-holo-state{display:grid;grid-template-columns:7px minmax(0,1fr) auto;gap:5px;align-items:center}.fnc-holo-state span{min-width:0;overflow-wrap:anywhere}.fnc-holo-state strong{margin-left:0;white-space:normal;text-align:right}.fnc-holo-panel[data-holo-panel=\"holo_status\"] small{font-size:10px;line-height:1.2}.fnc-holo-top,.fnc-holo-bottom{align-items:flex-start}.fnc-holo-panel[data-holo-panel=\"holo_legend\"]{width:230px;max-width:100%}.fnc-holo-legend{grid-template-columns:minmax(0,1fr);gap:3px}.fnc-holo-legend-item .fnc-holo-icon{height:16px}.fnc-holo-panel[data-holo-panel=\"holo_summary\"]{width:240px;max-width:100%}.fnc-holo-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px}.fnc-holo-summary small{overflow-wrap:anywhere}.fnc-holo-panel[data-holo-panel=\"holo_traffic\"]{width:200px;max-width:100%}.fnc-map-frame.fnc-holo-overlays>.fnc-holo-panels{align-items:flex-start}.fnc-map-frame.fnc-holo-overlays>.fnc-holo-bottom{align-items:flex-end}.fnc-map-dialog-content{overflow-x:hidden}.fnc-map-frame{max-width:100%}.fnc-holo-panels{min-width:0;max-width:100%}.fnc-holographic .fnc-map-canvas>svg>path.lan{stroke:#53c9f5;stroke-dasharray:none}.fnc-holographic .fnc-map-canvas>svg>path.wlan{stroke:#dfa76a;stroke-dasharray:6 5}.fnc-holo-line.wlan{border-top:2px dashed #dfa76a}.fnc-holographic .fnc-map-node{z-index:1}.fnc-holographic .fnc-map-canvas>svg>path.lan,.fnc-holographic .fnc-map-canvas>svg>path.wlan{stroke-linejoin:round;stroke-linecap:round}"+
+      '.fnc-holo-disclosure{min-width:0;max-width:100%;flex:0 1 auto}.fnc-holo-disclosure>summary{cursor:pointer;box-sizing:border-box;color:#e0f7ff;background:#102a3d;border:1px solid #28617a;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{pointer-events:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure>summary{display:none}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact{box-sizing:border-box;padding-top:38px;padding-bottom:38px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-panels{position:absolute;left:8px;right:8px;flex-wrap:nowrap;align-items:flex-start;z-index:3;gap:8px;pointer-events:none}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-top)){padding-top:0}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-bottom)){padding-bottom:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-top{top:4px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom{bottom:4px;align-items:flex-end}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure{flex:0 1 auto;max-width:calc((100% - 8px)/2);position:relative;pointer-events:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure>summary{padding:7px 9px;width:fit-content;max-width:100%;font-size:12px}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-panel{position:absolute;left:0;top:calc(100% + 4px);width:min(260px,var(--fnc-holo-popup-width,80vw));max-width:min(260px,var(--fnc-holo-popup-width,80vw));max-height:var(--fnc-holo-popup-height,40vh);overflow:auto;box-shadow:0 4px 16px #0008}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"]>.fnc-holo-panel,.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]>.fnc-holo-panel{left:auto;right:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom .fnc-holo-panel{top:auto;bottom:calc(100% + 4px)}.fnc-map-frame.fnc-holo-compact .fnc-holo-summary small{overflow-wrap:normal;word-break:normal;hyphens:auto}.fnc-map-dialog-content>.fnc-holographic:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-frame{flex:1 1 0;min-height:120px}.fnc-map-dialog-content .fnc-holographic .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}'+
+      '.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo{stroke-width:9;stroke:#63dfff;opacity:.07;pointer-events:none}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.inner{stroke-width:5;opacity:.16}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.wlan{stroke:#ffd38b;stroke-dasharray:6 5}.fnc-holo-motion{position:absolute;left:-2.5px;top:-2.5px;width:5px;height:5px;border-radius:50%;background:#b2f6ff;pointer-events:none;visibility:hidden;will-change:transform;z-index:0}.fnc-holo-motion.wlan{background:#ffe0a6}@media(prefers-reduced-motion:reduce){.fnc-holo-motion{display:none!important}}'+
       '</style>';
 
     this._applyPalette();
@@ -737,7 +971,7 @@ if(!window.customCards.some(c=>c.type==="fritz-network-insight-map-card"))window
 
 class FritzNetworkInsightMapCardEditor extends HTMLElement {
   setConfig(config){
-    this._config={title:"Network Center",theme:"auto",design:"modern-dark",heading_color:"",background_color:"",animate_connections:true,...config};
+    this._config={title:"Network Center",theme:"auto",design:"modern-dark",map_layout:"classic",holographic_glow:true,holographic_grid:true,holographic_legend:true,holographic_status:true,holographic_summary:true,holographic_traffic:true,heading_color:"",background_color:"",animate_connections:true,...config};
     this._render();this._loadEntries();
   }
   set hass(hass){
@@ -797,14 +1031,16 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
     const retry=this.querySelector(".fnc-editor-retry");
     retry.hidden=!this._entryError;retry.textContent=t("entry_retry");
     const form=this._form;form.hass=this._hass;
-    form.data={entry_id:this._config.entry_id||"__automatic__",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false};
-    const labels={entry_id:"entry",title:"title",theme:"theme",design:"design",animate_connections:"animate",heading_color:"heading_color",background_color:"background_color"};
+    form.data={entry_id:this._config.entry_id||"__automatic__",title:this._config.title,theme:this._config.theme,design:this._config.design,heading_color:this._config.heading_color,background_color:this._config.background_color,animate_connections:this._config.animate_connections!==false,map_layout:this._config.map_layout==="holographic"?"holographic":"classic",holographic_glow:this._config.holographic_glow!==false,holographic_grid:this._config.holographic_grid!==false,holographic_legend:this._config.holographic_legend!==false,holographic_status:this._config.holographic_status!==false,holographic_summary:this._config.holographic_summary!==false,holographic_traffic:this._config.holographic_traffic!==false};
+    const labels={entry_id:"entry",title:"title",theme:"theme",design:"design",map_layout:"map_layout",holographic_glow:"holographic_glow",holographic_grid:"holographic_grid",holographic_legend:"holographic_legend",holographic_status:"holographic_status",holographic_summary:"holographic_summary",holographic_traffic:"holographic_traffic",animate_connections:"animate",heading_color:"heading_color",background_color:"background_color"};
     form.computeLabel=schema=>t(labels[schema.name]||schema.name);
     form.schema=[
       {name:"entry_id",selector:{select:{mode:"dropdown",options:this._entryOptions()}}},
       {name:"title",selector:{text:{}}},
       {name:"theme",selector:{select:{mode:"dropdown",options:[{value:"auto",label:t("auto")},{value:"light",label:t("light")},{value:"dark",label:t("dark")}]}}},
       {name:"design",selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:t("modern_dark")},{value:"modern-light",label:t("modern_light")},{value:"lcars",label:t("lcars")},{value:"cyber",label:t("cyber")},{value:"custom",label:t("custom")}]}}},
+      {name:"map_layout",selector:{select:{mode:"dropdown",options:[{value:"classic",label:t("map_classic")},{value:"holographic",label:t("map_holographic")}]}}},
+      ...(form.data.map_layout==="holographic"?[{name:"holographic_glow",selector:{boolean:{}}},{name:"holographic_grid",selector:{boolean:{}}},{name:"holographic_legend",selector:{boolean:{}}},{name:"holographic_status",selector:{boolean:{}}},{name:"holographic_summary",selector:{boolean:{}}},{name:"holographic_traffic",selector:{boolean:{}}}]:[]),
       {name:"animate_connections",selector:{boolean:{}}},
       {name:"heading_color",selector:{text:{placeholder:t("heading_placeholder")}}},
       {name:"background_color",selector:{text:{placeholder:t("background_placeholder")}}}
