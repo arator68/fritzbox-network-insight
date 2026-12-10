@@ -138,7 +138,30 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     // into it. Larger groups use balanced rows around the central drawing gutter.
     const singleWidth=ids.length*240+Math.max(0,ids.length-1)*gap+2*padding;
     const single=ids.length<=6&&(ids.length<=1||singleWidth<=available);
-    const capacity=2*Math.max(1,Math.min(3,Math.floor((available-2*padding-gutter+2*gap)/(2*(minWidth+gap)))));
+    const holo=this.config?.map_layout==="holographic";
+    const pairs=Math.max(1,Math.floor((available-2*padding-gutter+2*gap)/(2*(minWidth+gap))));
+    let capacity=2*Math.min(3,pairs);
+    if(holo&&!single){
+      // Evaluate balanced even-column layouts within the available width.
+      // Favor readable fitted labels and use of the horizontal space, rather
+      // than a fixed maximum of six devices per row. Keep the central gutter.
+      const viewportHeight=Math.max(1,Math.floor(availableHeight)||1);
+      const viewportWidth=Math.max(1,available);
+      let best=-Infinity;
+      for(let candidate=2;candidate<=2*Math.min(pairs,Math.ceil(ids.length/2));candidate+=2){
+        const rows=Math.ceil(ids.length/candidate);
+        const cols=2*Math.ceil(Math.ceil(ids.length/rows)/2);
+        const spacing=gutter+Math.max(0,cols-2)*gap;
+        const width=Math.max(available,2*padding+cols*minWidth+spacing);
+        const card=Math.min(maxWidth,(width-2*padding-spacing)/cols);
+        const height=Math.max(viewportHeight,(rows+1)*166+rows*48+2*padding);
+        const scale=Math.min(1,viewportWidth/width,viewportHeight/height);
+        const font=Math.min(16,Math.max(12,card/17))*scale;
+        const occupied=(cols*card+spacing)*scale/viewportWidth;
+        const score=font*(.75+.25*Math.min(1,occupied));
+        if(score>best+1e-9){best=score;capacity=candidate;}
+      }
+    }
     const rowCount=single?(ids.length?1:0):Math.ceil(ids.length/capacity);
     const largestRow=rowCount?Math.ceil(ids.length/rowCount):1;
     const columns=single?Math.max(1,ids.length):2*Math.ceil(largestRow/2);
@@ -153,7 +176,6 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       next+=size;
     }
     const levels=1+deviceRows.length;
-    const holo=this.config?.map_layout==="holographic";
     const levelGap=48,cardHeight=holo?166:cardWidth>=240?100:116;
     const used=levels*cardHeight+Math.max(0,levels-1)*levelGap;
     const height=Math.max(Math.floor(availableHeight)||0,used+2*padding);

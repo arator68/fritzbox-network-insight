@@ -595,6 +595,26 @@ assert.equal(zoomed.cardWidth,compact.cardWidth*1.5);
 assert.equal(zoomed.detailCenter,compact.detailCenter*1.5);
 check(zoomed,rows.slice(1).flat());
 assert.equal(JSON.stringify(rows),saved);
+// Holographic detail layouts choose a balanced row count from both dimensions.
+card.config={map_layout:'holographic'};
+const denseIds=Array.from({length:24},(_,i)=>'dense'+i);
+const denseRows=[['switch'],denseIds];
+const denseBefore=JSON.stringify(denseRows);
+const balanced=card._detailMapGeometry(denseRows,1730,650);
+assert.equal(balanced.positions.size,25);
+assert.equal(new Set(denseIds.map(id=>balanced.positions.get(id).level)).size,3);
+assert.equal(denseIds.filter(id=>balanced.positions.get(id).level===1).length,8);
+assert(card._autoFitScale(balanced,1730,650)>.62);
+check(balanced,denseIds);
+for(const [w,h] of [[400,800],[850,360],[1280,720],[2560,1440],[1730,350]]){
+  const g=card._detailMapGeometry(denseRows,w,h);
+  const fit=card._autoFitScale(g,w,h);
+  assert(g.width*fit<=w+.001&&g.height*fit<=h+.001);
+  assert.equal(g.positions.size,25);
+  check(g,denseIds);
+}
+assert.equal(JSON.stringify(denseRows),denseBefore);
+card.config={};
 card._selectedComponent='switch';
 assert.equal(card._graphGeometry({rows},1800,600).detailRoot,'switch');
 card._selectedComponent=null;
