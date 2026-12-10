@@ -106,12 +106,20 @@ class PublicationTests(unittest.TestCase):
                         get_published_wlan_views=Mock(return_value=published))
         builder = Mock(return_value={})
         registry = SimpleNamespace(async_get_entity_id=Mock(return_value=None))
+        categories = {"A": "camera"}
+        reader = Mock(return_value=categories)
         ns = {"er": SimpleNamespace(async_get=lambda hass: registry), "DOMAIN": "test",
-              "router_mac": lambda *args: None, "build_network_center": builder}
+              "router_mac": lambda *args: None, "build_network_center": builder,
+              "read_device_categories": reader, "_LOGGER": logging.getLogger(__name__)}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), ns)
         ns[fn.name](object(), coordinator)
         self.assertIs(builder.call_args.kwargs["wlan_views"], published)
         coordinator.get_published_wlan_views.assert_called_once_with()
+        self.assertIs(builder.call_args.kwargs["device_categories"], categories)
+        reader.assert_called_once()
+        reader.side_effect = RuntimeError("registry unavailable")
+        ns[fn.name](object(), coordinator)
+        self.assertEqual(builder.call_args.kwargs["device_categories"], {})
 
     def test_coordinator_reuses_wlan_views_only_on_success(self):
         tree = ast.parse((ROOT / "coordinator.py").read_text())

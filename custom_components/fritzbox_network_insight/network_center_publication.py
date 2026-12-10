@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .device_category import read_device_categories
 from .network_center_view import build_network_center
 from .router_device import router_mac, router_display_name
 
@@ -26,13 +27,19 @@ def build_snapshot(hass, coordinator):
             "sensor", DOMAIN, f"host_{mac.replace(':', '').lower()}_status")
         for mac in hosts
     }
+    try:
+        categories = read_device_categories(hass, registry, hosts)
+    except Exception:
+        # Optional icon metadata must never prevent publication of the map.
+        _LOGGER.debug("Network Center device categories unavailable", exc_info=True)
+        categories = {}
     router = router_mac(coordinator, coordinator.entry)
     names = {router: router_display_name(coordinator, coordinator.entry, router)} if router else {}
     return {"network_center": build_network_center(
         hosts, coordinator.get_combined_topology_snapshot(),
         coordinator.device_details, coordinator.mesh_topology,
         entity_ids=entity_ids, router_names=names,
-        wlan_views=coordinator.get_published_wlan_views())}
+        wlan_views=coordinator.get_published_wlan_views(), device_categories=categories)}
 
 
 class NetworkCenterHub:
