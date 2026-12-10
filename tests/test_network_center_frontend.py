@@ -237,6 +237,34 @@ assert(!reportedLanHtml.includes('data-edge-index="2"'));
 card._selectedComponent='a';
 const holoDetail=card._mapHtml(detailView);
 assert(holoDetail.includes('class="lan" data-edge-index="0"'));
+assert(holoDetail.includes('data-holo-motion-source=""'));
+assert.equal((holoDetail.match(/data-holo-merged="lan"/g)||[]).length,3);
+assert(!holoDetail.includes('data-halo-edge='));
+assert(holoDetail.includes('<title>assigned-by-backend</title>'));
+assert(!holo.includes('data-holo-merged='));
+const oldMapPath=card._mapPath;
+card._mapPath=e=>e.path;
+const unionGraph={edges:[
+ {medium:'wlan',path:'M 80 20 V 60 H 20 V 80'},
+ {medium:'wlan',path:'M 80 20 V 60 H 140 V 80'},
+ {medium:'wlan',path:'M 80 20 V 120 H 20 V 140'},
+ {medium:'wlan',path:'M 80 20 V 120 H 140 V 140'},
+ {medium:'lan',path:'M 80 20 V 120 H 150'},
+ {medium:'unknown',path:'M 0 0 L 9 9'}]};
+const unionBefore=JSON.stringify(unionGraph);
+const union=card._mergedHolographicPaths(unionGraph,{});
+assert.equal((union.wlan.match(/M 80 20 V 120/g)||[]).length,1);
+assert(!union.wlan.includes('M 80 20 V 60'));
+assert(union.wlan.includes('M 20 60 H 140'));
+assert(union.wlan.includes('M 20 120 H 140'));
+assert(union.lan.includes('M 80 20 V 120'));
+assert(!union.wlan.includes('M 0 0'));
+assert.equal(JSON.stringify(unionGraph),unionBefore);
+card._mapPath=oldMapPath;
+card._selectMapComponent('a');
+assert.equal(card._mapAutoFit,true);
+card._selectMapComponent(null);
+assert.equal(card._mapAutoFit,true);
 card._selectedComponent=null;
 card.config={map_layout:'holographic',animate_connections:true};
 const holoAnimated=card._mapHtml(view);
