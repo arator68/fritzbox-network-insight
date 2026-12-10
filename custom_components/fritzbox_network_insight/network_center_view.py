@@ -236,7 +236,7 @@ def _component_detail_views(nodes, groups):
 
 
 def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
-                         router_names=None, wlan_views=None):
+                         router_names=None, wlan_views=None, device_categories=None):
     """Project a single coordinator snapshot, independent of HA sensor states."""
     raw_hosts = hosts
     hosts = {mac: host for raw, host in raw_hosts.items()
@@ -251,6 +251,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     aliases = mesh.get("aliases") or {}
     entity_ids = entity_ids or {}
     router_names = router_names or {}
+    device_categories = device_categories or {}
     nodes = {}
     confirmed_connections = {}
     connection_index = ConnectionIndex(snapshot)
@@ -325,6 +326,8 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             node["identity_sources"] = identity_sources
         if entity_ids.get(mac):
             node["status_entity_id"] = entity_ids[mac]
+        if kind == "device" and (category := device_categories.get(mac)):
+            node["device_category"] = category
         nodes[mac] = node
 
     components = [mac for mac, node in nodes.items() if node["kind"] != "device"]

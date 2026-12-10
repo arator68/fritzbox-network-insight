@@ -66,6 +66,19 @@ class NetworkCenterTests(unittest.TestCase):
                                           entity_ids={W: "sensor.renamed_status"},
                                           router_names={R: "FRITZ!Box 7590 AX"})
 
+    def test_categories_only_in_map_projection_and_only_for_endpoints(self):
+        before = deepcopy(self.hosts)
+        view = model.build_network_center(
+            self.hosts, self.snapshot, self.details, self.mesh,
+            device_categories={R: "camera", W: "outlet", E: "vacuum"})
+        nodes = {n["id"]: n for n in view["nodes"]}
+        self.assertEqual(nodes[W]["device_category"], "outlet")
+        self.assertEqual(nodes[E]["device_category"], "vacuum")
+        self.assertNotIn("device_category", nodes[R])
+        self.assertNotIn("device_category", nodes[U])
+        self.assertEqual(self.hosts, before)
+        self.assertEqual(nodes[W]["kind"], "device")
+
     def test_selected_connections_and_status(self):
         view = self.view()
         nodes = {n["id"]: n for n in view["nodes"]}
