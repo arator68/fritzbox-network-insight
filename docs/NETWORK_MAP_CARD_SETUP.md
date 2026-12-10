@@ -51,3 +51,7 @@ In the holographic layout, a solid cyan line represents a backend-reported `medi
 ### Responsive holografische Übersicht
 
 Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst. Die vier optionalen Informationsfelder bleiben bei ausreichendem Platz in den Ecken. Wenn eine Überlagerung mit der Zeichnung oder anderen Feldern nicht sicher vermeidbar ist, werden stattdessen kompakte aufklappbare Bedienelemente an den vier Ecken der Karte angezeigt. Im kompakten Modus können alle vier Informationsfelder unabhängig voneinander geöffnet und geschlossen werden; mehrere dürfen gleichzeitig geöffnet sein. Der Öffnungszustand bleibt bei Datenaktualisierungen im kompakten Modus erhalten. Die manuelle Zoomsteuerung bleibt verfügbar. Die klassische Karte und die Backend-Topologie bleiben unverändert.
+
+In der holografischen Komponentenansicht wird auch die Detailkarte beim Öffnen automatisch vollständig eingepasst. Bei sehr vielen Geräten kann die Schrift dadurch klein werden; manuelles Zoomen bleibt möglich. Gemeinsame Abschnitte der sichtbaren Verbindungspfade werden pro Verbindungsmedium nur einmal gezeichnet. Die einzelnen Backend-Verbindungen, ihre Tooltips und ihre Lichtimpulse bleiben erhalten.
+
+Die holografische Detailansicht bewertet bei mehreren Reihen mögliche ausgewogene Spaltenzahlen anhand der verfügbaren Breite und Höhe. Maßgeblich sind die Schriftgröße nach Einpassung und die horizontale Flächennutzung; die mittlere Verbindungsgasse bleibt frei. Die klassische Detailansicht bleibt unverändert.

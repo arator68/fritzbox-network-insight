@@ -237,6 +237,34 @@ assert(!reportedLanHtml.includes('data-edge-index="2"'));
 card._selectedComponent='a';
 const holoDetail=card._mapHtml(detailView);
 assert(holoDetail.includes('class="lan" data-edge-index="0"'));
+assert(holoDetail.includes('data-holo-motion-source=""'));
+assert.equal((holoDetail.match(/data-holo-merged="lan"/g)||[]).length,3);
+assert(!holoDetail.includes('data-halo-edge='));
+assert(holoDetail.includes('<title>assigned-by-backend</title>'));
+assert(!holo.includes('data-holo-merged='));
+const oldMapPath=card._mapPath;
+card._mapPath=e=>e.path;
+const unionGraph={edges:[
+ {medium:'wlan',path:'M 80 20 V 60 H 20 V 80'},
+ {medium:'wlan',path:'M 80 20 V 60 H 140 V 80'},
+ {medium:'wlan',path:'M 80 20 V 120 H 20 V 140'},
+ {medium:'wlan',path:'M 80 20 V 120 H 140 V 140'},
+ {medium:'lan',path:'M 80 20 V 120 H 150'},
+ {medium:'unknown',path:'M 0 0 L 9 9'}]};
+const unionBefore=JSON.stringify(unionGraph);
+const union=card._mergedHolographicPaths(unionGraph,{});
+assert.equal((union.wlan.match(/M 80 20 V 120/g)||[]).length,1);
+assert(!union.wlan.includes('M 80 20 V 60'));
+assert(union.wlan.includes('M 20 60 H 140'));
+assert(union.wlan.includes('M 20 120 H 140'));
+assert(union.lan.includes('M 80 20 V 120'));
+assert(!union.wlan.includes('M 0 0'));
+assert.equal(JSON.stringify(unionGraph),unionBefore);
+card._mapPath=oldMapPath;
+card._selectMapComponent('a');
+assert.equal(card._mapAutoFit,true);
+card._selectMapComponent(null);
+assert.equal(card._mapAutoFit,true);
 card._selectedComponent=null;
 card.config={map_layout:'holographic',animate_connections:true};
 const holoAnimated=card._mapHtml(view);
@@ -567,6 +595,26 @@ assert.equal(zoomed.cardWidth,compact.cardWidth*1.5);
 assert.equal(zoomed.detailCenter,compact.detailCenter*1.5);
 check(zoomed,rows.slice(1).flat());
 assert.equal(JSON.stringify(rows),saved);
+// Holographic detail layouts choose a balanced row count from both dimensions.
+card.config={map_layout:'holographic'};
+const denseIds=Array.from({length:24},(_,i)=>'dense'+i);
+const denseRows=[['switch'],denseIds];
+const denseBefore=JSON.stringify(denseRows);
+const balanced=card._detailMapGeometry(denseRows,1730,650);
+assert.equal(balanced.positions.size,25);
+assert.equal(new Set(denseIds.map(id=>balanced.positions.get(id).level)).size,3);
+assert.equal(denseIds.filter(id=>balanced.positions.get(id).level===1).length,8);
+assert(card._autoFitScale(balanced,1730,650)>.62);
+check(balanced,denseIds);
+for(const [w,h] of [[400,800],[850,360],[1280,720],[2560,1440],[1730,350]]){
+  const g=card._detailMapGeometry(denseRows,w,h);
+  const fit=card._autoFitScale(g,w,h);
+  assert(g.width*fit<=w+.001&&g.height*fit<=h+.001);
+  assert.equal(g.positions.size,25);
+  check(g,denseIds);
+}
+assert.equal(JSON.stringify(denseRows),denseBefore);
+card.config={};
 card._selectedComponent='switch';
 assert.equal(card._graphGeometry({rows},1800,600).detailRoot,'switch');
 card._selectedComponent=null;
