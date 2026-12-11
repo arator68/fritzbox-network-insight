@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from ipaddress import ip_address
 from math import ceil, isfinite
 
-from .connection_details import connection_details
+from .connection_details import ConnectionIndex, connection_details
 from .device import normalize_mac
 from .wlan_connection_metadata import connection_metadata
 from .wlan_device_attributes import wlan_details_attribute
@@ -55,7 +55,26 @@ def _signal(rows):
 REPEATER_SIGNAL_MAX_AGE = 660
 
 
-def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None):
+def build_wlan_peer_sources(hosts):
+    """Index uniquely owned, valid IP addresses for this host snapshot.
+
+    Preserve exact host keys and ip_address equality (including IPv6).
+    Duplicate ownership is ambiguous, not a reason to choose a peer.
+    """
+    addresses = {}
+    owners = defaultdict(list)
+    for mac, host in hosts.items():
+        try:
+            address = ip_address((host or {}).get("ip_address"))
+        except (ValueError, TypeError):
+            continue
+        addresses[mac] = address
+        owners[address].append(mac)
+    return {mac: f"tr064_repeater:{address}" for mac, address in addresses.items()
+            if owners[address] == [mac]}
+
+
+def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None, peer_sources=None):
     """Use a verified Mesh peer's current TR-064 sample when available.
 
     Resolve only explicit MAC aliases and a unique current IP. Never pick
@@ -66,39 +85,27 @@ def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None):
     if peer.get("source") == "avm_mesh":
         raw = normalize_mac(peer.get("peer_mac"))
         canonical = normalize_mac((mesh.get("aliases") or {}).get(raw, raw))
-        host = hosts.get(canonical) or {}
-        try:
-            address = ip_address(host.get("ip_address"))
-        except (ValueError, TypeError):
-            address = None
-        if address is not None:
-            owners = []
-            for mac, candidate in hosts.items():
-                try:
-                    if ip_address(candidate.get("ip_address")) == address:
-                        owners.append(mac)
-                except (ValueError, TypeError):
-                    continue
-            if owners == [canonical]:
-                source = f"tr064_repeater:{address}"
-                matched = [row for row in rows if row.get("source") == source]
-                if matched:
-                    current = now or datetime.now(timezone.utc)
-                    fresh = []
-                    for row in matched:
-                        try:
-                            stamp = datetime.fromisoformat(row.get("observed_at"))
-                            if stamp.utcoffset() is not None and 0 <= (current - stamp).total_seconds() <= REPEATER_SIGNAL_MAX_AGE:
-                                fresh.append(row)
-                        except (TypeError, ValueError):
-                            continue
-                    # A zero with no same-read positive rate is unknown.
-                    # Never replace it with an older or unrelated AP value.
-                    return assess_wlan_signal(fresh, _signal)
-                # With a known peer, do not promote another addressed
-                # repeater's measurement when this peer has no sample.
-                rows = [row for row in rows
-                        if not str(row.get("source") or "").startswith("tr064_repeater:")]
+        sources = peer_sources if peer_sources is not None else build_wlan_peer_sources(hosts)
+        source = sources.get(canonical)
+        if source is not None:
+            matched = [row for row in rows if row.get("source") == source]
+            if matched:
+                current = now or datetime.now(timezone.utc)
+                fresh = []
+                for row in matched:
+                    try:
+                        stamp = datetime.fromisoformat(row.get("observed_at"))
+                        if stamp.utcoffset() is not None and 0 <= (current - stamp).total_seconds() <= REPEATER_SIGNAL_MAX_AGE:
+                            fresh.append(row)
+                    except (TypeError, ValueError):
+                        continue
+                # A zero with no same-read positive rate is unknown.
+                # Never replace it with an older or unrelated AP value.
+                return assess_wlan_signal(fresh, _signal)
+            # With a known peer, do not promote another addressed
+            # repeater's measurement when this peer has no sample.
+            rows = [row for row in rows
+                    if not str(row.get("source") or "").startswith("tr064_repeater:")]
     return assess_wlan_signal(rows, _signal)
 
 
@@ -126,7 +133,8 @@ def _layout_rows(component_ids, edges, routers):
     return [rows[level] for level in sorted(rows)]
 
 
-def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details):
+def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details,
+                               *, wlan_metrics=None):
     """Reuse the sensor readers; preserve values, units and measurement evidence."""
     result = {}
     if online is not True:
@@ -137,7 +145,8 @@ def _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, de
         if wlan.get("band"):
             result["band"] = dict(wlan["band"])
         for key in ("channel", "channel_width", "signal_strength", "rx_rate", "tx_rate"):
-            observation = metric_observation(rows, key)
+            observation = (metric_observation(rows, key) if wlan_metrics is None
+                           else wlan_metrics.get(key))
             if observation is None or not isfinite(observation["value"]):
                 continue
             unit = WLAN_METRICS[key][2]
@@ -227,10 +236,16 @@ def _component_detail_views(nodes, groups):
 
 
 def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
-                         router_names=None):
+                         router_names=None, wlan_views=None):
     """Project a single coordinator snapshot, independent of HA sensor states."""
-    hosts = {mac: host for raw, host in hosts.items()
+    raw_hosts = hosts
+    hosts = {mac: host for raw, host in raw_hosts.items()
              if (mac := normalize_mac(raw))}
+    # The published metadata resolved peers using the original host keys.
+    # If normalization changes those keys, use the original map projection path.
+    if len(hosts) != len(raw_hosts) or any(mac not in raw_hosts for mac in hosts):
+        wlan_views = None
+    wlan_views = wlan_views or {}
     snapshot_nodes = {normalize_mac(node.get("mac")): node
                       for node in snapshot.get("nodes", [])}
     aliases = mesh.get("aliases") or {}
@@ -238,6 +253,8 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     router_names = router_names or {}
     nodes = {}
     confirmed_connections = {}
+    connection_index = ConnectionIndex(snapshot)
+    peer_sources = build_wlan_peer_sources(hosts)
     for mac, host in sorted(hosts.items()):
         observed_node = snapshot_nodes.get(mac, {})
         device_type = observed_node.get("device_type") or host.get("device_type")
@@ -246,10 +263,12 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
             kind = "device"
         active = host.get("status_active", host.get("active"))
         online = active if isinstance(active, bool) else None
-        connection = connection_details(mac, host, snapshot)
+        connection = connection_details(mac, host, snapshot, index=connection_index)
         confirmed_connections[mac] = connection["connections"]
         observations = details.get(mac)
-        wlan = connection_metadata(mac, host, observations, hosts, mesh)
+        published = wlan_views.get(mac)
+        wlan = (published["metadata"] if published is not None else
+                connection_metadata(mac, host, observations, hosts, mesh))
         selected = connection.get("selected_connection")
         peer = None
         if connection["connection_type"] == "wlan":
@@ -274,15 +293,21 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
                 peer = None
             else:
                 peer["mac"] = peer_mac
-        rows = wlan_details_attribute(observations, host.get("interface_type"))
+        rows = (published["rows"] if published is not None else
+                wlan_details_attribute(observations, host.get("interface_type")))
+        # Sensor metrics require raw TR-064 active=True; the map uses resolved
+        # online status. Preserve its own reading path when these differ.
+        wlan_metrics = (published["metrics"] if published is not None
+                        and host.get("active") is True else None)
         node = {
             "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
             "name": (router_names.get(mac) or host.get("display_name")
                      or host.get("dns_name") or host.get("name") or mac),
             "online": online, "peer": peer,
             "connection_type": connection["connection_type"],
-            "signal": select_wlan_signal(rows, wlan, hosts, mesh) if online is True and connection["connection_type"] == "wlan" else None,
-            "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details),
+            "signal": select_wlan_signal(rows, wlan, hosts, mesh, peer_sources=peer_sources) if online is True and connection["connection_type"] == "wlan" else None,
+            "connection_metrics": _device_connection_metrics(mac, online, connection, wlan, rows, snapshot, details,
+                                                            wlan_metrics=wlan_metrics),
         }
         for field in ("ip_address", "dns_name", "last_verified_dns_name", "display_name_source",
                       "device_manufacturer", "device_model",

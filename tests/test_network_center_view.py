@@ -5,6 +5,8 @@ import importlib
 import sys
 import types
 import unittest
+from unittest.mock import patch
+from copy import deepcopy
 
 BASE = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 PKG = "_network_center_test"
@@ -13,6 +15,7 @@ package.__path__ = [str(BASE)]
 sys.modules[PKG] = package
 model = importlib.import_module(PKG + ".network_center_view")
 DeviceDetails = importlib.import_module(PKG + ".device_details").DeviceDetails
+PublishedWlanViews = importlib.import_module(PKG + ".wlan_views").PublishedWlanViews
 
 R = "00:00:00:00:00:01"
 S = "00:00:00:00:00:02"
@@ -172,6 +175,109 @@ class NetworkCenterTests(unittest.TestCase):
                 for row in wlan["rows"]]
         self.assertEqual(model.select_wlan_signal(weak, wlan["metadata"], self.hosts,
                          self.mesh, now=now)["quality"], "poor")
+
+    def test_peer_source_index_preserves_unique_ip_and_exact_host_keys(self):
+        hosts = {
+            A: {"ip_address": "192.0.2.30"},
+            R: {"ip_address": "192.0.2.1"},
+            S: {"ip_address": "2001:0db8:0:0:0:0:0:1"},
+            W: {"ip_address": "2001:db8::1"},
+            E: {"ip_address": "invalid"},
+            O: {"ip_address": None},
+            U: {},
+            ALIAS.lower(): {"ip_address": "192.0.2.31"},
+        }
+        self.assertEqual(model.build_wlan_peer_sources(hosts), {
+            A: "tr064_repeater:192.0.2.30",
+            R: "tr064_repeater:192.0.2.1",
+            ALIAS.lower(): "tr064_repeater:192.0.2.31",
+        })
+        hosts.pop(W)
+        self.assertEqual(model.build_wlan_peer_sources(hosts)[S], "tr064_repeater:2001:db8::1")
+
+    def test_repeated_signal_selection_uses_one_ip_parse_per_host(self):
+        now = datetime.now(timezone.utc)
+        hosts = {A: {"ip_address": "192.0.2.30"},
+                 R: {"ip_address": "192.0.2.1"}, W: {"ip_address": "192.0.2.50"}}
+        metadata = {"peer": {"source": "avm_mesh", "peer_mac": ALIAS}}
+        mesh = {"aliases": {ALIAS: A}}
+        rows = [{"field": "wifi_signal_strength", "value": 20,
+                 "source": "tr064_wlan_configuration_1", "observed_at": now.isoformat()},
+                {"field": "repeater_tr064_wifi_signal_strength", "value": 90,
+                 "source": "tr064_repeater:192.0.2.30", "observed_at": now.isoformat()}]
+        expected = model.select_wlan_signal(rows, metadata, hosts, mesh, now=now)
+        self.assertEqual(expected["quality"], "good")
+        with patch.object(model, "ip_address", wraps=model.ip_address) as parse:
+            index = model.build_wlan_peer_sources(hosts)
+            for _ in range(100):
+                self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, mesh,
+                                 now=now, peer_sources=index), expected)
+            self.assertEqual(parse.call_count, len(hosts))
+        # A rebuilt index must respect changed ownership immediately.
+        hosts[W]["ip_address"] = hosts[A]["ip_address"]
+        index = model.build_wlan_peer_sources(hosts)
+        self.assertNotIn(A, index)
+        self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, mesh,
+                         now=now, peer_sources=index)["quality"], "poor")
+
+    def test_empty_peer_source_index_is_not_rebuilt_and_freshness_still_applies(self):
+        now = datetime.now(timezone.utc)
+        hosts = {A: {"ip_address": "192.0.2.30"}}
+        metadata = {"peer": {"source": "avm_mesh", "peer_mac": A}}
+        rows = [{"field": "repeater_tr064_wifi_signal_strength", "value": 90,
+                 "source": "tr064_repeater:192.0.2.30", "observed_at": now.isoformat()}]
+        index = model.build_wlan_peer_sources(hosts)
+        with patch.object(model, "build_wlan_peer_sources", side_effect=AssertionError("unexpected rebuild")):
+            self.assertIsNone(model.select_wlan_signal(rows, metadata, hosts, {},
+                              now=now + timedelta(seconds=661), peer_sources=index))
+            self.assertEqual(model.select_wlan_signal(rows, metadata, hosts, {},
+                             now=now, peer_sources={})["quality"], "good")
+
+    def test_reuse_published_wlan_rows_metadata_metrics_preserves_entire_view(self):
+        for mac in self.hosts:
+            self.details.setdefault(mac, DeviceDetails(mac))
+        self.details[W].add("wifi_channel", 108, source="tr064", observed_at="sample")
+        self.details[W].add("wifi_rate_rx_mbps", 0, source="mesh")
+        self.details[W].add("mesh_rx_rcpi_raw", -58, source="mesh")
+        views = PublishedWlanViews()
+        views.publish(self.hosts, self.details, self.mesh)
+        published = views.for_snapshot(self.hosts, self.details, self.mesh)
+        expected = self.view()
+        before = deepcopy(published)
+        with patch.object(model, "wlan_details_attribute", side_effect=AssertionError("rows rebuilt")), \
+             patch.object(model, "connection_metadata", side_effect=AssertionError("metadata rebuilt")), \
+             patch.object(model, "metric_observation", side_effect=AssertionError("metric rebuilt")):
+            actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                         entity_ids={W: "sensor.renamed_status"},
+                         router_names={R: "FRITZ!Box 7590 AX"}, wlan_views=published)
+        self.assertEqual(actual, expected)
+        self.assertEqual(published, before)
+
+    def test_reuse_preserves_resolved_status_and_missing_views(self):
+        self.details[W].add("wifi_channel", 108, source="tr064")
+        views = PublishedWlanViews()
+        for raw, resolved in ((False, True), (True, False), (1, True), (None, True)):
+            with self.subTest(raw=raw, resolved=resolved):
+                self.hosts[W].update(active=raw, status_active=resolved)
+                views.publish(self.hosts, self.details, self.mesh)
+                published = views.for_snapshot(self.hosts, self.details, self.mesh)
+                expected = self.view()
+                for supplied in (published, {}, None):
+                    actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                                 entity_ids={W: "sensor.renamed_status"},
+                                 router_names={R: "FRITZ!Box 7590 AX"}, wlan_views=supplied)
+                    self.assertEqual(actual, expected)
+
+    def test_reuse_ignores_views_when_host_keys_need_normalizing(self):
+        host = self.hosts.pop(W)
+        self.hosts[W.replace(":", "-")] = host
+        expected = self.view()
+        # A supplied view cannot be trusted after host-key normalization.
+        actual = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                     entity_ids={W: "sensor.renamed_status"},
+                     router_names={R: "FRITZ!Box 7590 AX"},
+                     wlan_views={W: {"metadata": {"invalid": True}}})
+        self.assertEqual(actual, expected)
 
     def test_signal_missing_invalid_offline(self):
         self.details[W] = DeviceDetails(W)

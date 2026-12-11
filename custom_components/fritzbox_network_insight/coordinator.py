@@ -42,6 +42,7 @@ from .repeater_raw_store import RepeaterRawStore, fetch_repeater_raw
 from .device_details import (
     DeviceDetails, details_from_host, add_snmp_details,
     add_mesh_link_details, add_lldp_link_details, add_wlan_details,
+    index_device_detail_links,
 )
 from .lan_device_details import add_lan_port_details
 from .snmp_device_classifier import classify_snmp_system
@@ -250,6 +251,12 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def get_device_wlan_view(self, mac: str) -> dict[str, Any]:
         """Return the already published WLAN projection, without recalculation."""
         return self._wlan_views.view(mac)
+
+    def get_published_wlan_views(self):
+        """Reuse only a matching successful host publication, not a failed refresh."""
+        if not self.last_update_success:
+            return None
+        return self._wlan_views.for_snapshot(self.data, self.device_details, self.mesh_topology)
 
     def get_device_connection_view(self, mac: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read the published topology and per-MAC connection without rescanning."""
@@ -1395,10 +1402,13 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self.device_details = {
             mac: details_from_host(host) for mac, host in indexed.items()
         }
+        mesh_detail_links, lldp_detail_links = index_device_detail_links(
+            self.mesh_topology.get("links", []), self.topology_observations,
+        )
         for mac, details in self.device_details.items():
             add_snmp_details(details, self.discovery_results.get(mac))
-            add_mesh_link_details(details, self.mesh_topology.get("links", []))
-            add_lldp_link_details(details, self.topology_observations)
+            add_mesh_link_details(details, mesh_detail_links.get(mac, []))
+            add_lldp_link_details(details, lldp_detail_links.get(mac, {}))
             add_wlan_details(
                 details, self._wlan_observations.get(mac),
                 observed_at=self._wlan_observed_at,

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 – Holographic network map, WAN status and Recorder improvements
+
+- Optional holographic network map alongside the unchanged Classic layout: isometric device-category symbols, independently configurable legend, status, summary and traffic panels, automatic overview and detail fitting, responsive collapsible panels and manual zoom.
+- Distinguish reported LAN and WLAN links; omit unknown media in holographic mode and preserve evidence tooltips. Efficient transform-based connection animation, optional static glow and merged shared path segments reduce rendering work. Animation is decorative, not a traffic measurement.
+- Display infrastructure reachability, SNMP target counts and results, AVM freshness, WAN session status and measured WAN throughput using existing backend observations. WAN rates use averaged AVM utilization series from GetCommonLinkProperties in byte/s, with legacy fallback when necessary. Missing or stale values remain unavailable; WAN session status does not prove internet reachability. Existing refresh cadence is retained.
+- Refine backend connection and device-detail evidence, including uniquely supported wired FDB refinement when interface type is missing but current Mesh LAN evidence is unambiguous. Preserve conservative MAC-based identity and topology rules.
+- Exclude wlan_details, ha_registry and registry_identity_sources from new Recorder history of host status attributes while retaining live diagnostics and existing entities. Existing history follows normal retention.
+- German and English interface and setup documentation updated; no dependency changes.
+
+### Updating and limitations
+- Back up Home Assistant and preserve integration configuration, entity registry and dashboard resources. Restart after update; refresh cached card assets if necessary. 0.6.0 supersedes 0.6.0-dev.* when published.
+- WAN throughput is an averaged observation with a 60-second router refresh and existing publication cadence, not real-time traffic. Device-specific icons and faster WAN refresh are deferred. SNMP and AVM data depend on device support; missing data are not inferred.
+- Historical raw diagnostic attributes listed above will no longer be newly recorded; custom dashboards relying on their history may be affected. Live attributes remain available. See release checklist for practical verification and remaining limitations.
+
 ## 0.5.0 – Switch resources, flexible card layout and WLAN health
 
 - Add read-only SNMPv3 system-resource diagnostics for standard MIBs and a verified TP-Link enterprise provider; preserve reported indices and raw observations. Temperature remains diagnostic-only.

@@ -1,6 +1,7 @@
 """Router metric reads and publication must not wait on host presence."""
 import ast
 import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -15,7 +16,7 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         cls = next(n for n in TREE.body if isinstance(n, ast.ClassDef))
         fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
                   and n.name == "_async_update_data")
-        ns = {"asyncio": asyncio, "_LOGGER": Mock()}
+        ns = {"asyncio": asyncio, "_LOGGER": Mock(), "datetime": datetime, "timezone": timezone}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<metrics>", "exec"), ns)
         self.update = ns[fn.name]
         self.client = SimpleNamespace(get_router_metrics=Mock(), router_metrics={"uptime": 1})
@@ -40,6 +41,28 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.hass.async_add_executor_job.return_value = {}
         self.assertEqual(await self.update(self.coordinator), {})
         self.diagnostics.optional_finish.assert_called_with("router_metrics", "no_observations")
+
+    async def test_wan_observation_time_cleared_on_missing_status(self):
+        self.coordinator.hass.async_add_executor_job.return_value = {"wan_connection_status": "connected"}
+        await self.update(self.coordinator)
+        self.assertIsNotNone(self.coordinator.wan_status_observed_at)
+        self.coordinator.hass.async_add_executor_job.return_value = {"uptime": 2}
+        await self.update(self.coordinator)
+        self.assertIsNone(self.coordinator.wan_status_observed_at)
+
+    async def test_wan_rate_observation_clears_on_missing_or_failed_read(self):
+        self.coordinator.hass.async_add_executor_job.return_value = {"download_rate": 0}
+        await self.update(self.coordinator)
+        self.assertIsNotNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.return_value = {"uptime": 2}
+        await self.update(self.coordinator)
+        self.assertIsNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.return_value = {"upload_rate": 1000}
+        await self.update(self.coordinator)
+        self.assertIsNotNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.side_effect = OSError("timeout")
+        await self.update(self.coordinator)
+        self.assertIsNone(self.coordinator.wan_rates_observed_at)
 
     async def test_cancellation_does_not_publish(self):
         self.coordinator.hass.async_add_executor_job.side_effect = asyncio.CancelledError()

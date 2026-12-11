@@ -477,6 +477,10 @@ class FritzBoxHostStatusSensor(
 
     _attr_has_entity_name = True
     _attr_translation_key = "host_status"
+    # Keep current diagnostics; avoid duplicating raw WLAN and registry data in Recorder.
+    _unrecorded_attributes = frozenset({
+        "wlan_details", "ha_registry", "registry_identity_sources",
+    })
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["online", "offline", "unbekannt", "nicht_gefunden"]
     _attr_icon = "mdi:lan-connect"
