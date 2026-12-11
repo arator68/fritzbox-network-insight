@@ -1,6 +1,6 @@
 # Release checklist – 0.6.0
 
-Status: **candidate preparation, not published** (2026-12-11). [Previous 0.5.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/1934dedab4450dbbe82dd8c435cbaac409feb562/docs/RELEASE_CHECKLIST.md).
+Status: **candidate practically tested and maintainer-approved for main merge, not published** (2026-12-11). [Previous 0.5.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/1934dedab4450dbbe82dd8c435cbaac409feb562/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
@@ -17,16 +17,16 @@ Status: **candidate preparation, not published** (2026-12-11). [Previous 0.5.0 c
 - [x] Filtered core logs: one fritzconnection INFO for unavailable repeater igddesc.xml; no matching errors in supplied output. Not an exhaustive log audit.
 - [x] Template reports 1123 integration entity IDs and 1123 expanded states not unavailable; unknown states not separately counted. Complete registry identity comparison and disabled entries not verified.
 - [x] Holographic layout, animation/glow, detail fit, status and WAN rates practically tested. WAN rate changes delayed; maintainer accepts existing cadence. WAN disconnect/failure transitions covered by automated tests, not independently reproduced.
-- [ ] Exact installed dev tag before candidate installation to be explicitly confirmed; latest tested source is 2411.
+- [x] Installed dev.2411 explicitly confirmed by maintainer and Marketplace screenshot before replacement.
 - [ ] Separate fresh installation, exhaustive registry comparison and long-duration candidate monitoring not performed; record accepted limitations.
 
 ## Candidate gates
 
-- [ ] Verify candidate diff limited to release metadata/help/docs; exact candidate Validate and HACS pass; installable candidate artifact built.
-- [ ] Confirm backup and rollback readiness; retain existing integration entry, registry and resources.
-- [ ] Install inner candidate ZIP manually and restart; confirm version 0.6.0, scheduler, logs, entity count/availability and Recorder exclusions.
-- [ ] Verify Classic and Holographic maps, status/traffic, Switch Monitor resource/history modes, Network Health, help links and preserved configuration.
-- [ ] Record practical results and obtain explicit maintainer approval before merging to main.
+- [x] Candidate c488c68e: eight files changed relative to frozen develop, only version/help/docs. Validate and HACS successful on push and PR; candidate artifact 16502263247 from run 48748220392.
+- [ ] Backup requested before replacement but completion not independently confirmed. Rollback release dev.2411 remains available; configuration and history retained in practical test.
+- [x] Maintainer replaced files manually, restarted twice for certainty; on-disk manifest 0.6.0 confirmed. Marketplace still displays recorded dev.2411 (runtime integration version not independently introspected); no update to 2413. Filtered core logs empty. Entity template 1131/1131 expanded states not unavailable (previously 1123/1123; exact ID changes unverified). Scheduler after restart 487.32 s, 67/67 started successful, one expired live-port at cycle 0, two missed RMON ticks, 21.39% occupancy, max 29.85/45 s, no pending/overdue/stalled/draining, zero periodic errors. Recorder last five minutes 560 status rows and zero occurrences of each of the three excluded attributes.
+- [x] Screenshots confirm Classic and Holographic maps with matching seven components, TL-SG1024DE behind SG3428, no unassigned devices, four holographic panels, WAN connected RX 4.90/TX 0.23 Mbit/s, SNMP 3/4, AVM current. Switch Monitor: 9/28 active ports, LLDP/FDB and rates, RMON 128 valid samples, CPU 31% RAM 38%, HA 24-hour history visible. Health history seven episodes (two active, five resolved), interruption and end reasons retained. Help URLs checked automatically; real click-through and exhaustive saved-setting/registry comparison not independently tested. Minor summary label wrapping accepted.
+- [x] Maintainer approved main merge on 2026-12-11 after planned checks; no publication approval yet. Short candidate observation, no separate clean install or exhaustive registry comparison. No functional modifications requested.
 
 ## Stable publication
 
