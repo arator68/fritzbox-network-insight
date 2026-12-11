@@ -40,3 +40,17 @@ class MapStatusTests(unittest.TestCase):
         self.assertEqual(project(ok,ok,ok,("a","missing"))["snmp"]["state"], "partial")
         self.assertIsNone(project(ok,{},ok)["snmp"]["last_success"])
         self.assertEqual(project(ok,stale,ok)["snmp"]["last_success"], old)
+
+    def test_target_counts_and_details(self):
+        now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        hosts = {"a": {"name": "Switch"}, "b": {"display_name": "Scanner"}, "c": {}}
+        records = {"snmp": {"a": {"result": "success", "last_success": now.isoformat()},
+                            "b": {"result": "no_response"},
+                            "c": {"result": "success", "last_success": now.isoformat()}}}
+        result = model.build_map_status(hosts, records, {"a", "b", "missing"}, now)["snmp"]
+        self.assertEqual((result["state"], result["successful"], result["total"]), ("partial", 1, 3))
+        self.assertEqual(result["targets"], [
+            {"name": "Switch", "state": "success", "result": "success"},
+            {"name": "Scanner", "state": "failed", "result": "no_response"},
+            {"name": "missing", "state": "unknown", "result": "unknown"},
+        ])

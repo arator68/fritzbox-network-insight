@@ -26,7 +26,16 @@ def build_map_status(hosts, records, enabled_snmp, now):
             return "success"
         return "unknown"
 
-    states = [state(snmp.get(mac, {})) for mac in sorted(targets)]
+    target_rows = []
+    for mac in sorted(targets):
+        row = snmp.get(mac, {})
+        host = hosts.get(mac, {})
+        target_rows.append({
+            "name": host.get("display_name") or host.get("name") or mac,
+            "state": state(row),
+            "result": row.get("result", "unknown"),
+        })
+    states = [row["state"] for row in target_rows]
     if not states:
         aggregate = "not_configured"
     elif all(s == "success" for s in states):
@@ -46,7 +55,9 @@ def build_map_status(hosts, records, enabled_snmp, now):
     from .network_health_freshness import timestamp
     oldest = min(stamps, key=timestamp) if stamps and all(timestamp(s) for s in stamps) else None
     return {
-        "snmp": {"state": aggregate, "last_success": oldest},
+        "snmp": {"state": aggregate, "last_success": oldest,
+                 "successful": states.count("success"), "total": len(states),
+                 "targets": target_rows},
         "avm": {"state": state(mesh), "last_success": mesh.get("last_success")},
     }
 

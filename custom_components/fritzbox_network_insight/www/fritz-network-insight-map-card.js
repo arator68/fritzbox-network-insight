@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=120-status1";
-import networkCenterEn from "./translations/en.js?v=120-status1";
+import networkCenterDe from "./translations/de.js?v=121-snmp-count1";
+import networkCenterEn from "./translations/en.js?v=121-snmp-count1";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -629,8 +629,20 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const state=Object.hasOwn(states,row.state)?row.state:"unknown";
       const labelKey=state==="success"&&key==="avm"?"holo_current":"holo_"+state;
       const date=typeof row.last_success==="string"?new Date(row.last_success):null;
-      const tooltip=date&&Number.isFinite(date.getTime())?' title="'+esc(t("holo_last_success")+": "+date.toLocaleString(this.hass?.locale?.language||this.hass?.language||undefined))+'"':"";
-      return '<div class="fnc-holo-state"'+tooltip+'><i class="'+states[state]+'"></i><span>'+t(label)+'</span><strong>'+t(labelKey)+'</strong></div>';
+      const lines=[];
+      if(date&&Number.isFinite(date.getTime()))lines.push(this._t("holo_last_success")+": "+date.toLocaleString(this.hass?.locale?.language||this.hass?.language||undefined));
+      let value=this._t(labelKey);
+      if(key==="snmp"&&Number.isInteger(row.total)&&row.total>0&&Number.isInteger(row.successful)&&row.successful>=0&&row.successful<=row.total){
+        lines.push(value);
+        value=row.successful+" / "+row.total;
+        if(Array.isArray(row.targets))for(const target of row.targets){
+          const status=Object.hasOwn(states,target.state)?target.state:"unknown";
+          const reason=target.result==="no_response"?"holo_no_response":"holo_"+status;
+          lines.push(String(target.name||"")+": "+this._t(reason));
+        }
+      }
+      const tooltip=lines.length?' title="'+esc(lines.join("\n"))+'"':"";
+      return '<div class="fnc-holo-state"'+tooltip+'><i class="'+states[state]+'"></i><span>'+t(label)+'</span><strong>'+esc(value)+'</strong></div>';
     };
     const health=enabled("holographic_status")?panel("holo_status",
       stateRow("holo_internet","unknown",t("holo_unknown"))+

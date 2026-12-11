@@ -171,8 +171,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=120-status1'));
-assert(rawMapSource.includes('translations/en.js?v=120-status1'));
+assert(rawMapSource.includes('translations/de.js?v=121-snmp-count1'));
+assert(rawMapSource.includes('translations/en.js?v=121-snmp-count1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -221,6 +221,11 @@ const diagnosticMarkup=card._holographicPanels({...panelView,networkStatus:{snmp
 assert(diagnosticMarkup.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><strong>Teilweise</strong>'));
 assert(diagnosticMarkup.top.includes('<i class="ok"></i><span>AVM-Topologieaktualisierung</span><strong>Aktuell</strong>'));
 assert(diagnosticMarkup.top.includes('Letzter erfolgreicher Abruf'));
+const snmpCount=card._holographicPanels({...panelView,networkStatus:{snmp:{state:'partial',successful:3,total:4,targets:[{name:'SG3428',state:'success',result:'success'},{name:'Scanner <test>',state:'failed',result:'no_response'}]}}});
+assert(snmpCount.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><strong>3 / 4</strong>'));
+assert(snmpCount.top.includes('SG3428: Erfolgreich'));
+assert(snmpCount.top.includes('Scanner &lt;test&gt;: Keine Antwort / Timeout'));
+assert(!snmpCount.top.includes('Scanner <test>'));
 assert(diagnosticMarkup.top.includes('<i class="unknown"></i><span>Internetverbindung</span>'));
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
 assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));

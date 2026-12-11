@@ -208,6 +208,7 @@ export default {
   "nc.holo_success": "Successful",
   "nc.holo_current": "Current",
   "nc.holo_failed": "Failed",
+  "nc.holo_no_response": "No response / timeout",
   "nc.holo_stale": "Stale",
   "nc.holo_partial": "Partial",
   "nc.holo_pending": "Pending",
