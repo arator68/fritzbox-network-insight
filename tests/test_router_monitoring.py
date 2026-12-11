@@ -52,6 +52,46 @@ class RouterMonitoringTests(unittest.TestCase):
         self.assertNotIn("bytes_sent", values)
         self.assertEqual(connection.calls.count(("WANCommonInterfaceConfig", "GetAddonInfos")), 1)
 
+    def test_utilization_series_reuses_common_properties(self):
+        pair = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        connection = FakeConnection({pair: {
+            "NewX_AVM-DE_DownstreamCurrentUtilization": "33882,239068,103744,5355,89022,93555,1272140,3258582,133432,115195,12636,80611,107660,170273,73649,79160,77475,109705,10434,290371",
+            "NewX_AVM-DE_UpstreamCurrentUtilization": "23258,15461,7348,6358,22298,16684,36859,96952,16234,24080,39545,7063,7030,10978,7386,40471,4609,4273,6430,24523",
+            "NewLayer1DownstreamMaxBitRate": 113724000,
+            "NewLayer1UpstreamMaxBitRate": 46615000,
+        }})
+        values = read_router_metrics(connection)
+        self.assertEqual(values["download_rate"], 317797)
+        self.assertEqual(values["upload_rate"], 20892)
+        self.assertEqual(values["max_download_rate"], 113724000)
+        self.assertEqual(values["max_upload_rate"], 46615000)
+        self.assertEqual(connection.calls.count(pair), 1)
+        self.assertNotIn(("WANCommonInterfaceConfig", "GetAddonInfos"), connection.calls)
+
+    def test_utilization_series_valid_zero_and_reject_malformed(self):
+        pair = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        for invalid in ("", "1,,2", "1,-2", "1,unknown", "1,2.5", None, True, 123):
+            connection = FakeConnection({pair: {
+                "NewX_AVM-DE_DownstreamCurrentUtilization": "0,0,0",
+                "NewX_AVM-DE_UpstreamCurrentUtilization": invalid,
+            }})
+            values = read_router_metrics(connection)
+            self.assertEqual(values["download_rate"], 0)
+            self.assertNotIn("upload_rate", values)
+
+    def test_legacy_fallback_only_fills_missing_direction(self):
+        connection = FakeConnection({
+            ("WANCommonInterfaceConfig", "GetCommonLinkProperties"): {
+                "NewX_AVM-DE_DownstreamCurrentUtilization": "100,200",
+            },
+            ("WANCommonInterfaceConfig", "GetAddonInfos"): {
+                "NewByteReceiveRate": 999, "NewByteSendRate": 123,
+            },
+        })
+        values = read_router_metrics(connection)
+        self.assertEqual(values["download_rate"], 150)
+        self.assertEqual(values["upload_rate"], 123)
+
     def test_invalid_values_not_published(self):
         connection = FakeConnection({
             ("WANCommonInterfaceConfig", "GetAddonInfos"): {

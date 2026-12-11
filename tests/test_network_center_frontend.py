@@ -166,14 +166,14 @@ assert(holo.includes('fnc-holographic fnc-holo-glow fnc-holo-grid'));
 assert.equal((holo.match(/class="fnc-holo-icon"/g)||[]).length,7);
 for(const key of ['legend','status','summary','traffic'])assert(holo.includes('data-holo-panel="holo_'+key+'"'));
 assert(holo.includes('Unbekannt'));
-assert(holo.includes('Mbit/s · letzte WAN-Messung des Routers.'));
+assert(holo.includes('Mbit/s · WAN-Messung (Messreihen gemittelt).'));
 assert(holo.includes('RX <strong>—</strong>')&&holo.includes('TX <strong>—</strong>'));
 assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=121-traffic1'));
-assert(rawMapSource.includes('translations/en.js?v=121-traffic1'));
+assert(rawMapSource.includes('translations/de.js?v=121-traffic2'));
+assert(rawMapSource.includes('translations/en.js?v=121-traffic2'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();

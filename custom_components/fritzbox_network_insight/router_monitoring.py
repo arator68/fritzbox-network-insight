@@ -17,8 +17,8 @@ from .router_device import router_mac
 
 # key -> (TR-064 service, action, response key, conversion, unit)
 FIELDS = {
-    "download_rate": ("WANCommonInterfaceConfig", "GetAddonInfos", "NewByteReceiveRate", "rate", "B/s"),
-    "upload_rate": ("WANCommonInterfaceConfig", "GetAddonInfos", "NewByteSendRate", "rate", "B/s"),
+    "download_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_DownstreamCurrentUtilization", "mean_rate", "B/s"),
+    "upload_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_UpstreamCurrentUtilization", "mean_rate", "B/s"),
     "bytes_received": ("WANCommonInterfaceConfig", "GetTotalBytesReceived", "NewTotalBytesReceived", "counter", "B"),
     "bytes_sent": ("WANCommonInterfaceConfig", "GetTotalBytesSent", "NewTotalBytesSent", "counter", "B"),
     "max_download_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewLayer1DownstreamMaxBitRate", "counter", "bit/s"),
@@ -31,6 +31,18 @@ FIELDS = {
 def _valid(value: Any, kind: str) -> Any | None:
     if value is None or isinstance(value, bool):
         return None
+    if kind == "mean_rate":
+        if not isinstance(value, str):
+            return None
+        samples = value.split(",")
+        if not all(sample.strip().isascii() and sample.strip().isdecimal()
+                   for sample in samples):
+            return None
+        try:
+            values = [int(sample) for sample in samples]
+            return (sum(values) + len(values) // 2) // len(values)
+        except (ValueError, OverflowError):
+            return None
     if kind in ("counter", "rate"):
         try:
             number = int(value)
@@ -63,6 +75,22 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
             parsed = _valid(response.get(field), kind)
             if parsed is not None:
                 result[key] = parsed
+    # Retain the former source for devices that actually support it, but
+    # never request it when both documented utilization series are valid.
+    missing_rates = [(key, field) for key, field in (
+        ("download_rate", "NewByteReceiveRate"),
+        ("upload_rate", "NewByteSendRate"),
+    ) if key not in result]
+    if missing_rates:
+        try:
+            legacy = connection.call_action("WANCommonInterfaceConfig", "GetAddonInfos")
+        except Exception:
+            legacy = None
+        if isinstance(legacy, dict):
+            for key, field in missing_rates:
+                parsed = _valid(legacy.get(field), "rate")
+                if parsed is not None:
+                    result[key] = parsed
     device_info = responses.get(("DeviceInfo", "GetInfo"))
     if device_info is not None:
         hardware = _valid(device_info.get("NewHardwareVersion"), "text")

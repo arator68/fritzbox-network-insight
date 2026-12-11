@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=121-traffic1";
-import networkCenterEn from "./translations/en.js?v=121-traffic1";
+import networkCenterDe from "./translations/de.js?v=121-traffic2";
+import networkCenterEn from "./translations/en.js?v=121-traffic2";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";

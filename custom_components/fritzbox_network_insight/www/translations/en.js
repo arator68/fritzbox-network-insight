@@ -220,7 +220,7 @@ export default {
   "nc.holo_status_note": "Status from latest available observations; not proof of internet reachability.",
   "nc.holo_components": "Network components",
   "nc.holo_end_devices": "End devices",
-  "nc.holo_traffic_note": "Mbit/s · last router WAN measurement.",
+  "nc.holo_traffic_note": "Mbit/s · WAN measurement (series averaged).",
   "nc.animate": "Animate connection lines",
   "nc.heading_color": "Heading color",
   "nc.background_color": "Background color",
