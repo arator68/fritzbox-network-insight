@@ -105,11 +105,16 @@ class PublicationTests(unittest.TestCase):
                         mesh_topology={}, get_combined_topology_snapshot=Mock(return_value={}),
                         get_published_wlan_views=Mock(return_value=published))
         builder = Mock(return_value={})
+        status = {"snmp": {"state": "success"}}
+        reader = Mock(return_value=status)
         registry = SimpleNamespace(async_get_entity_id=Mock(return_value=None))
         ns = {"er": SimpleNamespace(async_get=lambda hass: registry), "DOMAIN": "test",
-              "router_mac": lambda *args: None, "build_network_center": builder}
+              "router_mac": lambda *args: None, "build_network_center": builder,
+              "read_map_status": reader, "_LOGGER": logging.getLogger(__name__)}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), ns)
-        ns[fn.name](object(), coordinator)
+        result = ns[fn.name](object(), coordinator)
+        self.assertEqual(result["network_center"]["network_status"], status)
+        reader.assert_called_once_with(coordinator)
         self.assertIs(builder.call_args.kwargs["wlan_views"], published)
         coordinator.get_published_wlan_views.assert_called_once_with()
 

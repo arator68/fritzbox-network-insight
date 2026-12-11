@@ -171,8 +171,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=117-medium1'));
-assert(rawMapSource.includes('translations/en.js?v=117-medium1'));
+assert(rawMapSource.includes('translations/de.js?v=120-status1'));
+assert(rawMapSource.includes('translations/en.js?v=120-status1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -217,6 +217,11 @@ assert(rawMapSource.includes('this._mapAutoFit=deviceId===null&&this.config?.map
 card._view=savedView;
 const panelView={components:[{kind:'router',online:true},{kind:'switch',online:false},{kind:'switch',online:true},{kind:'repeater',online:null}],stats:{total:9,components:4,online:6,offline:2}};
 const panelMarkup=card._holographicPanels(panelView);
+const diagnosticMarkup=card._holographicPanels({...panelView,networkStatus:{snmp:{state:'partial'},avm:{state:'success',last_success:'2026-12-10T12:00:00+00:00'}}});
+assert(diagnosticMarkup.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><strong>Teilweise</strong>'));
+assert(diagnosticMarkup.top.includes('<i class="ok"></i><span>AVM-Topologieaktualisierung</span><strong>Aktuell</strong>'));
+assert(diagnosticMarkup.top.includes('Letzter erfolgreicher Abruf'));
+assert(diagnosticMarkup.top.includes('<i class="unknown"></i><span>Internetverbindung</span>'));
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
 assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));
 assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'));

@@ -1,0 +1,42 @@
+"""Map status from existing diagnostics only."""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import importlib
+import sys
+import types
+import unittest
+
+BASE = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
+PKG = "_map_status_test"
+package = types.ModuleType(PKG)
+package.__path__ = [str(BASE)]
+sys.modules[PKG] = package
+model = importlib.import_module(PKG + ".network_center_status")
+
+
+class MapStatusTests(unittest.TestCase):
+    def test_statuses(self):
+        now = datetime(2026, 12, 10, tzinfo=timezone.utc)
+        fresh = now.isoformat()
+        old = (now - timedelta(hours=2)).isoformat()
+        hosts = {"a": {}, "b": {}}
+        def project(a, b, mesh, enabled=("a", "b")):
+            return model.build_map_status(hosts, {"snmp": {"a": a, "b": b},
+                "mesh": {"router": mesh}}, enabled, now)
+        ok = {"result": "success", "last_success": fresh}
+        fail = {"result": "no_response", "last_success": fresh}
+        stale = {"result": "success", "last_success": old}
+        pending = {"result": "pending", "last_success": fresh}
+        for a,b,expected in [(ok,ok,"success"),(ok,fail,"partial"),
+                             (fail,fail,"failed"),(stale,stale,"stale"),
+                             (ok,pending,"pending"),({},{},"unknown"),
+                             (ok,{},"partial")]:
+            with self.subTest(expected=expected):
+                self.assertEqual(project(a,b,ok)["snmp"]["state"], expected)
+        self.assertEqual(project(ok,ok,fail)["avm"]["state"], "failed")
+        self.assertEqual(project(ok,ok,stale)["avm"]["state"], "stale")
+        self.assertEqual(project(ok,ok,pending)["avm"]["state"], "pending")
+        self.assertEqual(project(ok,ok,ok,())["snmp"]["state"], "not_configured")
+        self.assertEqual(project(ok,ok,ok,("a","missing"))["snmp"]["state"], "partial")
+        self.assertIsNone(project(ok,{},ok)["snmp"]["last_success"])
+        self.assertEqual(project(ok,stale,ok)["snmp"]["last_success"], old)
