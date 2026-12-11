@@ -14,13 +14,17 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.5.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.6.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
 ![Network Center mit Geräteübersicht, Netzwerkkomponenten und Offline-Geräten](docs/images/network-center.png)
 
 Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashboard. Es zeigt bekannte Geräte, Online-/Offline-Anzahlen, Netzwerkkomponenten und Verbindungen. Geräte lassen sich nach Name, IP- oder MAC-Adresse suchen und filtern. Die Netzwerkkomponenten können aufgeklappt werden. Über die Netzwerk-Map und die Gerätedialoge gelangst du zu weiteren Details.
+
+### Optionale holografische Netzwerkkarte
+
+Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Automatische Einpassung, optionale Leuchteffekte, dekorative Verbindungsanimationen und vier konfigurierbare Informationsfelder stehen zur Verfügung. Der Netzwerkstatus zeigt Erreichbarkeit, SNMP-Ergebnisse, AVM-Aktualität und WAN-Verbindungsstatus; der WAN-Durchsatz ist ein gemittelter Messwert, keine Echtzeitanzeige. Siehe [Einrichtungsanleitung](docs/NETWORK_MAP_CARD_SETUP.md).
 
 ## Automatische Geräteerkennung und Status
 
