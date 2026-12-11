@@ -1,6 +1,9 @@
 {
   "domain": "fritzbox_network_insight",
   "name": "FRITZ!Box Network Insight",
+  "after_dependencies": [
+    "lovelace"
+  ],
   "categories": [
     "computers_network.monitoring",
     "computers_network.routers_network"
