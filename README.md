@@ -14,13 +14,17 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.5.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.6.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
 ![Network Center with device overview, network components and offline devices](docs/images/network-center.png)
 
 The included Lovelace card displays known devices, online/offline counts, network components and connections. Search or filter by device name, IP address or MAC address, expand network component groups, open the network map and inspect individual devices in detail dialogs.
+
+### Optional holographic network map
+
+Choose Holographic / 3D or retain Classic in the visual card editor. The map offers responsive automatic fitting, optional glow and decorative connection animation, and four configurable information panels. Network status shows infrastructure reachability, SNMP results, AVM freshness and WAN session status; WAN throughput is measured and averaged, not real-time. See the [map setup guide](docs/NETWORK_MAP_CARD_SETUP.md).
 
 ## Automatic device discovery and status
 

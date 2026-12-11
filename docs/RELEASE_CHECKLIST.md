@@ -1,47 +1,40 @@
-# Release checklist – 0.5.0
+# Release checklist – 0.6.0
 
-Status: **0.5.0 published on 2026-12-07**. GitHub latest, ZIP asset and exact tag verified; Marketplace discovery pending. [Previous 0.4.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/8538f09df106093cc4cf602f6089590211744830/docs/RELEASE_CHECKLIST.md).
+Status: **candidate preparation, not published** (2026-12-11). [Previous 0.5.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/1934dedab4450dbbe82dd8c435cbaac409feb562/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
-- Release branch `release/0.5.0` from develop `208aae1d709cd6bb2c62b88e738dcb142a8856d3`.
-- Main is an ancestor, 85 commits ahead / zero behind on the frozen develop baseline.
-- PRs #103–107 merged, documentation append conflict preserved on both sides. Candidate preparation limited to manifest, contextual help URLs and documentation. No new runtime features, dependency changes or performance refactor.
+- develop 2827e737e05293d4d8cfe4a628dda1366dac24a8; validated feature source 2b7248ba0a93f14e746d71faffaf46230761bf6b (0.6.0-dev.2411). Only documentation differs from that source.
+- Main 1934dedab4450dbbe82dd8c435cbaac409feb562 is an ancestor (52 commits ahead, zero behind).
+- Develop Validate 48736211163 and HACS Validation 48736211093 successful.
+- No new runtime features, dependency changes or entity removal in candidate preparation; manifest version, help links and documentation only. PR #120 excluded, faster WAN refresh deferred.
 
-## Development evidence
+## Development evidence (11 December)
 
-- [x] #104 standard and vendor read-only diagnostics: standard tables returned no readable data on SG3428 and SG3210; TP-Link CPU and RAM observed, temperature empty. Standard support not disproved.
-- [x] #105 periodic resources: both switches delivered values, final four active CPU-5-min/RAM sensors confirmed. Scheduler initial 41/41 successful, resource 7/7, no pending/overdue, occupancy 22.29% including initial discovery. Registry migration regression tested; actual disabled registry flags not separately inspected.
-- [x] #106 optional resource tiles visually confirmed, full-width flat bars retained by maintainer preference.
-- [x] #107 configurable section layout approved after HA test; automated editor/order/visibility/hidden-history tests passed. No exhaustive touch/accessibility test documented.
-- [x] #103 manual Validate run 47902087196 succeeded for the final isolated fix. HA after restart: previously wrong coffee-machine signal now four green bars; original 0% warning resolved with signal-recovered reason, measurement interruption retained, another 30% camera warning remains active. Earlier offline false-warning test passed; actual end of an active weak warning explicitly due to offline status covered by automated test, not independently reproduced.
-- [x] Individual PR validation successful for #104–107 (Validate and HACS); #103 manual Validate successful.
-- [x] Combined develop Validate/HACS and exact candidate checks: six successful runs, 781 tests.
-- [ ] Long-duration resource scheduler/Recorder data verification, actual resource toggle/reload and exhaustive registry-ID comparison not fully documented. Separate clean install and injected-fault test not performed. Record any accepted limitations rather than claiming pass.
-- Known upstream PySNMP AES-CFB deprecation warning remains a dependency issue. No dependency update or suppression.
+- [x] Scheduler: 4884.83 s observation; 518/518 started successful; six expired before start (one live-port, five event topology); two missed RMON ticks; 16.43% occupancy; max 29.98/45 s; no pending, overdue, stalled or draining worker. Periodic sources report zero errors.
+- [x] Health screenshots: 7/7 infrastructure online, 2/2 FDB, 3 weak WLAN warnings, 54/55 measurement coverage, no topology conflicts, port errors, stability warnings or high RMON utilization reported. Known incomplete SNMP/ICMP observations retained, not treated as success.
+- [x] Recorder read-only check: 6288 host status rows in last hour; zero rows with each excluded attribute (wlan_details, ha_registry, registry_identity_sources). Database 10.523 GiB allocated, 690.59 MiB reusable, 9.848 GiB occupied, 24.5 GiB filesystem available. No database changes.
+- [x] Filtered core logs: one fritzconnection INFO for unavailable repeater igddesc.xml; no matching errors in supplied output. Not an exhaustive log audit.
+- [x] Template reports 1123 integration entity IDs and 1123 expanded states not unavailable; unknown states not separately counted. Complete registry identity comparison and disabled entries not verified.
+- [x] Holographic layout, animation/glow, detail fit, status and WAN rates practically tested. WAN rate changes delayed; maintainer accepts existing cadence. WAN disconnect/failure transitions covered by automated tests, not independently reproduced.
+- [ ] Exact installed dev tag before candidate installation to be explicitly confirmed; latest tested source is 2411.
+- [ ] Separate fresh installation, exhaustive registry comparison and long-duration candidate monitoring not performed; record accepted limitations.
 
-## Candidate gates before merging to main
+## Candidate gates
 
-- [x] Candidate diff against frozen develop limited to version/help/documentation.
-- [x] Exact candidate Validate and HACS pass; installable candidate artifact built.
-- [ ] Backup/rollback readiness confirmed; manually install inner integration ZIP without removing configuration.
-- [x] Candidate installed and restarted; filtered log shows known PySNMP warning only; resources/history checked by maintainer and scheduler 35/35 started successful, resource 6/6. Separate displayed version and complete device/entity count comparison not documented.
-- [x] Maintainer confirmed both switches' resources, reorder/hide, RMON/HA and resource history, correct coffee-machine signal and no renewed false zero warning; exhaustive port details and saved-layout persistence not separately documented.
-- [x] Manifest and contextual help URLs point to main; documentation limitations recorded.
-- [x] Explicit maintainer approval before merging to main.
+- [ ] Verify candidate diff limited to release metadata/help/docs; exact candidate Validate and HACS pass; installable candidate artifact built.
+- [ ] Confirm backup and rollback readiness; retain existing integration entry, registry and resources.
+- [ ] Install inner candidate ZIP manually and restart; confirm version 0.6.0, scheduler, logs, entity count/availability and Recorder exclusions.
+- [ ] Verify Classic and Holographic maps, status/traffic, Switch Monitor resource/history modes, Network Health, help links and preserved configuration.
+- [ ] Record practical results and obtain explicit maintainer approval before merging to main.
 
 ## Stable publication
 
-1. Merge approved release branch into main; do not rewrite history.
+1. Merge approved release branch into main; confirm tree matches validated candidate (except documented evidence).
 2. Confirm successful Validate and HACS on exact main commit.
-3. On main manually run Validate with stable_version = 0.5.0; review draft, immutable tag and installable asset.
+3. On main manually run Validate with stable_version = 0.6.0; review draft, immutable tag and installable asset.
 4. Publish as regular latest release only after maintainer approval. Confirm Marketplace with pre-releases disabled, installation/restart/log.
 5. Preserve rollback assets; never move a published tag.
-6. Back-merge stable changes into develop with next manifest base 0.6.0-dev.1 and development help URLs in one atomic ref update.
+6. Back-merge stable changes into develop with next manifest base 0.7.0-dev.1 and development help URLs in one atomic ref update.
 
 Catalog inclusion is separate and not claimed before acceptance.
-
-## Publication evidence
-
-- PR #108 merged; main `1934dedab4450dbbe82dd8c435cbaac409feb562` has no content differences from candidate `00832f05182fd53a7616a72411208f18501dbe44`.
-- Main Validate 47907377255 and HACS 47907377471 passed; manual release workflow 47907716060 passed. GitHub latest release 0.5.0 published 2026-12-07 20:09:46 UTC, tag matches main, ZIP asset present. Marketplace confirmation pending. No new runtime changes during back-merge.
