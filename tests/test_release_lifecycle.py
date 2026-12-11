@@ -31,8 +31,11 @@ class ReleaseLifecycleTests(unittest.TestCase):
         def store(hass, version, key):
             keys.append(key)
             return SimpleNamespace(async_remove=AsyncMock())
-        remove = load_function("async_remove_entry", {"Store": store}, drop_imports=True)
-        asyncio.run(remove(object(), SimpleNamespace(entry_id="current")))
+        remove_cards = AsyncMock()
+        hass = object()
+        remove = load_function("async_remove_entry", {"Store": store, "async_remove_card_resources": remove_cards}, drop_imports=True)
+        asyncio.run(remove(hass, SimpleNamespace(entry_id="current")))
+        remove_cards.assert_awaited_once_with(hass)
         self.assertEqual(set(keys), {f"{DOMAIN}.{kind}.current" for kind in (
             "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity", "health_history")})
         self.assertEqual(len(keys), 8)

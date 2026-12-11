@@ -14,6 +14,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .card_resources import async_register_card_resources, async_remove_card_resources
 from .startup_diagnostics import StartupDiagnostics
 from .router_device import migrate_router_device, router_mac, router_display_name
 from .coordinator import FritzBoxDataUpdateCoordinator
@@ -122,6 +123,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ) for language in ("de", "en")],
         ])
         hass.data["_fritzbox_network_insight_map_registered"] = True
+
+    await async_register_card_resources(hass)
 
 
     if not hass.services.has_service(DOMAIN, "switch_monitoring_diagnostics"):
@@ -464,6 +467,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         f"{DOMAIN}.dns_identity.{entry.entry_id}",
         f"{DOMAIN}.health_history.{entry.entry_id}",
     )
+    await async_remove_card_resources(hass)
     for key in keys:
         await Store(hass, 1, key).async_remove()
     _LOGGER.info("Removed persistent FRITZ!Box Network Insight data for entry %s", entry.entry_id)

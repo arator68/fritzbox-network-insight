@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 – Automatic Lovelace card resources
+
+- Automatically register Network Map, Switch Monitor and Network Health JavaScript modules in Lovelace storage mode on integration setup, including after updates and restarts.
+- Preserve existing module resources and cache-busting URLs; skip YAML-managed resources. YAML users still configure resources manually.
+- Track automatically created resource IDs and remove only matching owned entries when the integration is removed. Reloading does not remove resources.
+- No changes to network discovery, entities, monitoring or dashboard layouts. Restart Home Assistant after updating. Automatic registration of all three missing resources was verified in Home Assistant; removal and YAML behavior have not been independently runtime-tested.
+
 ## 0.6.0 – Holographic network map, WAN status and Recorder improvements
 
 - Optional holographic network map alongside the unchanged Classic layout: isometric device-category symbols, independently configurable legend, status, summary and traffic panels, automatic overview and detail fitting, responsive collapsible panels and manual zoom.
