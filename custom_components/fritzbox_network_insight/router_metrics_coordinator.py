@@ -24,6 +24,7 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
                          update_interval=DEFAULT_SCAN_INTERVAL)
         self.parent = parent
         self.wan_status_observed_at = None
+        self.wan_rates_observed_at = None
 
     async def _async_update_data(self):
         # Share the existing limit for concurrent optional reads; never take
@@ -40,6 +41,7 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
             except Exception:
                 self.parent.client.router_metrics = {}
                 self.wan_status_observed_at = None
+                self.wan_rates_observed_at = None
                 diagnostics.optional_finish("router_metrics", "failed")
                 _LOGGER.debug("Could not read optional TR-064 router metrics", exc_info=True)
                 return {}
@@ -49,6 +51,8 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
             self.parent.client.router_metrics = dict(result)
             self.wan_status_observed_at = (datetime.now(timezone.utc)
                                            if "wan_connection_status" in result else None)
+            self.wan_rates_observed_at = (datetime.now(timezone.utc)
+                                          if {"download_rate", "upload_rate"} & result.keys() else None)
             diagnostics.optional_finish("router_metrics", "completed" if result else "no_observations")
             return result
 

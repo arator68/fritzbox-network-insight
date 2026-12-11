@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=121-wan1";
-import networkCenterEn from "./translations/en.js?v=121-wan1";
+import networkCenterDe from "./translations/de.js?v=121-traffic1";
+import networkCenterEn from "./translations/en.js?v=121-traffic1";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -657,8 +657,13 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const endDevices=Number.isInteger(stats.total)&&Number.isInteger(stats.components)&&stats.total>=stats.components&&stats.components>=0?stats.total-stats.components:t("holo_unknown");
     const summary=enabled("holographic_summary")?panel("holo_summary",
       '<div class="fnc-holo-summary">'+[["holo_components",value("components")],["holo_end_devices",endDevices],["online",value("online")],["offline",value("offline")]].map(([label,v])=>'<div><strong>'+esc(v)+'</strong><small>'+t(label)+'</small></div>').join("")+'</div>'):"";
+    const rates=view.networkStatus?.traffic||{};
+    const locale=this.hass?.locale?.language||this.hass?.language||undefined;
+    const rate=value=>["success","partial"].includes(rates.state)&&typeof value==="number"&&Number.isFinite(value)&&value>=0?new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:2}).format(value):"—";
+    const measured=typeof rates.observed_at==="string"?new Date(rates.observed_at):null;
+    const timeLabel=measured&&Number.isFinite(measured.getTime())?' title="'+esc(this._t("holo_last_success")+": "+measured.toLocaleString(locale))+'"':"";
     const traffic=enabled("holographic_traffic")?panel("holo_traffic",
-      '<div class="fnc-holo-traffic"><span>↓ RX <strong>—</strong></span><span>↑ TX <strong>—</strong></span></div><small>'+t("holo_traffic_note")+'</small>'):"";
+      '<div class="fnc-holo-traffic"'+timeLabel+'><span>↓ RX <strong>'+esc(rate(rates.rx_mbps))+'</strong></span><span>↑ TX <strong>'+esc(rate(rates.tx_mbps))+'</strong></span></div><small>'+t("holo_traffic_note")+(rates.state==="stale"?" · "+t("holo_stale"):"")+'</small>'):"";
     return {top:legend||health?'<div class="fnc-holo-panels fnc-holo-top">'+legend+health+'</div>':"",
       bottom:summary||traffic?'<div class="fnc-holo-panels fnc-holo-bottom">'+summary+traffic+'</div>':""};
   }

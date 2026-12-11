@@ -171,8 +171,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=121-wan1'));
-assert(rawMapSource.includes('translations/en.js?v=121-wan1'));
+assert(rawMapSource.includes('translations/de.js?v=121-traffic1'));
+assert(rawMapSource.includes('translations/en.js?v=121-traffic1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -234,6 +234,13 @@ for(const [state,color,label] of [['connected','ok','Verbunden'],['disconnected'
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
 assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));
 assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'));
+const trafficView=card._holographicPanels({...panelView,networkStatus:{traffic:{state:'success',rx_mbps:10,tx_mbps:0}}});
+assert(trafficView.bottom.includes('WAN-Datenverkehr'));
+assert(trafficView.bottom.includes('RX <strong>'+new Intl.NumberFormat(card.hass?.locale?.language||card.hass?.language||undefined,{minimumFractionDigits:2,maximumFractionDigits:2}).format(10)+'</strong>'));
+assert(trafficView.bottom.includes('TX <strong>'+new Intl.NumberFormat(card.hass?.locale?.language||card.hass?.language||undefined,{minimumFractionDigits:2,maximumFractionDigits:2}).format(0)+'</strong>'));
+const staleTraffic=card._holographicPanels({...panelView,networkStatus:{traffic:{state:'stale',rx_mbps:10,tx_mbps:0}}});
+assert(staleTraffic.bottom.includes('RX <strong>—</strong>')&&staleTraffic.bottom.includes('TX <strong>—</strong>'));
+assert(staleTraffic.bottom.includes('Veraltet'));
 card.config={map_layout:'holographic',holographic_legend:false,holographic_status:false,holographic_summary:false,holographic_traffic:false};
 assert(!card._mapHtml(view).includes('data-holo-panel='));
 card.config={map_layout:'holographic',animate_connections:false};

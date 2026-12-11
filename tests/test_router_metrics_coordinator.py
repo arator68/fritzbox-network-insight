@@ -50,6 +50,20 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         await self.update(self.coordinator)
         self.assertIsNone(self.coordinator.wan_status_observed_at)
 
+    async def test_wan_rate_observation_clears_on_missing_or_failed_read(self):
+        self.coordinator.hass.async_add_executor_job.return_value = {"download_rate": 0}
+        await self.update(self.coordinator)
+        self.assertIsNotNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.return_value = {"uptime": 2}
+        await self.update(self.coordinator)
+        self.assertIsNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.return_value = {"upload_rate": 1000}
+        await self.update(self.coordinator)
+        self.assertIsNotNone(self.coordinator.wan_rates_observed_at)
+        self.coordinator.hass.async_add_executor_job.side_effect = OSError("timeout")
+        await self.update(self.coordinator)
+        self.assertIsNone(self.coordinator.wan_rates_observed_at)
+
     async def test_cancellation_does_not_publish(self):
         self.coordinator.hass.async_add_executor_job.side_effect = asyncio.CancelledError()
         with self.assertRaises(asyncio.CancelledError):

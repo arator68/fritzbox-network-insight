@@ -83,6 +83,31 @@ def build_wan_status(metrics, observed_at, now, available):
             "last_success": observed_at.isoformat()}
 
 
+def build_wan_traffic(metrics, observed_at, now, available):
+    """Project measured router byte rates to decimal Mbit/s, never sum LAN ports."""
+    result = {"rx_mbps": None, "tx_mbps": None, "observed_at": None, "state": "unknown"}
+    if not available or not isinstance(observed_at, datetime) or observed_at.utcoffset() is None:
+        return result
+    age = (now - observed_at).total_seconds()
+    if age < 0:
+        return result
+    if age > 2 * DEFAULT_SCAN_INTERVAL.total_seconds() + GRACE_SECONDS:
+        return {**result, "state": "stale", "observed_at": observed_at.isoformat()}
+    for key, field in (("download_rate", "rx_mbps"), ("upload_rate", "tx_mbps")):
+        value = (metrics or {}).get(key)
+        if type(value) is int and value >= 0:
+            try:
+                rate = value * 8 / 1_000_000
+            except OverflowError:
+                continue
+            if rate < float("inf"):
+                result[field] = rate
+    count = sum(result[key] is not None for key in ("rx_mbps", "tx_mbps"))
+    if count:
+        result.update(observed_at=observed_at.isoformat(), state="success" if count == 2 else "partial")
+    return result
+
+
 def read_map_status(coordinator):
     configured = coordinator.entry.options.get("snmp_devices", {})
     enabled = {mac for mac, settings in configured.items()
@@ -93,5 +118,8 @@ def read_map_status(coordinator):
     monitor = getattr(coordinator, "router_monitoring", None)
     result["wan"] = build_wan_status(
         getattr(monitor, "data", None), getattr(monitor, "wan_status_observed_at", None),
+        now, getattr(monitor, "last_update_success", False) is True)
+    result["traffic"] = build_wan_traffic(
+        getattr(monitor, "data", None), getattr(monitor, "wan_rates_observed_at", None),
         now, getattr(monitor, "last_update_success", False) is True)
     return result

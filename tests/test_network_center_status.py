@@ -66,3 +66,17 @@ class MapStatusTests(unittest.TestCase):
         self.assertEqual(model.build_wan_status(metrics, now, now, False)["state"], "unknown")
         self.assertEqual(model.build_wan_status(metrics, None, now, True)["state"], "unknown")
         self.assertEqual(model.build_wan_status({"uptime": 999}, now, now, True)["state"], "unknown")
+
+    def test_wan_traffic_fresh_rates_missing_and_zero(self):
+        now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        rates = {"download_rate": 1250000, "upload_rate": 0}
+        view = model.build_wan_traffic(rates, now, now, True)
+        self.assertEqual((view["rx_mbps"], view["tx_mbps"], view["state"]), (10.0, 0.0, "success"))
+        partial = model.build_wan_traffic({"download_rate": 0}, now, now, True)
+        self.assertEqual((partial["rx_mbps"], partial["tx_mbps"], partial["state"]), (0.0, None, "partial"))
+        for bad in (None, -1, True, "100", 1.5):
+            self.assertIsNone(model.build_wan_traffic({"download_rate": bad}, now, now, True)["rx_mbps"])
+        stale = model.build_wan_traffic(rates, now - timedelta(minutes=5), now, True)
+        self.assertEqual((stale["rx_mbps"], stale["tx_mbps"], stale["state"]), (None, None, "stale"))
+        self.assertEqual(model.build_wan_traffic(rates, now, now, False)["state"], "unknown")
+        self.assertEqual(model.build_wan_traffic(rates, None, now, True)["state"], "unknown")
