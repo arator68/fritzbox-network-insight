@@ -78,11 +78,26 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
                 continue
             try:
                 response = connection.call_action("WANPPPConnection", action)
+                responses[("WANPPPConnection", action)] = response if isinstance(response, dict) else None
                 parsed = _valid(response.get(field), kind) if isinstance(response, dict) else None
                 if parsed is not None:
                     result[key] = parsed
             except Exception:
                 pass
+    # Reuse only GetStatusInfo responses already queried for uptime.
+    # Do not add a FIELDS entry: this is map metadata, not a sensor.
+    statuses = set()
+    for service in ("WANIPConnection", "WANPPPConnection"):
+        response = responses.get((service, "GetStatusInfo"))
+        if response is not None:
+            value = response.get("NewConnectionStatus")
+            if isinstance(value, str) and value.strip().lower() in {
+                "connected", "disconnected", "connecting", "disconnecting",
+                "pendingdisconnect", "authenticating", "unconfigured",
+            }:
+                statuses.add(value.strip().lower())
+    if len(statuses) == 1:
+        result["wan_connection_status"] = statuses.pop()
     return result
 
 class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):

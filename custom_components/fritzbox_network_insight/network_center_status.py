@@ -2,7 +2,8 @@
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
-from .network_health_freshness import build_freshness
+from .network_health_freshness import build_freshness, GRACE_SECONDS
+from .const import DEFAULT_SCAN_INTERVAL
 
 
 def build_map_status(hosts, records, enabled_snmp, now):
@@ -62,9 +63,35 @@ def build_map_status(hosts, records, enabled_snmp, now):
     }
 
 
+def build_wan_status(metrics, observed_at, now, available):
+    """Report router WAN session only, never infer internet reachability."""
+    result = {"state": "unknown", "last_success": None}
+    if not available or not isinstance(observed_at, datetime) or observed_at.utcoffset() is None:
+        return result
+    value = (metrics or {}).get("wan_connection_status")
+    states = {"connected": "connected", "disconnected": "disconnected",
+              "connecting": "pending", "disconnecting": "pending",
+              "pendingdisconnect": "pending", "authenticating": "pending",
+              "unconfigured": "not_configured"}
+    if value not in states:
+        return result
+    age = (now - observed_at).total_seconds()
+    if age < 0:
+        return result
+    limit = 2 * DEFAULT_SCAN_INTERVAL.total_seconds() + GRACE_SECONDS
+    return {"state": "stale" if age > limit else states[value],
+            "last_success": observed_at.isoformat()}
+
+
 def read_map_status(coordinator):
     configured = coordinator.entry.options.get("snmp_devices", {})
     enabled = {mac for mac, settings in configured.items()
                if isinstance(settings, Mapping) and settings.get("enabled", True)} if isinstance(configured, Mapping) else set()
-    return build_map_status(coordinator.data or {}, coordinator.refresh_diagnostics.records,
-                            enabled, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    result = build_map_status(coordinator.data or {}, coordinator.refresh_diagnostics.records,
+                              enabled, now)
+    monitor = getattr(coordinator, "router_monitoring", None)
+    result["wan"] = build_wan_status(
+        getattr(monitor, "data", None), getattr(monitor, "wan_status_observed_at", None),
+        now, getattr(monitor, "last_update_success", False) is True)
+    return result

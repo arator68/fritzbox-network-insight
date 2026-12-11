@@ -54,3 +54,15 @@ class MapStatusTests(unittest.TestCase):
             {"name": "Scanner", "state": "failed", "result": "no_response"},
             {"name": "missing", "state": "unknown", "result": "unknown"},
         ])
+
+    def test_wan_status_requires_fresh_explicit_observation(self):
+        now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        for raw, expected in [("connected", "connected"), ("disconnected", "disconnected"),
+                              ("authenticating", "pending"), ("unconfigured", "not_configured"),
+                              ("invalid", "unknown")]:
+            self.assertEqual(model.build_wan_status({"wan_connection_status": raw}, now, now, True)["state"], expected)
+        metrics = {"wan_connection_status": "connected"}
+        self.assertEqual(model.build_wan_status(metrics, now - timedelta(minutes=5), now, True)["state"], "stale")
+        self.assertEqual(model.build_wan_status(metrics, now, now, False)["state"], "unknown")
+        self.assertEqual(model.build_wan_status(metrics, None, now, True)["state"], "unknown")
+        self.assertEqual(model.build_wan_status({"uptime": 999}, now, now, True)["state"], "unknown")

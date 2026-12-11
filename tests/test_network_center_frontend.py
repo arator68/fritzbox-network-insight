@@ -171,8 +171,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=121-snmp-count1'));
-assert(rawMapSource.includes('translations/en.js?v=121-snmp-count1'));
+assert(rawMapSource.includes('translations/de.js?v=121-wan1'));
+assert(rawMapSource.includes('translations/en.js?v=121-wan1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -226,7 +226,11 @@ assert(snmpCount.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><
 assert(snmpCount.top.includes('SG3428: Erfolgreich'));
 assert(snmpCount.top.includes('Scanner &lt;test&gt;: Keine Antwort / Timeout'));
 assert(!snmpCount.top.includes('Scanner <test>'));
-assert(diagnosticMarkup.top.includes('<i class="unknown"></i><span>Internetverbindung</span>'));
+assert(diagnosticMarkup.top.includes('<i class="unknown"></i><span>WAN-Verbindung</span>'));
+for(const [state,color,label] of [['connected','ok','Verbunden'],['disconnected','offline','Getrennt'],['stale','warning','Veraltet']]){
+  const markup=card._holographicPanels({...panelView,networkStatus:{wan:{state}}});
+  assert(markup.top.includes('<i class="'+color+'"></i><span>WAN-Verbindung</span><strong>'+label+'</strong>'));
+}
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
 assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));
 assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'));

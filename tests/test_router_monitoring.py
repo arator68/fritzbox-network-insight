@@ -64,6 +64,23 @@ class RouterMonitoringTests(unittest.TestCase):
         })
         self.assertEqual(read_router_metrics(connection), {})
 
+    def test_wan_status_reuses_existing_actions_and_rejects_conflict(self):
+        ip = ("WANIPConnection", "GetStatusInfo")
+        ppp = ("WANPPPConnection", "GetStatusInfo")
+        connection = FakeConnection({ip: {"NewUptime": 3, "NewConnectionStatus": "Connected"}})
+        self.assertEqual(read_router_metrics(connection)["wan_connection_status"], "connected")
+        self.assertEqual(connection.calls.count(ip), 1)
+        self.assertNotIn(ppp, connection.calls)
+        self.assertNotIn("wan_connection_status", SCOPE["FIELDS"])
+        connection = FakeConnection({ppp: {"NewUptime": 0, "NewConnectionStatus": "Disconnected"}})
+        self.assertEqual(read_router_metrics(connection)["wan_connection_status"], "disconnected")
+        self.assertEqual(connection.calls.count(ppp), 1)
+        connection = FakeConnection({ip: {"NewConnectionStatus": "Disconnected"},
+                                     ppp: {"NewUptime": 2, "NewConnectionStatus": "Connected"}})
+        self.assertNotIn("wan_connection_status", read_router_metrics(connection))
+        connection = FakeConnection({ip: {"NewUptime": 2, "NewConnectionStatus": "Unexpected"}})
+        self.assertNotIn("wan_connection_status", read_router_metrics(connection))
+
     def test_ppp_fallback(self):
         connection = FakeConnection({
             ("WANPPPConnection", "GetExternalIPAddress"): {

@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=121-snmp-count1";
-import networkCenterEn from "./translations/en.js?v=121-snmp-count1";
+import networkCenterDe from "./translations/de.js?v=121-wan1";
+import networkCenterEn from "./translations/en.js?v=121-wan1";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -625,7 +625,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     };
     const diagnostic=(label,key)=>{
       const row=view.networkStatus?.[key]||{};
-      const states={success:"ok",failed:"offline",stale:"warning",partial:"warning",pending:"warning",not_configured:"unknown",unknown:"unknown"};
+      const states={success:"ok",failed:"offline",stale:"warning",partial:"warning",pending:"warning",not_configured:"unknown",unknown:"unknown",connected:"ok",disconnected:"offline"};
       const state=Object.hasOwn(states,row.state)?row.state:"unknown";
       const labelKey=state==="success"&&key==="avm"?"holo_current":"holo_"+state;
       const date=typeof row.last_success==="string"?new Date(row.last_success):null;
@@ -645,7 +645,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       return '<div class="fnc-holo-state"'+tooltip+'><i class="'+states[state]+'"></i><span>'+t(label)+'</span><strong>'+esc(value)+'</strong></div>';
     };
     const health=enabled("holographic_status")?panel("holo_status",
-      stateRow("holo_internet","unknown",t("holo_unknown"))+
+      diagnostic("holo_internet","wan")+
       reachability("holo_router_reach",["router"])+
       reachability("holo_mesh_reach",["repeater","access_point"])+
       reachability("holo_switch_reach",["switch"])+
