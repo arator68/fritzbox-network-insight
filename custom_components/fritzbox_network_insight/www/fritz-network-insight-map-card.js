@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=117-medium1";
-import networkCenterEn from "./translations/en.js?v=117-medium1";
+import networkCenterDe from "./translations/de.js?v=121-traffic2";
+import networkCenterEn from "./translations/en.js?v=121-traffic2";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -89,7 +89,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     return {nodes:v.nodes,components:lookup(v.component_ids),
       groups:new Map(v.groups.map(g=>[g.component_id,lookup(g.device_ids)])),
       groupInfo:new Map(v.groups.map(g=>[g.component_id,g])),
-      other:lookup(v.unassigned_ids),offline:lookup(v.offline_ids),stats:v.stats,
+      other:lookup(v.unassigned_ids),offline:lookup(v.offline_ids),stats:v.stats,networkStatus:v.network_status||{},
       edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},unassignedCount:v.unassigned_count};
   }
   _mapGraph(view){
@@ -623,21 +623,47 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const state=!nodes.length||online+offline<nodes.length?"unknown":offline===0?"ok":online===0?"offline":"warning";
       return stateRow(label,state,nodes.length?online+" / "+nodes.length:t("holo_unknown"));
     };
+    const diagnostic=(label,key)=>{
+      const row=view.networkStatus?.[key]||{};
+      const states={success:"ok",failed:"offline",stale:"warning",partial:"warning",pending:"warning",not_configured:"unknown",unknown:"unknown",connected:"ok",disconnected:"offline"};
+      const state=Object.hasOwn(states,row.state)?row.state:"unknown";
+      const labelKey=state==="success"&&key==="avm"?"holo_current":"holo_"+state;
+      const date=typeof row.last_success==="string"?new Date(row.last_success):null;
+      const lines=[];
+      if(date&&Number.isFinite(date.getTime()))lines.push(this._t("holo_last_success")+": "+date.toLocaleString(this.hass?.locale?.language||this.hass?.language||undefined));
+      let value=this._t(labelKey);
+      if(key==="snmp"&&Number.isInteger(row.total)&&row.total>0&&Number.isInteger(row.successful)&&row.successful>=0&&row.successful<=row.total){
+        lines.push(value);
+        value=row.successful+" / "+row.total;
+        if(Array.isArray(row.targets))for(const target of row.targets){
+          const status=Object.hasOwn(states,target.state)?target.state:"unknown";
+          const reason=target.result==="no_response"?"holo_no_response":"holo_"+status;
+          lines.push(String(target.name||"")+": "+this._t(reason));
+        }
+      }
+      const tooltip=lines.length?' title="'+esc(lines.join("\n"))+'"':"";
+      return '<div class="fnc-holo-state"'+tooltip+'><i class="'+states[state]+'"></i><span>'+t(label)+'</span><strong>'+esc(value)+'</strong></div>';
+    };
     const health=enabled("holographic_status")?panel("holo_status",
-      stateRow("holo_internet","unknown",t("holo_unknown"))+
+      diagnostic("holo_internet","wan")+
       reachability("holo_router_reach",["router"])+
       reachability("holo_mesh_reach",["repeater","access_point"])+
       reachability("holo_switch_reach",["switch"])+
-      stateRow("holo_snmp","unknown",t("holo_unknown"))+
-      stateRow("holo_avm","unknown",t("holo_unknown"))+
+      diagnostic("holo_snmp","snmp")+
+      diagnostic("holo_avm","avm")+
       '<small>'+t("holo_status_note")+'</small>'):"";
     const stats=view.stats||{};
     const value=k=>Number.isInteger(stats[k])&&stats[k]>=0?stats[k]:t("holo_unknown");
     const endDevices=Number.isInteger(stats.total)&&Number.isInteger(stats.components)&&stats.total>=stats.components&&stats.components>=0?stats.total-stats.components:t("holo_unknown");
     const summary=enabled("holographic_summary")?panel("holo_summary",
       '<div class="fnc-holo-summary">'+[["holo_components",value("components")],["holo_end_devices",endDevices],["online",value("online")],["offline",value("offline")]].map(([label,v])=>'<div><strong>'+esc(v)+'</strong><small>'+t(label)+'</small></div>').join("")+'</div>'):"";
+    const rates=view.networkStatus?.traffic||{};
+    const locale=this.hass?.locale?.language||this.hass?.language||undefined;
+    const rate=value=>["success","partial"].includes(rates.state)&&typeof value==="number"&&Number.isFinite(value)&&value>=0?new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:2}).format(value):"—";
+    const measured=typeof rates.observed_at==="string"?new Date(rates.observed_at):null;
+    const timeLabel=measured&&Number.isFinite(measured.getTime())?' title="'+esc(this._t("holo_last_success")+": "+measured.toLocaleString(locale))+'"':"";
     const traffic=enabled("holographic_traffic")?panel("holo_traffic",
-      '<div class="fnc-holo-traffic"><span>↓ RX <strong>—</strong></span><span>↑ TX <strong>—</strong></span></div><small>'+t("holo_traffic_note")+'</small>'):"";
+      '<div class="fnc-holo-traffic"'+timeLabel+'><span>↓ RX <strong>'+esc(rate(rates.rx_mbps))+'</strong></span><span>↑ TX <strong>'+esc(rate(rates.tx_mbps))+'</strong></span></div><small>'+t("holo_traffic_note")+(rates.state==="stale"?" · "+t("holo_stale"):"")+'</small>'):"";
     return {top:legend||health?'<div class="fnc-holo-panels fnc-holo-top">'+legend+health+'</div>':"",
       bottom:summary||traffic?'<div class="fnc-holo-panels fnc-holo-bottom">'+summary+traffic+'</div>':""};
   }

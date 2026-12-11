@@ -166,13 +166,14 @@ assert(holo.includes('fnc-holographic fnc-holo-glow fnc-holo-grid'));
 assert.equal((holo.match(/class="fnc-holo-icon"/g)||[]).length,7);
 for(const key of ['legend','status','summary','traffic'])assert(holo.includes('data-holo-panel="holo_'+key+'"'));
 assert(holo.includes('Unbekannt'));
-assert(holo.includes('Keine gemessenen Gesamtverkehrswerte'));
+assert(holo.includes('Mbit/s · WAN-Messung (Messreihen gemittelt).'));
+assert(holo.includes('RX <strong>—</strong>')&&holo.includes('TX <strong>—</strong>'));
 assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=117-medium1'));
-assert(rawMapSource.includes('translations/en.js?v=117-medium1'));
+assert(rawMapSource.includes('translations/de.js?v=121-traffic2'));
+assert(rawMapSource.includes('translations/en.js?v=121-traffic2'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -217,9 +218,30 @@ assert(rawMapSource.includes('this._mapAutoFit=deviceId===null&&this.config?.map
 card._view=savedView;
 const panelView={components:[{kind:'router',online:true},{kind:'switch',online:false},{kind:'switch',online:true},{kind:'repeater',online:null}],stats:{total:9,components:4,online:6,offline:2}};
 const panelMarkup=card._holographicPanels(panelView);
+const diagnosticMarkup=card._holographicPanels({...panelView,networkStatus:{snmp:{state:'partial'},avm:{state:'success',last_success:'2026-12-10T12:00:00+00:00'}}});
+assert(diagnosticMarkup.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><strong>Teilweise</strong>'));
+assert(diagnosticMarkup.top.includes('<i class="ok"></i><span>AVM-Topologieaktualisierung</span><strong>Aktuell</strong>'));
+assert(diagnosticMarkup.top.includes('Letzter erfolgreicher Abruf'));
+const snmpCount=card._holographicPanels({...panelView,networkStatus:{snmp:{state:'partial',successful:3,total:4,targets:[{name:'SG3428',state:'success',result:'success'},{name:'Scanner <test>',state:'failed',result:'no_response'}]}}});
+assert(snmpCount.top.includes('<i class="warning"></i><span>SNMP-Abfrage</span><strong>3 / 4</strong>'));
+assert(snmpCount.top.includes('SG3428: Erfolgreich'));
+assert(snmpCount.top.includes('Scanner &lt;test&gt;: Keine Antwort / Timeout'));
+assert(!snmpCount.top.includes('Scanner <test>'));
+assert(diagnosticMarkup.top.includes('<i class="unknown"></i><span>WAN-Verbindung</span>'));
+for(const [state,color,label] of [['connected','ok','Verbunden'],['disconnected','offline','Getrennt'],['stale','warning','Veraltet']]){
+  const markup=card._holographicPanels({...panelView,networkStatus:{wan:{state}}});
+  assert(markup.top.includes('<i class="'+color+'"></i><span>WAN-Verbindung</span><strong>'+label+'</strong>'));
+}
 assert(panelMarkup.top.includes('<i class="warning"></i><span>Switches online</span><strong>1 / 2</strong>'));
 assert(panelMarkup.top.includes('<i class="unknown"></i><span>Repeater / AP online</span>'));
 assert(panelMarkup.bottom.includes('<strong>5</strong><small>Endgeräte</small>'));
+const trafficView=card._holographicPanels({...panelView,networkStatus:{traffic:{state:'success',rx_mbps:10,tx_mbps:0}}});
+assert(trafficView.bottom.includes('WAN-Datenverkehr'));
+assert(trafficView.bottom.includes('RX <strong>'+new Intl.NumberFormat(card.hass?.locale?.language||card.hass?.language||undefined,{minimumFractionDigits:2,maximumFractionDigits:2}).format(10)+'</strong>'));
+assert(trafficView.bottom.includes('TX <strong>'+new Intl.NumberFormat(card.hass?.locale?.language||card.hass?.language||undefined,{minimumFractionDigits:2,maximumFractionDigits:2}).format(0)+'</strong>'));
+const staleTraffic=card._holographicPanels({...panelView,networkStatus:{traffic:{state:'stale',rx_mbps:10,tx_mbps:0}}});
+assert(staleTraffic.bottom.includes('RX <strong>—</strong>')&&staleTraffic.bottom.includes('TX <strong>—</strong>'));
+assert(staleTraffic.bottom.includes('Veraltet'));
 card.config={map_layout:'holographic',holographic_legend:false,holographic_status:false,holographic_summary:false,holographic_traffic:false};
 assert(!card._mapHtml(view).includes('data-holo-panel='));
 card.config={map_layout:'holographic',animate_connections:false};
