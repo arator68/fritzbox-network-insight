@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm, build_opener
 
 from fritzconnection import FritzConnection
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 from .wlan_details import parse_wlan_list
 
 MAX_PAYLOAD_CHARS = 1_000_000
@@ -31,6 +33,8 @@ def fetch_repeater_raw(host: str, username: str, password: str, timeout: int = 1
                                 service, "GetGenericAssociatedDeviceInfo",
                                 NewAssociatedDeviceIndex=index,
                             )))
+                        except (FritzAuthorizationError, FritzSecurityError):
+                            raise
                         except Exception:
                             associations.append({"index": index, "error": "unavailable"})
                     actions["GetGenericAssociatedDeviceInfo"] = associations
@@ -49,6 +53,12 @@ def fetch_repeater_raw(host: str, username: str, password: str, timeout: int = 1
                                 actions["WLANDeviceListXML"] = payload.decode("utf-8", errors="replace")
                             else:
                                 actions["WLANDeviceListXML_error"] = "payload_too_large"
+            except HTTPError as err:
+                if err.code in (401, 403):
+                    raise FritzAuthorizationError("WLAN list authentication rejected") from err
+                continue
+            except (FritzAuthorizationError, FritzSecurityError):
+                raise
             except Exception:
                 # Unsupported actions are expected on some FRITZ!OS versions.
                 continue

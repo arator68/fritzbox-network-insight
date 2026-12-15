@@ -25,6 +25,7 @@ from .discovery.resource_diagnostics import async_resource_diagnostics
 from .fritzbox_client import FritzBoxClient
 from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
+from .repeater_auth import RepeaterAuthGuard
 from .topology.view_model import build_topology_view
 from .network_center_view import build_network_center
 from .network_center_publication import async_register_network_center
@@ -68,6 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_load_fdb_topology()
     await coordinator.async_load_switch_port_telemetry()
     await coordinator.async_load_port_history()
+    await coordinator.repeater_auth.async_sync(entry.options)
     # IEEE vendor CSV must be read outside the HA event loop.
     startup.mark("mac_vendor_registry")
     await hass.async_add_executor_job(preload_mac_vendor_registry)
@@ -387,6 +389,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         previous_options = current
         data_changed = previous_data != updated_entry.data
         previous_data = dict(updated_entry.data)
+        await coordinator.repeater_auth.async_sync(current)
         if data_changed:
             hass.config_entries.async_schedule_reload(updated_entry.entry_id)
             return
@@ -457,7 +460,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """
     from homeassistant.helpers.storage import Store
 
+    await RepeaterAuthGuard(hass, entry.entry_id).async_sync({})
     keys = (
+        f"{DOMAIN}.repeater_auth.{entry.entry_id}",
         f"{DOMAIN}.identifications.{entry.entry_id}",
         f"{DOMAIN}.topology.{entry.entry_id}",
         f"{DOMAIN}.fdb.{entry.entry_id}",
