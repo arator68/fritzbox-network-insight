@@ -33,12 +33,19 @@ class ReleaseLifecycleTests(unittest.TestCase):
             return SimpleNamespace(async_remove=AsyncMock())
         remove_cards = AsyncMock()
         hass = object()
-        remove = load_function("async_remove_entry", {"Store": store, "async_remove_card_resources": remove_cards}, drop_imports=True)
+        guard = SimpleNamespace(async_sync=AsyncMock())
+        guard_factory = Mock(return_value=guard)
+        remove = load_function("async_remove_entry", {
+            "Store": store, "async_remove_card_resources": remove_cards,
+            "RepeaterAuthGuard": guard_factory,
+        }, drop_imports=True)
         asyncio.run(remove(hass, SimpleNamespace(entry_id="current")))
         remove_cards.assert_awaited_once_with(hass)
+        guard_factory.assert_called_once_with(hass, "current")
+        guard.async_sync.assert_awaited_once_with({})
         self.assertEqual(set(keys), {f"{DOMAIN}.{kind}.current" for kind in (
-            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity", "health_history")})
-        self.assertEqual(len(keys), 8)
+            "identifications", "topology", "fdb", "port_history", "discovery_results", "switch_ports", "dns_identity", "health_history", "repeater_auth")})
+        self.assertEqual(len(keys), 9)
 
     def test_last_unload_removes_all_registered_services(self):
         current = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()))
