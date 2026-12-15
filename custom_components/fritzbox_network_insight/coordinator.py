@@ -8,6 +8,7 @@ from time import monotonic
 from datetime import datetime, timezone
 from typing import Any
 
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -39,6 +40,7 @@ from .mesh_wlan_details import extract_mesh_wlan_details
 from .wlan_details import fetch_wlan_devices
 from .repeater_wlan_diagnostics import fetch_repeater_wlan_diagnostics, fetch_repeater_clients
 from .repeater_raw_store import RepeaterRawStore, fetch_repeater_raw
+from .repeater_auth import RepeaterAuthGuard
 from .device_details import (
     DeviceDetails, details_from_host, add_snmp_details,
     add_mesh_link_details, add_lldp_link_details, add_wlan_details,
@@ -125,6 +127,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._repeater_clients_last_attempt: float = 0.0
         self._repeater_raw_last_attempt: float = 0.0
         self.repeater_raw_store = RepeaterRawStore()
+        self.repeater_auth = RepeaterAuthGuard(hass, entry.entry_id)
         self._repeater_diag_values: dict[str, int] = {}
         self._repeater_client_values: dict[str, dict[str, dict[str, int]]] = {}
         self._repeater_diag_observed_at: str | None = None
@@ -1124,30 +1127,40 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         # Keep calls to the repeaters serial; neither blocks the host scan.
         config = dict(self.entry.options.get("repeater_wlan_diagnostics", {}))
         configs = dict(self.entry.options.get("repeaters", {}))
+        await self.repeater_auth.async_sync(self.entry.options)
         failed = False
         now = monotonic()
         if all(config.get(k) for k in ("host", "username", "password", "target_mac")):
             if not self._repeater_diag_last_attempt or now-self._repeater_diag_last_attempt >= 300:
                 self._repeater_diag_last_attempt = now
-                try:
-                    values = await self.hass.async_add_executor_job(
-                        fetch_repeater_wlan_diagnostics, config["host"], config["username"],
-                        config["password"], config["target_mac"], self.client.timeout)
-                    stamp = datetime.now(timezone.utc).isoformat()
-                    async with self._device_lifecycle_lock:
-                        if (self.last_update_success and config == self.entry.options.get("repeater_wlan_diagnostics", {})
-                                and config["target_mac"] in (self.data or {})):
-                            self._repeater_diag_values = values
-                            self._repeater_diag_observed_at = stamp
-                except Exception:
+                if self.repeater_auth.blocked(config):
                     failed = True
-                    _LOGGER.debug("Optional repeater WLAN diagnostics unavailable", exc_info=True)
+                else:
+                    try:
+                        values = await self.hass.async_add_executor_job(
+                            fetch_repeater_wlan_diagnostics, config["host"], config["username"],
+                            config["password"], config["target_mac"], self.client.timeout)
+                        stamp = datetime.now(timezone.utc).isoformat()
+                        async with self._device_lifecycle_lock:
+                            if (self.last_update_success and config == self.entry.options.get("repeater_wlan_diagnostics", {})
+                                    and config["target_mac"] in (self.data or {})):
+                                self._repeater_diag_values = values
+                                self._repeater_diag_observed_at = stamp
+                    except (FritzAuthorizationError, FritzSecurityError):
+                        failed = True
+                        await self.repeater_auth.async_block(config, self.entry.options)
+                    except Exception:
+                        failed = True
+                        _LOGGER.debug("Optional repeater WLAN diagnostics unavailable", exc_info=True)
         if configs and (not self._repeater_raw_last_attempt or now-self._repeater_raw_last_attempt >= 300):
             self._repeater_raw_last_attempt = now
             for host, settings in configs.items():
                 if not isinstance(settings, dict) or not settings.get("enabled", True):
                     continue
                 if not all(settings.get(k) for k in ("host", "username", "password")):
+                    continue
+                if self.repeater_auth.blocked(settings):
+                    failed = True
                     continue
                 try:
                     snapshot = await self.hass.async_add_executor_job(
@@ -1165,6 +1178,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                             for key, clients in self.repeater_raw_store.client_values().items()
                         }
                         self._repeater_diag_observed_at = stamp
+                except (FritzAuthorizationError, FritzSecurityError):
+                    failed = True
+                    await self.repeater_auth.async_block(settings, self.entry.options)
                 except Exception:
                     failed = True
                     _LOGGER.debug("Repeater raw snapshot unavailable for %s", host, exc_info=True)
