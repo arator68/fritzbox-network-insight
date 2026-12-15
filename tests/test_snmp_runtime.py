@@ -35,7 +35,8 @@ class RuntimeTests(unittest.TestCase):
         wrapper.body[0].body = [listener, ast.Return(value=ast.Name(id="options_updated", ctx=ast.Load()))]
         ns = {"HomeAssistant": object, "ConfigEntry": object}
         exec(compile(ast.fix_missing_locations(wrapper), "<listener>", "exec"), ns)
-        coordinator = SimpleNamespace(_snmp_last_attempt=123, snmp_dispatch=Mock())
+        coordinator = SimpleNamespace(_snmp_last_attempt=123, snmp_dispatch=Mock(),
+                                      repeater_auth=SimpleNamespace(async_sync=AsyncMock()))
         reload = AsyncMock()
         schedule = Mock()
         hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload, async_schedule_reload=schedule))
