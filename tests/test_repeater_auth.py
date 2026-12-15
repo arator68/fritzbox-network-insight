@@ -4,6 +4,7 @@ import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
+from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -95,6 +96,11 @@ class RepeaterGuardTests(unittest.IsolatedAsyncioTestCase):
             IssueSeverity=SimpleNamespace(ERROR="error"),
         )
 
+        def modern_create_issue(hass, domain, issue_id, *, config_entry_id=None, **kwargs):
+            pass
+
+        self.registry.async_create_issue.__signature__ = signature(modern_create_issue)
+
         def store(hass, version, key):
             async def load():
                 return deepcopy(self.saved.get(key))
@@ -108,7 +114,7 @@ class RepeaterGuardTests(unittest.IsolatedAsyncioTestCase):
         nodes = [node for node in tree.body
                  if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
         ns = {"asyncio": asyncio, "sha256": sha256, "DOMAIN": DOMAIN,
-              "ir": self.registry, "Store": store}
+              "ir": self.registry, "Store": store, "signature": signature}
         exec(compile(ast.Module(body=nodes, type_ignores=[]),
                      "repeater_auth.py", "exec"), ns)
         self.guard_class = ns["RepeaterAuthGuard"]
@@ -128,12 +134,36 @@ class RepeaterGuardTests(unittest.IsolatedAsyncioTestCase):
                          {"blocked_hosts": ["a"]})
         self.assertEqual(self.registry.async_create_issue.call_args.kwargs[
             "translation_placeholders"], {"host": "a"})
+        self.assertEqual(self.registry.async_create_issue.call_args.kwargs[
+            "config_entry_id"], "entry")
+        issue_id = self.registry.async_create_issue.call_args.args[2]
         restored = self.guard_class(None, "entry")
         await restored.async_sync(self.opts)
         self.assertTrue(restored.blocked(self.a))
+        # A previously persisted global issue gets recreated with the same ID
+        # and associated entry on startup, without a new login attempt.
+        self.assertEqual(self.registry.async_create_issue.call_args.args[2], issue_id)
+        self.assertEqual(self.registry.async_create_issue.call_args.kwargs[
+            "config_entry_id"], "entry")
         other_entry = self.guard_class(None, "other")
         await other_entry.async_sync(self.opts)
         self.assertFalse(other_entry.blocked(self.a))
+
+    async def test_old_issue_registry_still_creates_global_repair(self):
+        def legacy_create_issue(hass, domain, issue_id, *, is_fixable,
+                                is_persistent, severity, translation_key,
+                                translation_placeholders):
+            pass
+
+        self.registry.async_create_issue.__signature__ = signature(legacy_create_issue)
+        await self.guard.async_sync(self.opts)
+        await self.guard.async_block(self.a, self.opts)
+        self.assertTrue(self.guard.blocked(self.a))
+        self.registry.async_create_issue.assert_called_once()
+        self.assertNotIn("config_entry_id",
+                         self.registry.async_create_issue.call_args.kwargs)
+        self.assertEqual(self.registry.async_create_issue.call_args.kwargs[
+            "translation_key"], "repeater_authentication_failed")
 
     async def test_only_changed_or_removed_repeater_unblocks(self):
         await self.guard.async_sync(self.opts)
