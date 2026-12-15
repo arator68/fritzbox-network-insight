@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from hashlib import sha256
+from inspect import signature
 
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
@@ -46,12 +47,18 @@ class RepeaterAuthGuard:
         return f"{self.entry_id}_repeater_auth_{sha256(host.encode()).hexdigest()}"
 
     def _create_issue(self, host):
+        # Newer HA versions can surface repairs directly on the config entry.
+        # Keep the global repair working on versions without that argument.
+        entry_link = ({"config_entry_id": self.entry_id}
+                      if "config_entry_id" in signature(ir.async_create_issue).parameters
+                      else {})
         ir.async_create_issue(
             self.hass, DOMAIN, self._issue_id(host),
             is_fixable=False, is_persistent=True,
             severity=ir.IssueSeverity.ERROR,
             translation_key="repeater_authentication_failed",
             translation_placeholders={"host": host},
+            **entry_link,
         )
 
     def _delete_issue(self, host):
