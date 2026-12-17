@@ -354,7 +354,7 @@
           "auth_password": "Authentication password",
           "priv_password": "Privacy password",
           "enabled": "Enabled",
-            "resource_monitoring": "Monitor system resources"
+          "resource_monitoring": "Monitor system resources"
         },
         "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
         "data_description": {
@@ -365,7 +365,7 @@
           "priv_protocol": "Privacy protocol matching the device (AES-128 or DES).",
           "priv_password": "Privacy password of the SNMPv3 user. Leave blank when editing to retain it.",
           "enabled": "Enables additional SNMP queries for this device.",
-            "resource_monitoring": "Optionally read CPU and RAM of this verified SNMP switch every five minutes. Only observed values; no device configuration changes."
+          "resource_monitoring": "Optionally read CPU and RAM of this verified SNMP switch every five minutes. Only observed values; no device configuration changes."
         }
       },
       "snmp_test": {
@@ -562,6 +562,12 @@
     },
     "snmp_target_changed": {
       "message": "The device or SNMP configuration has changed or is no longer available. Please select it again."
+    }
+  },
+  "issues": {
+    "repeater_authentication_failed": {
+      "title": "FRITZ!Repeater {host}: authentication failed",
+      "description": "The FRITZ!Repeater {host} rejected the stored credentials. Additional WLAN polling for this repeater has been suspended. Open **Settings → Devices & services → FRITZ!Box Network Insight → Configure → Manage repeaters** and edit the username or password for this repeater. Polling resumes after the credentials change. Other devices continue to be monitored."
     }
   }
 }

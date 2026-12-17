@@ -5,11 +5,13 @@ and a signal-strength value is not labelled as RX or TX dBm.
 """
 from __future__ import annotations
 
+from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm, build_opener
 from xml.etree import ElementTree
 
 from fritzconnection import FritzConnection
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from .device import normalize_mac
 
@@ -90,8 +92,12 @@ def fetch_wlan_devices(host: str, username: str, password: str, timeout: int = 1
                     mac = normalize_mac(association.get("NewAssociatedDeviceMACAddress"))
                     if mac:
                         mac_to_band[mac] = band
+                except (FritzAuthorizationError, FritzSecurityError):
+                    raise
                 except Exception:  # noqa: BLE001 - optional AVM service/action
                     continue
+        except (FritzAuthorizationError, FritzSecurityError):
+            raise
         except Exception:  # noqa: BLE001 - unsupported optional AVM service
             continue
     for instance in (1, 2, 3, 4):
@@ -116,6 +122,12 @@ def fetch_wlan_devices(host: str, username: str, password: str, timeout: int = 1
                     properties["wifi_frequency_band_mhz"] = mac_to_band[mac]
                 # Keep distinct per-instance observations; no inferred radio band.
                 records.setdefault(mac, {})[f"wlan_configuration_{instance}"] = properties
+        except HTTPError as err:
+            if err.code in (401, 403):
+                raise FritzAuthorizationError("WLAN list authentication rejected") from err
+            continue
+        except (FritzAuthorizationError, FritzSecurityError):
+            raise
         except Exception:  # noqa: BLE001 - unsupported optional AVM service or XML
             # Different FRITZ!OS releases expose different WLAN instances.
             continue

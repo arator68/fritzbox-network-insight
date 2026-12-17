@@ -11,12 +11,20 @@ ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_net
 TREE = ast.parse((ROOT / "router_metrics_coordinator.py").read_text())
 
 
+FritzAuthorizationError = type("FritzAuthorizationError", (Exception,), {})
+FritzSecurityError = type("FritzSecurityError", (Exception,), {})
+ConfigEntryAuthFailed = type("ConfigEntryAuthFailed", (Exception,), {})
+
+
 class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         cls = next(n for n in TREE.body if isinstance(n, ast.ClassDef))
         fn = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
                   and n.name == "_async_update_data")
-        ns = {"asyncio": asyncio, "_LOGGER": Mock(), "datetime": datetime, "timezone": timezone}
+        ns = {"asyncio": asyncio, "_LOGGER": Mock(), "datetime": datetime, "timezone": timezone,
+              "FritzAuthorizationError": FritzAuthorizationError,
+              "FritzSecurityError": FritzSecurityError,
+              "ConfigEntryAuthFailed": ConfigEntryAuthFailed}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<metrics>", "exec"), ns)
         self.update = ns[fn.name]
         self.client = SimpleNamespace(get_router_metrics=Mock(), router_metrics={"uptime": 1})
@@ -25,6 +33,22 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                                       refresh_diagnostics=self.diagnostics)
         self.coordinator = SimpleNamespace(parent=self.parent,
             hass=SimpleNamespace(async_add_executor_job=AsyncMock(return_value={"uptime": 2})))
+
+    async def test_rejected_credentials_request_reauth(self):
+        for error_type in (FritzAuthorizationError, FritzSecurityError):
+            with self.subTest(error=error_type):
+                error = error_type("rejected")
+                self.client.router_metrics = {"uptime": 1}
+                self.coordinator.wan_status_observed_at = datetime.now(timezone.utc)
+                self.coordinator.wan_rates_observed_at = datetime.now(timezone.utc)
+                self.coordinator.hass.async_add_executor_job.side_effect = error
+                with self.assertRaises(ConfigEntryAuthFailed) as ctx:
+                    await self.update(self.coordinator)
+                self.assertIs(ctx.exception.__cause__, error)
+                self.assertEqual(self.client.router_metrics, {})
+                self.assertIsNone(self.coordinator.wan_status_observed_at)
+                self.assertIsNone(self.coordinator.wan_rates_observed_at)
+                self.diagnostics.optional_finish.assert_called_with("router_metrics", "failed")
 
     async def test_publish_only_current_observations(self):
         self.assertEqual(await self.update(self.coordinator), {"uptime": 2})

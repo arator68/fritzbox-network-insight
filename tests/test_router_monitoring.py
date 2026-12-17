@@ -8,7 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "custom_components" / "fritzbox_network_insight" / "router_monitoring.py"
 TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 NODES = [node for node in TREE.body if isinstance(node, (ast.FunctionDef, ast.Assign))]
-SCOPE = {"Any": Any, "ip_address": __import__("ipaddress").ip_address}
+FritzAuthorizationError = type("FritzAuthorizationError", (Exception,), {})
+FritzSecurityError = type("FritzSecurityError", (Exception,), {})
+SCOPE = {"Any": Any, "ip_address": __import__("ipaddress").ip_address,
+         "FritzAuthorizationError": FritzAuthorizationError,
+         "FritzSecurityError": FritzSecurityError}
 exec(compile(ast.Module(body=NODES, type_ignores=[]), str(SOURCE), "exec"), SCOPE)
 read_router_metrics = SCOPE["read_router_metrics"]
 
@@ -29,6 +33,22 @@ class FakeConnection:
 
 
 class RouterMonitoringTests(unittest.TestCase):
+    def test_authentication_stops_all_metric_paths(self):
+        for error in (FritzAuthorizationError, FritzSecurityError):
+            for pair in (
+                ("WANCommonInterfaceConfig", "GetCommonLinkProperties"),
+                ("WANCommonInterfaceConfig", "GetAddonInfos"),
+                ("WANPPPConnection", "GetExternalIPAddress"),
+            ):
+                with self.subTest(error=error, pair=pair):
+                    connection = FakeConnection({pair: error("rejected")})
+                    with self.assertRaises(error):
+                        read_router_metrics(connection)
+                    self.assertEqual(connection.calls[-1], pair)
+                    self.assertEqual(connection.calls.count(pair), 1)
+                    if pair[1] == "GetCommonLinkProperties":
+                        self.assertEqual(connection.calls, [pair])
+
     def test_unsupported_actions_create_no_values(self):
         self.assertEqual(read_router_metrics(FakeConnection({})), {})
 

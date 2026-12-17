@@ -113,7 +113,7 @@ Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereits
 Der native Marketplace erfordert Home Assistant ab Version 2026.11.
 
 1. Erstelle ein Backup, insbesondere bei Übernahme einer bereits manuell installierten Integration.
-2. Öffne **Einstellungen → Marketplace → Aus Link hinzufügen** und gib das Repository ein:
+2. Öffne **Einstellungen → Marketplace** und suche nach **FRITZ!Box Network Insight**. Nach Aufnahme in den Standardkatalog kannst du die Integration direkt aus dem Suchergebnis installieren. Bis sie gelistet ist, nutze **Aus Link hinzufügen** mit:
 
    `https://github.com/arator68/fritzbox-network-insight`
 
@@ -123,7 +123,7 @@ Der native Marketplace erfordert Home Assistant ab Version 2026.11.
 
 Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls das Repository nicht hinzugefügt werden kann oder keine passende veröffentlichte Version angeboten wird, prüfe die Repository-Informationen. Verwende bei Bedarf das passende veröffentlichte ZIP-Paket aus der manuellen Installationsanleitung statt eines beliebigen Quellcode-Stands.
 
-Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Es handelt sich um ein Custom Repository, nicht um eine bestätigte Aufnahme in den offiziellen Marketplace- oder HACS-Standardkatalog.
+Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Falls die Integration noch nicht im Standardkatalog gelistet ist, bleibt die oben beschriebene Installation als Custom Repository möglich.
 
 ### Manuelle Installation (Alternative)
 

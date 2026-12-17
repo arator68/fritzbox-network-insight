@@ -75,7 +75,8 @@ class ReleaseWarningTests(unittest.TestCase):
         exec(compile(ast.fix_missing_locations(ast.Module(body=[factory], type_ignores=[])),
                      "<listener>", "exec"), ns)
         entry = SimpleNamespace(entry_id="entry", data={"password": "old"}, options={})
-        coordinator = SimpleNamespace(_snmp_last_attempt=42, snmp_dispatch=Mock())
+        coordinator = SimpleNamespace(_snmp_last_attempt=42, snmp_dispatch=Mock(),
+                                      repeater_auth=SimpleNamespace(async_sync=AsyncMock()))
         hass = SimpleNamespace(config_entries=SimpleNamespace(
             async_reload=AsyncMock(), async_schedule_reload=Mock()))
         update = ns["make"](entry, coordinator)

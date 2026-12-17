@@ -6,6 +6,7 @@ Never substitute it for Mesh RX or TX.
 from __future__ import annotations
 
 from fritzconnection import FritzConnection
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from .device import normalize_mac
 from .wlan_details import fetch_wlan_devices
@@ -25,6 +26,8 @@ def fetch_repeater_wlan_diagnostics(
     # Failure of the optional list must not prevent the association lookup.
     try:
         records = fetch_wlan_devices(host, username, password, timeout).get(target, {})
+    except (FritzAuthorizationError, FritzSecurityError):
+        raise
     except Exception:
         records = {}
     for fields in records.values():
@@ -48,6 +51,8 @@ def fetch_repeater_wlan_diagnostics(
                 "GetSpecificAssociatedDeviceInfo",
                 NewAssociatedDeviceMACAddress=target,
             )
+        except (FritzAuthorizationError, FritzSecurityError):
+            raise
         except Exception:
             # AVM returns UPnP 714 when the MAC is not on this instance.
             continue

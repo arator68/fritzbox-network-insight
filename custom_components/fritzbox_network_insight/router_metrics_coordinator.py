@@ -8,6 +8,8 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
@@ -38,6 +40,12 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
             except asyncio.CancelledError:
                 diagnostics.optional_finish("router_metrics", "cancelled")
                 raise
+            except (FritzAuthorizationError, FritzSecurityError) as err:
+                self.parent.client.router_metrics = {}
+                self.wan_status_observed_at = None
+                self.wan_rates_observed_at = None
+                diagnostics.optional_finish("router_metrics", "failed")
+                raise ConfigEntryAuthFailed("FRITZ!Box rejected router monitoring credentials") from err
             except Exception:
                 self.parent.client.router_metrics = {}
                 self.wan_status_observed_at = None

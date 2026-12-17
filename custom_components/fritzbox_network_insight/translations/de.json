@@ -354,7 +354,7 @@
           "auth_password": "Authentifizierungspasswort",
           "priv_password": "Verschlüsselungspasswort",
           "enabled": "Aktiviert",
-            "resource_monitoring": "Systemressourcen überwachen"
+          "resource_monitoring": "Systemressourcen überwachen"
         },
         "description": "Verwende einen auf dem Gerät eingerichteten SNMPv3-Benutzer mit Lesezugriff und Authentifizierung sowie Verschlüsselung (authPriv). Beide Protokolle müssen zu den Geräteeinstellungen passen. Beim Bearbeiten bleiben nicht neu eingegebene Passwörter erhalten.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#snmp-ger%C3%A4te-verwalten)",
         "data_description": {
@@ -365,7 +365,7 @@
           "priv_protocol": "Verschlüsselungsverfahren passend zum Gerät (AES-128 oder DES).",
           "priv_password": "Verschlüsselungspasswort des SNMPv3-Benutzers. Beim Bearbeiten leer lassen, um es zu behalten.",
           "enabled": "Aktiviert die zusätzlichen SNMP-Abfragen für dieses Gerät.",
-            "resource_monitoring": "Optional CPU und RAM dieses erkannten SNMP-Switches alle fünf Minuten erfassen. Nur tatsächlich verfügbare Werte, keine Geräteänderungen."
+          "resource_monitoring": "Optional CPU und RAM dieses erkannten SNMP-Switches alle fünf Minuten erfassen. Nur tatsächlich verfügbare Werte, keine Geräteänderungen."
         }
       },
       "snmp_test": {
@@ -562,6 +562,12 @@
     },
     "snmp_target_changed": {
       "message": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
+    }
+  },
+  "issues": {
+    "repeater_authentication_failed": {
+      "title": "FRITZ!Repeater {host}: Anmeldung fehlgeschlagen",
+      "description": "Der FRITZ!Repeater {host} hat die gespeicherten Zugangsdaten abgelehnt. Die zusätzlichen WLAN-Abfragen dieses Repeaters wurden angehalten. Öffne unter **Einstellungen → Geräte & Dienste → FRITZ!Box Network Insight → Konfigurieren → Repeater verwalten** die Einstellungen dieses Repeaters und korrigiere den Benutzernamen oder das Passwort. Die Abfragen werden nach der Änderung wieder aufgenommen. Andere Geräte werden weiterhin überwacht."
     }
   }
 }

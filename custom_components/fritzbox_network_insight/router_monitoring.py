@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from ipaddress import ip_address
 from typing import Any
+from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -68,6 +69,8 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
             try:
                 response = connection.call_action(service, action)
                 responses[pair] = response if isinstance(response, dict) else None
+            except (FritzAuthorizationError, FritzSecurityError):
+                raise
             except Exception:
                 responses[pair] = None
         response = responses[pair]
@@ -84,6 +87,8 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
     if missing_rates:
         try:
             legacy = connection.call_action("WANCommonInterfaceConfig", "GetAddonInfos")
+        except (FritzAuthorizationError, FritzSecurityError):
+            raise
         except Exception:
             legacy = None
         if isinstance(legacy, dict):
@@ -110,6 +115,8 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
                 parsed = _valid(response.get(field), kind) if isinstance(response, dict) else None
                 if parsed is not None:
                     result[key] = parsed
+            except (FritzAuthorizationError, FritzSecurityError):
+                raise
             except Exception:
                 pass
     # Reuse only GetStatusInfo responses already queried for uptime.

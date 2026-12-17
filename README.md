@@ -112,7 +112,7 @@ The integration does not guarantee a complete physical topology, complete device
 Requires Home Assistant 2026.11 or later for the native Marketplace.
 
 1. Make a backup, especially when adopting an existing manually installed integration.
-2. Open **Settings → Marketplace → Add from link** and enter this repository:
+2. Open **Settings → Marketplace** and search for **FRITZ!Box Network Insight**. Once the repository has been accepted into the default catalog, install it directly from the search result. Until it is listed, use **Add from link** and enter:
 
    `https://github.com/arator68/fritzbox-network-insight`
 
@@ -122,7 +122,7 @@ Requires Home Assistant 2026.11 or later for the native Marketplace.
 
 Do not delete an existing integration or its devices and entities when adopting Marketplace. If the repository cannot be added or no suitable published release is offered, inspect the repository information and use the manual method below if an appropriate release asset exists. Do not install an arbitrary source snapshot.
 
-See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/main/docs/MARKETPLACE_RELEASES.md) for details and current limitations. This is a custom repository, not a claim of listing in the official Marketplace or HACS default catalog.
+See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/main/docs/MARKETPLACE_RELEASES.md) for details and current limitations. If the integration is not yet listed in the default catalog, the custom-repository installation above remains available.
 
 ### Manual installation (fallback)
 

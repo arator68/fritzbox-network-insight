@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.2 – TR-064 authentication handling
+
+- Stop background repeater polling when TR-064 credentials are rejected. Persist the suspension across Home Assistant restarts, while other configured repeaters continue to be monitored.
+- Report rejected repeater credentials through a localized Home Assistant repair issue. Associate the issue with the config entry where supported; retain the global repair on older Home Assistant versions. Changing the affected repeater settings clears the suspension and repair.
+- Propagate authentication and security errors from router metrics, including fallback calls, and trigger Home Assistant's existing reauthentication flow. Unsupported optional actions remain non-fatal.
+- Update the English and German installation guides to lead with Marketplace search, retaining the custom repository fallback until the integration is listed.
+- Add regression coverage for authentication failure propagation, repeater isolation, restart persistence, recovery, repair association and router reauthentication. Practical tests verified repeater suspension and recovery, repair visibility, router authentication error reporting and restoration of the original credentials.
+- No changes to entity identifiers, topology calculation, SNMP scheduling or frontend cards. Restart Home Assistant after updating.
+
+## 0.6.1 – Automatic Lovelace card resources
+
+- Automatically register Network Map, Switch Monitor and Network Health JavaScript modules in Lovelace storage mode on integration setup, including after updates and restarts.
+- Preserve existing module resources and cache-busting URLs; skip YAML-managed resources. YAML users still configure resources manually.
+- Track automatically created resource IDs and remove only matching owned entries when the integration is removed. Reloading does not remove resources.
+- No changes to network discovery, entities, monitoring or dashboard layouts. Restart Home Assistant after updating. Automatic registration of all three missing resources was verified in Home Assistant; removal and YAML behavior have not been independently runtime-tested.
+
 ## 0.6.0 – Holographic network map, WAN status and Recorder improvements
 
 - Optional holographic network map alongside the unchanged Classic layout: isometric device-category symbols, independently configurable legend, status, summary and traffic panels, automatic overview and detail fitting, responsive collapsible panels and manual zoom.
