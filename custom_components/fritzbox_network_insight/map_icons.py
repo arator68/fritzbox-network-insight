@@ -20,7 +20,7 @@ _TYPE_ICONS = {
     "smart_home": "smart_home",
     # Future explicit device categories can use the same presentation contract.
     **{kind: kind for kind in (
-        "laptop", "server", "scanner", "camera_hub", "smart_plug",
+        "laptop", "server", "scanner", "camera_hub", "smart_plug", "power_strip",
         "energy_meter", "smart_home_hub", "robot_vacuum", "television",
         "media_player", "speaker", "light", "washing_machine", "dryer",
         "air_purifier",
@@ -41,6 +41,9 @@ _ROLE_DOMAINS = {
 # a manufacturer or an integration name. Keep the rules deliberately narrow.
 _MODEL_RULES = {
     "shelly": (
+        # Supported Power Strip 4 Gen4 model names and exact RPC model IDs.
+        (r"(?:shelly )?power strip 4(?: us)? gen4", "power_strip"),
+        (r"s4pl-(?:00416eu|10416eu|00415us)", "power_strip"),
         (r"(?:shelly )?(?:plus )?plug(?: s| us| uk)?(?: gen[34])?", "smart_plug"),
         (r"(?:shelly )?(?:pro )?(?:3em|em)(?:[- ]50| gen[34])?", "energy_meter"),
     ),

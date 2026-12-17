@@ -46,6 +46,38 @@ class MapIconTests(unittest.TestCase):
             with self.subTest(model=model, domain=domain):
                 self.assertEqual(select("device", None, registry(model, domain)), (icon, "ha_registry"))
 
+    def test_shelly_power_strip_models_and_ids(self):
+        for model in ("Shelly Power Strip 4 Gen4", "Shelly Power Strip 4 US Gen4",
+                      "Power Strip 4 Gen4"):
+            with self.subTest(model=model):
+                self.assertEqual(select("device", None, registry(model, "shelly")),
+                                 ("power_strip", "ha_registry"))
+        for model_id in ("S4PL-00416EU", "S4PL-10416EU", "S4PL-00415US"):
+            with self.subTest(model_id=model_id):
+                host = registry(model_id, "shelly", field="device_model_id")
+                self.assertEqual(select("device", None, host),
+                                 ("power_strip", "ha_registry"))
+                self.assertEqual(select("device", "smart_home", host),
+                                 ("power_strip", "ha_registry"))
+        both = registry("Shelly Power Strip 4 Gen4", "shelly")
+        model_id = registry("S4PL-00416EU", "shelly", field="device_model_id")
+        both["device_model_id"] = model_id["device_model_id"]
+        both["registry_identity_sources"].update(model_id["registry_identity_sources"])
+        self.assertEqual(select("device", None, both), ("power_strip", "ha_registry"))
+
+    def test_power_strip_requires_exact_trusted_model(self):
+        for host in (
+            {"name": "Shelly Power Strip 4 Gen4", "dns_name": "ShellyPStripG4-123.local"},
+            {"device_model_id": "S4PL-00416EU"},
+            registry("Shelly Power Strip 4 Gen4", "unknown"),
+            registry("Shelly Power Strip 4 Gen4 clone", "shelly"),
+            registry("S4PL-99999EU", "shelly", field="device_model_id"),
+            registry("S4PL-00116US", "shelly", field="device_model_id"),
+        ):
+            self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+        self.assertEqual(select("device", None, registry("Shelly Plus Plug S", "shelly")),
+                         ("smart_plug", "ha_registry"))
+
     def test_model_id_only(self):
         self.assertEqual(select("device", None, registry("BSB002", "hue", field="device_model_id")),
                          ("smart_home_hub", "ha_registry"))
