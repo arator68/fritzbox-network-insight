@@ -63,17 +63,3 @@ The backend publishes a presentation-only `map_icon` and `map_icon_source` for e
 Icons use existing explicit device types or independently accepted Home Assistant registry model evidence. The first implementation covers selected NAS, printer/scanner, camera/hub, smart plug, power strip, energy meter, smart-home bridge, vacuum, TV and audio/media devices. Multi-purpose integrations require a matching model rule. A hostname, MAC vendor, unverified model or conflicting identity is not enough; unrecognised devices remain neutral. There are no additional network probes. Shelly Power Strip 4 Gen4 is recognised through its exact registry product name or one of the model IDs `S4PL-00416EU`, `S4PL-10416EU` and `S4PL-00415US` listed by [aioshelly](https://github.com/home-assistant-libs/aioshelly/blob/main/aioshelly/const.py).
 
 Die Symbolwahl erfolgt ausschließlich im Backend. Unbekannte Endgeräte erhalten ein neutrales Symbol, keine Darstellung als PC. Unterstützte Gerätearten werden in beiden Layouts angezeigt. Die bisherigen Entitäten und die Netzwerktopologie bleiben unverändert. Modelle ohne eindeutige Zuordnung bleiben bis zur Erweiterung der Modellregeln neutral.
-
-VeSync: if a VeSync entry is loaded, an isolated read-only adapter can use its existing `manager.devices` data (`mac_id`, `device_type`, `product_type`) to select icons for purifiers, humidifiers and air fryers. [VeSync in Home Assistant](https://github.com/home-assistant/core/tree/2026.12.0/homeassistant/components/vesync) does not publish MAC connections in its device registry. The adapter only matches complete unique MAC addresses to already discovered network hosts, respects existing trusted identity, rejects shared/sub-device MACs, and accesses no cloud or network services. `map_icon_source: vesync_runtime` identifies this fallback. No device metadata, classification, entity, status or topology changes result. If the optional runtime contract is unavailable or changes, the fallback supplies no evidence.
-
-For VeSync troubleshooting, enable DEBUG logging for `custom_components.fritzbox_network_insight.discovery.vesync_map_identity` and `custom_components.fritzbox_network_insight.network_center_publication`. After the next snapshot, look for `VeSync map identity counters` and `VeSync map projection`. These report category/rejection counts and matching versus rendered counts, not account data, device names, model identifiers or MAC addresses. No additional entities or recorder attributes are created.
-
-If the counters show accepted devices but no matched hosts, temporarily enable the dedicated local logger with the Home Assistant action below. Each subsequent snapshot logs the accepted VeSync category, model and normalized MAC address. The log does not include device names, account data, UUIDs or CIDs. Parent or root DEBUG logging alone never enables this additional output.
-
-```yaml
-action: logger.set_level
-data:
-  custom_components.fritzbox_network_insight.discovery.vesync_map_identity.mac_comparison: debug
-```
-
-Look for `VeSync MAC comparison` in the local Home Assistant log. MAC addresses are device identifiers; avoid publishing these logs publicly. After comparing them with the network device details, set this same logger back to `warning`. This diagnostic does not change matching, make additional requests, or create recorder data or entities.

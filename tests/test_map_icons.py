@@ -23,6 +23,13 @@ class MapIconTests(unittest.TestCase):
         for kind in ("nas", "printer", "camera", "computer", "phone", "tablet", "smart_home"):
             self.assertEqual(select("device", kind, {}), (kind, "device_type"))
 
+    def test_appliance_icons_require_explicit_device_type(self):
+        for kind in ("air_purifier", "humidifier", "air_fryer"):
+            self.assertEqual(select("device", kind, {}), (kind, "device_type"))
+        for model in ("Core300S", "LUH-D301S-WEU"):
+            self.assertEqual(select("device", None, registry(model, "vesync")),
+                             ("unknown", "unknown"))
+
     def test_accepted_registry_identity(self):
         cases = [
             ("Shelly Plus Plug S", "shelly", "smart_plug"),
@@ -77,33 +84,6 @@ class MapIconTests(unittest.TestCase):
             self.assertEqual(select("device", None, host), ("unknown", "unknown"))
         self.assertEqual(select("device", None, registry("Shelly Plus Plug S", "shelly")),
                          ("smart_plug", "ha_registry"))
-
-    def test_vesync_runtime_fallback_is_conservative(self):
-        evidence = {"icon": "air_purifier", "model": "Core300S"}
-        self.assertEqual(select("device", None, {}, vesync_identity=evidence),
-                         ("air_purifier", "vesync_runtime"))
-        self.assertEqual(select("device", "smart_home", {}, vesync_identity=evidence),
-                         ("air_purifier", "vesync_runtime"))
-        self.assertEqual(select("router", None, {}, vesync_identity=evidence),
-                         ("router", "device_type"))
-        self.assertEqual(select("device", "camera", {}, vesync_identity=evidence),
-                         ("camera", "device_type"))
-        self.assertEqual(select("device", "other", {}, vesync_identity=evidence),
-                         ("unknown", "unknown"))
-        self.assertEqual(select("device", None, {"device_model": "different"}, vesync_identity=evidence),
-                         ("unknown", "unknown"))
-        self.assertEqual(select("device", None, {"device_model": "core300s"}, vesync_identity=evidence),
-                         ("air_purifier", "vesync_runtime"))
-        trusted = registry("Shelly Plus Plug S", "shelly")
-        self.assertEqual(select("device", None, trusted, vesync_identity=evidence),
-                         ("smart_plug", "ha_registry"))
-        trusted["registry_identity_sources"]["device_model"]["integrations"].append("reolink")
-        self.assertEqual(select("device", None, trusted, vesync_identity=evidence),
-                         ("unknown", "unknown"))
-        for bad in ({"icon": "router", "model": "Core300S"},
-                    {"icon": "humidifier", "model": ""}, {"name": "Levoit"}):
-            self.assertEqual(select("device", None, {}, vesync_identity=bad),
-                             ("unknown", "unknown"))
 
     def test_model_id_only(self):
         self.assertEqual(select("device", None, registry("BSB002", "hue", field="device_model_id")),

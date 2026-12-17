@@ -237,7 +237,7 @@ def _component_detail_views(nodes, groups):
 
 
 def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
-                         router_names=None, wlan_views=None, vesync_identity=None):
+                         router_names=None, wlan_views=None):
     """Project a single coordinator snapshot, independent of HA sensor states."""
     raw_hosts = hosts
     hosts = {mac: host for raw, host in raw_hosts.items()
@@ -252,7 +252,6 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     aliases = mesh.get("aliases") or {}
     entity_ids = entity_ids or {}
     router_names = router_names or {}
-    vesync_identity = vesync_identity or {}
     nodes = {}
     confirmed_connections = {}
     connection_index = ConnectionIndex(snapshot)
@@ -301,8 +300,7 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         # online status. Preserve its own reading path when these differ.
         wlan_metrics = (published["metrics"] if published is not None
                         and host.get("active") is True else None)
-        map_icon, map_icon_source = select_map_icon(
-            kind, device_type, host, vesync_identity=vesync_identity.get(mac))
+        map_icon, map_icon_source = select_map_icon(kind, device_type, host)
         node = {
             "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
             "map_icon": map_icon, "map_icon_source": map_icon_source,
