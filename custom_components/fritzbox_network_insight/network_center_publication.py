@@ -30,12 +30,19 @@ def build_snapshot(hass, coordinator):
     }
     router = router_mac(coordinator, coordinator.entry)
     names = {router: router_display_name(coordinator, coordinator.entry, router)} if router else {}
+    vesync_identity = read_vesync_map_identity(hass)
     view = build_network_center(
         hosts, coordinator.get_combined_topology_snapshot(),
         coordinator.device_details, coordinator.mesh_topology,
         entity_ids=entity_ids, router_names=names,
         wlan_views=coordinator.get_published_wlan_views(),
-        vesync_identity=read_vesync_map_identity(hass))
+        vesync_identity=vesync_identity)
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        matched = sum(node.get("mac") in vesync_identity for node in view.get("nodes", []))
+        rendered = sum(node.get("map_icon_source") == "vesync_runtime"
+                       for node in view.get("nodes", []))
+        _LOGGER.debug("VeSync map projection: candidates=%d matched_hosts=%d rendered=%d",
+                      len(vesync_identity), matched, rendered)
     try:
         view["network_status"] = read_map_status(coordinator)
     except Exception:

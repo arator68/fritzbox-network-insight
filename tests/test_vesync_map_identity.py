@@ -71,6 +71,23 @@ class VeSyncMapIdentityTests(unittest.TestCase):
             self.assertEqual(read(hass(entry([purifier, duplicate]))), {})
             self.assertEqual(read(hass(entry([purifier]), entry([duplicate]))), {})
 
+    def test_debug_explains_rejections_without_disclosing_identifiers(self):
+        items = [device(None), device("not-a-mac", "Classic300S", "humidifier"),
+                 device("001122334455", sub_device_no=1),
+                 device("001122334466", "Unknown"),
+                 device("001122334477"), device("001122334477"),
+                 device("001122334488", "PrivateModel", "air fryer")]
+        with self.assertLogs("vesync_map_identity", "DEBUG") as logs:
+            result = read(hass(entry(items)))
+        self.assertEqual(len(result), 1)
+        message = " ".join(logs.output)
+        for field in ("air_purifier_missing_mac", "humidifier_invalid_mac",
+                      "air_purifier_sub_device", "air_purifier_invalid_model",
+                      "duplicate_mac", "accepted_air_fryer"):
+            self.assertIn(field, message)
+        for secret in ("001122334488", "00:11:22:33:44:88", "PrivateModel", "not-a-mac"):
+            self.assertNotIn(secret, message)
+
     def test_incomplete_adapter_pass_never_publishes_partial_evidence(self):
         valid = entry([device("001122334455")])
         broken = SimpleNamespace(domain="vesync", state="loaded")

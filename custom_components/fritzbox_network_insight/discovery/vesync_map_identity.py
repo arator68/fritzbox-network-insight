@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 
 _LOGGER = logging.getLogger(__name__)
 _PRODUCT_ICONS = {
@@ -36,40 +37,66 @@ def _mac(value):
 def read_vesync_map_identity(hass):
     """Return unique MAC-keyed presentation evidence, without I/O or mutation."""
     candidates = {}
+    counts = Counter()
     try:
         # async_entries is a synchronous HA event-loop lookup of config entries.
         for entry in hass.config_entries.async_entries("vesync"):
+            counts["entries"] += 1
             state = getattr(entry, "state", None)
             if (getattr(entry, "domain", None) != "vesync"
                     or getattr(state, "value", state) != "loaded"):
+                counts["not_loaded"] += 1
                 continue
+            counts["loaded_entries"] += 1
             for device in entry.runtime_data.manager.devices:
-                mac = _mac(getattr(device, "mac_id", None))
+                counts["devices"] += 1
+                product = getattr(device, "product_type", None)
+                icon = _PRODUCT_ICONS.get(product) if isinstance(product, str) else None
+                if icon:
+                    counts[f"seen_{icon}"] += 1
+                else:
+                    counts["unsupported_category"] += 1
+                raw_mac = getattr(device, "mac_id", None)
+                mac = _mac(raw_mac)
                 if mac is None:
+                    if icon:
+                        reason = "missing_mac" if raw_mac is None or (
+                            isinstance(raw_mac, str) and not raw_mac.strip()) else "invalid_mac"
+                        counts[f"{icon}_{reason}"] += 1
                     continue
                 # Even an unsupported or sub-device sharing the MAC makes the
                 # observation ambiguous. Never identify a bridge's child as
                 # a separate IP-network device.
                 if mac in candidates:
+                    counts["duplicate_mac"] += 1
                     candidates[mac] = None
                     continue
                 candidates[mac] = None
                 if getattr(device, "sub_device_no", None) is not None:
+                    if icon:
+                        counts[f"{icon}_sub_device"] += 1
                     continue
                 model = getattr(device, "device_type", None)
                 if (not isinstance(model, str) or not 0 < len(model.strip()) <= 256
                         or model.strip().casefold() in
                         {"unknown", "unbekannt", "unavailable", "n/a", "none"}):
+                    if icon:
+                        counts[f"{icon}_invalid_model"] += 1
                     continue
-                product = getattr(device, "product_type", None)
-                icon = _PRODUCT_ICONS.get(product) if isinstance(product, str) else None
                 # product_type is the explicit library category selected from
                 # its own device model mapping, not a user-defined name.
                 if icon:
                     candidates[mac] = {"icon": icon, "model": model.strip()}
-    except Exception:
-        # Optional foreign runtime contracts can change. Return no evidence
-        # rather than break publication or retain a partial/ambiguous result.
-        _LOGGER.debug("VeSync map identity unavailable")
+    except Exception as err:
+        # Never log external object representations or exception messages
+        # that could contain account data or identifiers.
+        _LOGGER.debug("VeSync map identity unavailable: %s", type(err).__name__)
         return {}
-    return {mac: evidence for mac, evidence in candidates.items() if evidence is not None}
+    result = {mac: evidence for mac, evidence in candidates.items() if evidence is not None}
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        counts["accepted"] = len(result)
+        for evidence in result.values():
+            counts[f"accepted_{evidence['icon']}"] += 1
+        # Only fixed category and reason names with aggregate counts.
+        _LOGGER.debug("VeSync map identity counters: %s", dict(sorted(counts.items())))
+    return result

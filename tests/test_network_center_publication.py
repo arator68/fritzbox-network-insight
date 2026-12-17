@@ -104,16 +104,18 @@ class PublicationTests(unittest.TestCase):
         coordinator = SimpleNamespace(data={"A": {}}, entry=object(), device_details={},
                         mesh_topology={}, get_combined_topology_snapshot=Mock(return_value={}),
                         get_published_wlan_views=Mock(return_value=published))
-        builder = Mock(return_value={})
+        builder = Mock(return_value={"nodes": [{"mac": "A", "map_icon_source": "vesync_runtime"}]})
         status = {"snmp": {"state": "success"}}
         reader = Mock(return_value=status)
         registry = SimpleNamespace(async_get_entity_id=Mock(return_value=None))
         ns = {"er": SimpleNamespace(async_get=lambda hass: registry), "DOMAIN": "test",
               "router_mac": lambda *args: None, "build_network_center": builder,
               "read_map_status": reader, "read_vesync_map_identity": Mock(return_value={"A": {"icon": "humidifier", "model": "Classic300S"}}),
-              "_LOGGER": logging.getLogger(__name__)}
+              "_LOGGER": logging.getLogger(__name__), "logging": logging}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), ns)
-        result = ns[fn.name](object(), coordinator)
+        with self.assertLogs(__name__, "DEBUG") as logs:
+            result = ns[fn.name](object(), coordinator)
+        self.assertIn("candidates=1 matched_hosts=1 rendered=1", " ".join(logs.output))
         self.assertEqual(result["network_center"]["network_status"], status)
         reader.assert_called_once_with(coordinator)
         self.assertIs(builder.call_args.kwargs["wlan_views"], published)
