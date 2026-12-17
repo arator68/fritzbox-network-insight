@@ -1,5 +1,6 @@
 """VeSync map evidence is optional, strictly MAC-bound and read-only."""
 import importlib.util
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -87,6 +88,36 @@ class VeSyncMapIdentityTests(unittest.TestCase):
             self.assertIn(field, message)
         for secret in ("001122334488", "00:11:22:33:44:88", "PrivateModel", "not-a-mac"):
             self.assertNotIn(secret, message)
+
+    def test_mac_comparison_requires_explicit_child_logger_debug(self):
+        logger = logging.getLogger("vesync_map_identity.mac_comparison")
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.NOTSET)
+        home = hass(entry([
+            device("00:11:aa:bb:cc:dd", device_name="PrivateName", cid="PrivateCID"),
+            device("00:11:aa:bb:cc:ee", "Classic300S", "humidifier"),
+            device("00:11:aa:bb:cc:ff", "RejectedModel", sub_device_no=1),
+        ]))
+        with self.assertLogs("vesync_map_identity", "DEBUG") as regular:
+            expected = read(home)
+        self.assertNotIn("VeSync MAC comparison", " ".join(regular.output))
+        self.assertNotIn("00:11:AA:BB:CC:DD", " ".join(regular.output))
+
+        logger.setLevel(logging.DEBUG)
+        with self.assertLogs("vesync_map_identity", "DEBUG") as comparison:
+            self.assertEqual(read(home), expected)
+        lines = [line for line in comparison.output if "VeSync MAC comparison:" in line]
+        self.assertEqual(len(lines), 2)
+        message = " ".join(lines)
+        self.assertIn("category=air_purifier model='Core300S' mac=00:11:AA:BB:CC:DD", message)
+        self.assertIn("category=humidifier model='Classic300S' mac=00:11:AA:BB:CC:EE", message)
+        for secret in ("PrivateName", "PrivateCID", "RejectedModel", "00:11:AA:BB:CC:FF"):
+            self.assertNotIn(secret, message)
+
+        logger.setLevel(logging.WARNING)
+        with self.assertLogs("vesync_map_identity", "DEBUG") as disabled:
+            self.assertEqual(read(home), expected)
+        self.assertNotIn("VeSync MAC comparison", " ".join(disabled.output))
 
     def test_incomplete_adapter_pass_never_publishes_partial_evidence(self):
         valid = entry([device("001122334455")])

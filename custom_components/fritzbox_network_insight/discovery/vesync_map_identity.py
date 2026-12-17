@@ -12,6 +12,7 @@ import re
 from collections import Counter
 
 _LOGGER = logging.getLogger(__name__)
+_MAC_LOGGER = logging.getLogger(f"{__name__}.mac_comparison")
 _PRODUCT_ICONS = {
     "purifier": "air_purifier",
     "humidifier": "humidifier",
@@ -99,4 +100,10 @@ def read_vesync_map_identity(hass):
             counts[f"accepted_{evidence['icon']}"] += 1
         # Only fixed category and reason names with aggregate counts.
         _LOGGER.debug("VeSync map identity counters: %s", dict(sorted(counts.items())))
+    # MACs are local identifiers. Only the dedicated logger's explicit DEBUG
+    # level opts in; enabling DEBUG on the integration or root is not enough.
+    if _MAC_LOGGER.level == logging.DEBUG and _MAC_LOGGER.isEnabledFor(logging.DEBUG):
+        for mac, evidence in sorted(result.items()):
+            _MAC_LOGGER.debug("VeSync MAC comparison: category=%s model=%r mac=%s",
+                              evidence["icon"], evidence["model"], mac)
     return result

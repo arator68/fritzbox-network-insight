@@ -67,3 +67,13 @@ Die Symbolwahl erfolgt ausschließlich im Backend. Unbekannte Endgeräte erhalte
 VeSync: if a VeSync entry is loaded, an isolated read-only adapter can use its existing `manager.devices` data (`mac_id`, `device_type`, `product_type`) to select icons for purifiers, humidifiers and air fryers. [VeSync in Home Assistant](https://github.com/home-assistant/core/tree/2026.12.0/homeassistant/components/vesync) does not publish MAC connections in its device registry. The adapter only matches complete unique MAC addresses to already discovered network hosts, respects existing trusted identity, rejects shared/sub-device MACs, and accesses no cloud or network services. `map_icon_source: vesync_runtime` identifies this fallback. No device metadata, classification, entity, status or topology changes result. If the optional runtime contract is unavailable or changes, the fallback supplies no evidence.
 
 For VeSync troubleshooting, enable DEBUG logging for `custom_components.fritzbox_network_insight.discovery.vesync_map_identity` and `custom_components.fritzbox_network_insight.network_center_publication`. After the next snapshot, look for `VeSync map identity counters` and `VeSync map projection`. These report category/rejection counts and matching versus rendered counts, not account data, device names, model identifiers or MAC addresses. No additional entities or recorder attributes are created.
+
+If the counters show accepted devices but no matched hosts, temporarily enable the dedicated local logger with the Home Assistant action below. Each subsequent snapshot logs the accepted VeSync category, model and normalized MAC address. The log does not include device names, account data, UUIDs or CIDs. Parent or root DEBUG logging alone never enables this additional output.
+
+```yaml
+action: logger.set_level
+data:
+  custom_components.fritzbox_network_insight.discovery.vesync_map_identity.mac_comparison: debug
+```
+
+Look for `VeSync MAC comparison` in the local Home Assistant log. MAC addresses are device identifiers; avoid publishing these logs publicly. After comparing them with the network device details, set this same logger back to `warning`. This diagnostic does not change matching, make additional requests, or create recorder data or entities.
