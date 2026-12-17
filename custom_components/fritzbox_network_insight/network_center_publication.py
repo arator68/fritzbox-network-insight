@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .discovery.vesync_map_identity import read_vesync_map_identity
 from .network_center_status import read_map_status
 from .network_center_view import build_network_center
 from .router_device import router_mac, router_display_name
@@ -33,7 +34,8 @@ def build_snapshot(hass, coordinator):
         hosts, coordinator.get_combined_topology_snapshot(),
         coordinator.device_details, coordinator.mesh_topology,
         entity_ids=entity_ids, router_names=names,
-        wlan_views=coordinator.get_published_wlan_views())
+        wlan_views=coordinator.get_published_wlan_views(),
+        vesync_identity=read_vesync_map_identity(hass))
     try:
         view["network_status"] = read_map_status(coordinator)
     except Exception:

@@ -78,6 +78,33 @@ class MapIconTests(unittest.TestCase):
         self.assertEqual(select("device", None, registry("Shelly Plus Plug S", "shelly")),
                          ("smart_plug", "ha_registry"))
 
+    def test_vesync_runtime_fallback_is_conservative(self):
+        evidence = {"icon": "air_purifier", "model": "Core300S"}
+        self.assertEqual(select("device", None, {}, vesync_identity=evidence),
+                         ("air_purifier", "vesync_runtime"))
+        self.assertEqual(select("device", "smart_home", {}, vesync_identity=evidence),
+                         ("air_purifier", "vesync_runtime"))
+        self.assertEqual(select("router", None, {}, vesync_identity=evidence),
+                         ("router", "device_type"))
+        self.assertEqual(select("device", "camera", {}, vesync_identity=evidence),
+                         ("camera", "device_type"))
+        self.assertEqual(select("device", "other", {}, vesync_identity=evidence),
+                         ("unknown", "unknown"))
+        self.assertEqual(select("device", None, {"device_model": "different"}, vesync_identity=evidence),
+                         ("unknown", "unknown"))
+        self.assertEqual(select("device", None, {"device_model": "core300s"}, vesync_identity=evidence),
+                         ("air_purifier", "vesync_runtime"))
+        trusted = registry("Shelly Plus Plug S", "shelly")
+        self.assertEqual(select("device", None, trusted, vesync_identity=evidence),
+                         ("smart_plug", "ha_registry"))
+        trusted["registry_identity_sources"]["device_model"]["integrations"].append("reolink")
+        self.assertEqual(select("device", None, trusted, vesync_identity=evidence),
+                         ("unknown", "unknown"))
+        for bad in ({"icon": "router", "model": "Core300S"},
+                    {"icon": "humidifier", "model": ""}, {"name": "Levoit"}):
+            self.assertEqual(select("device", None, {}, vesync_identity=bad),
+                             ("unknown", "unknown"))
+
     def test_model_id_only(self):
         self.assertEqual(select("device", None, registry("BSB002", "hue", field="device_model_id")),
                          ("smart_home_hub", "ha_registry"))

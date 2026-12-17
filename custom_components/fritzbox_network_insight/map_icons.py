@@ -23,7 +23,7 @@ _TYPE_ICONS = {
         "laptop", "server", "scanner", "camera_hub", "smart_plug", "power_strip",
         "energy_meter", "smart_home_hub", "robot_vacuum", "television",
         "media_player", "speaker", "light", "washing_machine", "dryer",
-        "air_purifier",
+        "air_purifier", "humidifier", "air_fryer",
     )},
 }
 # Single-purpose integrations, at the granularity of a map symbol. The
@@ -84,7 +84,7 @@ def _model_icon(domain: str, model: str) -> str | None:
     return None
 
 
-def _registry_icons(host: Mapping[str, Any]) -> set[str]:
+def _registry_icons(host: Mapping[str, Any]) -> set[str] | None:
     """Only use model fields with accepted field-level registry provenance.
 
     Raw registry candidates, tracker data, device names, vendor prefixes and
@@ -109,12 +109,13 @@ def _registry_icons(host: Mapping[str, Any]) -> set[str]:
         # All sources for this field must agree. Keep a conflict visible to
         # the caller (including disagreement with a recognised other field).
         if len(resolved) > 1:
-            return set()
+            return None
         icons.update(resolved - {None})
     return icons
 
 
-def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any]) -> tuple[str, str]:
+def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any], *,
+                    vesync_identity: Mapping[str, Any] | None = None) -> tuple[str, str]:
     """Return icon and provenance for presentation only."""
     if kind in INFRASTRUCTURE:
         return kind, "device_type"
@@ -124,8 +125,20 @@ def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any]) -> tup
     # Preserve an explicitly assigned other type, even if a model is present.
     if declared in {"", "smart_home"}:
         registry = _registry_icons(host)
-        if len(registry) == 1:
+        if registry is not None and len(registry) == 1:
             return next(iter(registry)), "ha_registry"
+        # VeSync is an optional presentation fallback only. Existing explicit
+        # types and trusted registry identity retain precedence; conflicts
+        # or a different published model must not introduce a guessed icon.
+        if registry == set() and isinstance(vesync_identity, Mapping):
+            icon, model = vesync_identity.get("icon"), vesync_identity.get("model")
+            existing = host.get("device_model")
+            if (isinstance(icon, str) and icon in {"air_purifier", "humidifier", "air_fryer"}
+                    and isinstance(model, str) and model.strip()
+                    and (not existing or (isinstance(existing, str)
+                         and " ".join(existing.casefold().split()) ==
+                         " ".join(model.casefold().split())))):
+                return icon, "vesync_runtime"
     if declared == "smart_home":
         return "smart_home", "device_type"
     return "unknown", "unknown"

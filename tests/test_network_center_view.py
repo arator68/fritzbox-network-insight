@@ -112,6 +112,32 @@ class NetworkCenterTests(unittest.TestCase):
                       "offline_ids", "unassigned_ids", "detail_views", "stats"):
             self.assertEqual(before[field], after[field], field)
 
+    def test_vesync_map_identity_does_not_change_hosts_or_topology(self):
+        # The existing network host has no device-type or product evidence.
+        self.hosts[W].pop("device_model")
+        original = deepcopy(self.hosts)
+        before = self.view()
+        after = model.build_network_center(self.hosts, self.snapshot, self.details, self.mesh,
+                  entity_ids={W: "sensor.renamed_status"}, router_names={R: "FRITZ!Box 7590 AX"},
+                  vesync_identity={W: {"icon": "air_purifier", "model": "Core300S"},
+                                   E: {"icon": "humidifier", "model": "Classic300S"},
+                                   R: {"icon": "air_fryer", "model": "CAF-P583S"},
+                                   "00:00:00:00:00:99": {"icon": "air_fryer", "model": "CAF-P583S"}})
+        nodes = {n["id"]: n for n in after["nodes"]}
+        self.assertEqual(nodes[W]["map_icon"], "air_purifier")
+        self.assertEqual(nodes[W]["map_icon_source"], "vesync_runtime")
+        self.assertEqual(nodes[E]["map_icon"], "humidifier")
+        self.assertEqual(nodes[R]["map_icon"], "router")
+        self.assertNotIn("00:00:00:00:00:99", nodes)
+        self.assertIsNone(nodes[W]["device_type"])
+        self.assertNotIn("device_model", nodes[W])
+        self.assertEqual(self.hosts, original)
+        for node in after["nodes"]:
+            self.assertEqual(node["kind"], next(n["kind"] for n in before["nodes"] if n["id"] == node["id"]))
+        for key in ("component_ids", "component_edges", "groups", "layout_rows",
+                    "offline_ids", "unassigned_ids", "detail_views", "stats"):
+            self.assertEqual(before[key], after[key], key)
+
     def test_offline_display_name_is_backend_history_not_current_dns(self):
         self.hosts[O].update({
             "name": "notebook-example-test", "dns_name": None,

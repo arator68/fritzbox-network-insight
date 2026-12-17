@@ -34,6 +34,8 @@ const MAP_DEVICE_ICONS=Object.freeze({
   washing_machine:'<rect x="16" y="5" width="48" height="54" rx="4" fill="#315c73"/><path d="M21 16h38m-34-5h9m15 0h6"/><circle cx="40" cy="36" r="15" fill="#0b263a"/><path d="M28 37q6-5 12 0t12 0" fill="none"/>',
   dryer:'<rect x="16" y="5" width="48" height="54" rx="4" fill="#315c73"/><path d="M21 16h38m-34-5h9m15 0h6"/><circle cx="40" cy="36" r="15" fill="#0b263a"/><path d="M31 43q-5-7 0-14m9 14q-5-7 0-14m9 14q-5-7 0-14" fill="none"/>',
   air_purifier:'<rect x="19" y="6" width="42" height="52" rx="10" fill="#315c73"/><circle cx="40" cy="32" r="13" fill="#0b263a"/><path d="M40 20q9 2 6 10l-6 2m12 0q-2 9-10 6l-2-6m0 12q-9-2-6-10l6-2m-12 0q2-9 10-6l2 6M28 11h24"/>',
+  humidifier:'<path d="M25 14h30l8 13v25q0 8-8 8H25q-8 0-8-8V27z" fill="#315c73"/><path d="M25 14h30v10H25z" fill="#6d9bad"/><rect x="22" y="27" width="36" height="22" rx="4" fill="#0b263a"/><path d="M40 30c-2 5-7 9-7 13a7 7 0 0 0 14 0c0-4-5-8-7-13z" fill="#6d9bad"/><path d="M31 9q-5-4 0-8M40 9q-5-4 0-8M49 9q-5-4 0-8" fill="none"/><circle cx="40" cy="55" r="2" fill="currentColor"/>',
+  air_fryer:'<rect x="15" y="5" width="50" height="55" rx="11" fill="#315c73"/><rect x="24" y="10" width="32" height="13" rx="4" fill="#0b263a"/><path d="M31 16h18M18 29h44" fill="none"/><path d="M21 33h38v17q0 5-5 5H26q-5 0-5-5z" fill="#204b63"/><rect x="35" y="30" width="10" height="25" rx="3" fill="#6d9bad"/><path d="M39 35h2" fill="none"/>',
 });
 const MAP_INFRASTRUCTURE_ICONS=Object.freeze({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"});
 /* Network Insight – Network Center view. Read-only; no topology inference. */
