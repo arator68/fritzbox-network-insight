@@ -55,3 +55,11 @@ Beim Öffnen der holografischen Übersicht wird die Karte automatisch eingepasst
 In der holografischen Komponentenansicht wird auch die Detailkarte beim Öffnen automatisch vollständig eingepasst. Bei sehr vielen Geräten kann die Schrift dadurch klein werden; manuelles Zoomen bleibt möglich. Gemeinsame Abschnitte der sichtbaren Verbindungspfade werden pro Verbindungsmedium nur einmal gezeichnet. Die einzelnen Backend-Verbindungen, ihre Tooltips und ihre Lichtimpulse bleiben erhalten.
 
 Die holografische Detailansicht bewertet bei mehreren Reihen mögliche ausgewogene Spaltenzahlen anhand der verfügbaren Breite und Höhe. Maßgeblich sind die Schriftgröße nach Einpassung und die horizontale Flächennutzung; die mittlere Verbindungsgasse bleibt frei. Die klassische Detailansicht bleibt unverändert.
+
+## Device icons / Gerätesymbole
+
+The backend publishes a presentation-only `map_icon` and `map_icon_source` for each Network Center node. Both Classic and Holographic layouts render that symbol; an unclassified end device now uses a neutral network-device pictogram instead of a computer. Existing infrastructure icons and `kind`, topology, connectivity and entity IDs remain unchanged.
+
+Icons use existing explicit device types or independently accepted Home Assistant registry model evidence. The first implementation covers selected NAS, printer/scanner, camera/hub, smart plug, energy meter, smart-home bridge, vacuum, TV and audio/media devices. Multi-purpose integrations require a matching model rule. A hostname, MAC vendor, unverified model or conflicting identity is not enough; unrecognised devices remain neutral. There are no additional network probes.
+
+Die Symbolwahl erfolgt ausschließlich im Backend. Unbekannte Endgeräte erhalten ein neutrales Symbol, keine Darstellung als PC. Unterstützte Gerätearten werden in beiden Layouts angezeigt. Die bisherigen Entitäten und die Netzwerktopologie bleiben unverändert. Modelle ohne eindeutige Zuordnung bleiben bis zur Erweiterung der Modellregeln neutral.

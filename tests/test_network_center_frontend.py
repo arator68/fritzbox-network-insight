@@ -136,6 +136,25 @@ const detailHtml=card._mapHtml(detailView);
 assert(detailHtml.includes('data-map-back'));
 assert(detailHtml.includes('fnc-map-canvas'));
 assert(detailHtml.includes('data-map-node="d" data-device="d"'));
+// Only the explicit backend symbol changes presentation. An old/unknown
+// device never receives the former default desktop computer.
+assert.equal(card._mapIconKind(d),'unknown');
+assert.equal(card._mapIconKind({...d,name:'Desktop-PC',device_type:'computer'}),'unknown');
+assert.equal(card._mapIconKind({...d,map_icon:'__proto__'}),'unknown');
+assert.equal(card._mapIconKind(a),'router');
+const neutralClassic=card._classicMapIcon('unknown');
+const neutralHolo=card._holographicIcon('unknown');
+assert.notEqual(neutralClassic,card._classicMapIcon('computer'));
+assert.notEqual(neutralHolo,card._holographicIcon('computer'));
+d.map_icon='smart_plug';
+assert.equal(card._mapIconKind(d),'smart_plug');
+assert(card._mapHtml(detailView).includes(card._classicMapIcon('smart_plug')));
+card.config={map_layout:'holographic',animate_connections:false};
+assert(card._mapHtml(detailView).includes(card._holographicIcon('smart_plug')));
+assert.notEqual(card._holographicIcon('smart_plug'),card._holographicIcon('camera'));
+assert.notEqual(card._holographicIcon('robot_vacuum'),card._holographicIcon('camera'));
+card.config={};
+delete d.map_icon;
 assert(!detailHtml.includes('data-map-node="b"'));
 assert(detailHtml.includes('fnc-map-selected'));
 assert(detailHtml.includes('<small>1 Gerät</small>'));

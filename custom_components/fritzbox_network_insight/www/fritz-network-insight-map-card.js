@@ -8,6 +8,33 @@ function networkCenterText(hass,key,params={}){
   const translations=networkCenterLanguage(hass)==="de"?networkCenterDe:networkCenterEn;
   return String(translations["nc."+key]??networkCenterEn["nc."+key]??key).replace(/\{(\w+)\}/g,(match,name)=>Object.hasOwn(params,name)?String(params[name]):match);
 }
+// Static device pictograms. The backend selects the category; no frontend guessing.
+const MAP_DEVICE_ICONS=Object.freeze({
+  unknown:'<path d="M40 5 70 21 70 45 40 60 10 45 10 21z" fill="#204b63"/><path d="M10 21 40 37 70 21M40 37v23M40 12v13m-7-7 7 7 7-7" fill="none"/><circle cx="23" cy="33" r="2" fill="currentColor"/><circle cx="57" cy="33" r="2" fill="currentColor"/>',
+  computer:'<rect x="7" y="6" width="50" height="37" rx="4" fill="#315c73"/><rect x="12" y="11" width="40" height="26" rx="2" fill="#0b263a"/><path d="M32 43v11m-13 3h26M15 57h35" fill="none"/><rect x="62" y="10" width="12" height="46" rx="2" fill="#204b63"/><path d="M65 19h6m-6 7h6"/><circle cx="68" cy="49" r="2" fill="currentColor"/>',
+  laptop:'<path d="M15 7h50v36H15z" fill="#315c73"/><path d="M19 11h42v27H19z" fill="#0b263a"/><path d="M15 43 5 54h70L65 43z" fill="#204b63"/><path d="M30 50h20" fill="none"/>',
+  server:'<rect x="11" y="6" width="58" height="15" rx="3" fill="#315c73"/><rect x="11" y="25" width="58" height="15" rx="3" fill="#204b63"/><rect x="11" y="44" width="58" height="15" rx="3" fill="#315c73"/><path d="M21 13h8m-8 19h8m-8 19h8M56 13h5m-5 19h5m-5 19h5"/>',
+  nas:'<rect x="13" y="8" width="54" height="48" rx="5" fill="#315c73"/><rect x="19" y="14" width="18" height="31" rx="2" fill="#0b263a"/><rect x="43" y="14" width="18" height="31" rx="2" fill="#0b263a"/><path d="M24 39h8m16 0h8M20 50h7m8 0h7"/><circle cx="59" cy="50" r="2" fill="currentColor"/>',
+  phone:'<rect x="25" y="3" width="30" height="58" rx="6" fill="#315c73"/><rect x="29" y="9" width="22" height="44" rx="2" fill="#0b263a"/><path d="M36 56h8M36 6h8"/>',
+  tablet:'<rect x="9" y="5" width="62" height="53" rx="6" fill="#315c73"/><rect x="14" y="10" width="52" height="40" rx="2" fill="#0b263a"/><circle cx="40" cy="54" r="1.5" fill="currentColor"/>',
+  printer:'<path d="M24 4h32v18H24z" fill="#6d9bad"/><rect x="9" y="20" width="62" height="30" rx="5" fill="#315c73"/><path d="M23 39h34v20H23z" fill="#b3d4de"/><path d="M30 45h20m-20 6h20" stroke="#315c73"/><circle cx="62" cy="29" r="2" fill="currentColor"/>',
+  scanner:'<path d="M17 7h46l-6 29H23z" fill="#b3d4de"/><path d="M26 16h28m-29 7h27" stroke="#315c73"/><path d="M12 30h56l6 12-6 14H12L6 42z" fill="#315c73"/><path d="M20 39h40m-30 9h20"/>',
+  camera:'<path d="M13 18 51 9l8 6v26L13 48z" fill="#315c73"/><ellipse cx="57" cy="28" rx="13" ry="15" fill="#163a51"/><ellipse cx="57" cy="28" rx="7" ry="8" fill="#0b263a"/><path d="M31 45v9M20 59h23M31 54l-9 5" fill="none"/>',
+  camera_hub:'<rect x="9" y="15" width="62" height="40" rx="5" fill="#315c73"/><rect x="17" y="22" width="24" height="18" rx="2" fill="#0b263a"/><circle cx="29" cy="31" r="6" fill="#204b63"/><path d="M49 25h14m-14 8h14m-14 8h9M19 48h42"/>',
+  smart_plug:'<rect x="17" y="8" width="46" height="46" rx="12" fill="#315c73"/><circle cx="40" cy="31" r="16" fill="#0b263a"/><circle cx="33" cy="31" r="3" fill="currentColor"/><circle cx="47" cy="31" r="3" fill="currentColor"/><path d="M37 20h6m-6 22h6M34 54v6m12-6v6"/>',
+  energy_meter:'<rect x="19" y="6" width="42" height="52" rx="4" fill="#315c73"/><rect x="25" y="11" width="30" height="11" rx="2" fill="#0b263a"/><path d="M43 25 31 39h9l-3 13 13-16H41z" fill="currentColor"/><path d="M26 56v5m14-5v5m14-5v5"/>',
+  smart_home_hub:'<path d="M10 22 40 11l30 11v22L40 55 10 44z" fill="#315c73"/><path d="M10 22 40 34 70 22M40 34v21"/><path d="M27 21Q40 11 53 21M31 25Q40 18 49 25M36 28q4-3 8 0" fill="none"/><circle cx="51" cy="43" r="2" fill="currentColor"/>',
+  smart_home:'<path d="M10 28 40 5l30 23v30H10z" fill="#315c73"/><path d="M24 32h32v19H24z" fill="#0b263a"/><path d="M27 42h6l4-7 7 12 4-5h6" fill="none"/>',
+  robot_vacuum:'<ellipse cx="40" cy="31" rx="32" ry="24" fill="#315c73"/><path d="M8 31v9c0 11 64 11 64 0v-9" fill="#204b63"/><ellipse cx="40" cy="29" rx="32" ry="23" fill="#315c73"/><circle cx="40" cy="18" r="8" fill="#163a51"/><path d="M25 35q15 9 30 0M36 52l-6 5m14-5 6 5"/>',
+  television:'<rect x="5" y="9" width="70" height="42" rx="4" fill="#315c73"/><rect x="10" y="14" width="60" height="31" rx="2" fill="#0b263a"/><path d="M21 51l-6 8m44-8 6 8"/>',
+  media_player:'<rect x="10" y="24" width="60" height="30" rx="6" fill="#315c73"/><path d="M34 30v17l15-8z" fill="currentColor"/><path d="M26 18Q40 6 54 18M32 21Q40 14 48 21" fill="none"/>',
+  speaker:'<rect x="20" y="4" width="40" height="56" rx="6" fill="#315c73"/><circle cx="40" cy="19" r="7" fill="#0b263a"/><circle cx="40" cy="42" r="13" fill="#0b263a"/><circle cx="40" cy="42" r="5" fill="#315c73"/>',
+  light:'<path d="M23 22a17 17 0 1 1 34 0c0 14-9 15-10 24H33c-1-9-10-10-10-24z" fill="#315c73"/><path d="M33 46h14v8H33zm2 12h10M40 0v4M15 7l4 4m46-4-4 4M6 22h8m52 0h8"/>',
+  washing_machine:'<rect x="16" y="5" width="48" height="54" rx="4" fill="#315c73"/><path d="M21 16h38m-34-5h9m15 0h6"/><circle cx="40" cy="36" r="15" fill="#0b263a"/><path d="M28 37q6-5 12 0t12 0" fill="none"/>',
+  dryer:'<rect x="16" y="5" width="48" height="54" rx="4" fill="#315c73"/><path d="M21 16h38m-34-5h9m15 0h6"/><circle cx="40" cy="36" r="15" fill="#0b263a"/><path d="M31 43q-5-7 0-14m9 14q-5-7 0-14m9 14q-5-7 0-14" fill="none"/>',
+  air_purifier:'<rect x="19" y="6" width="42" height="52" rx="10" fill="#315c73"/><circle cx="40" cy="32" r="13" fill="#0b263a"/><path d="M40 20q9 2 6 10l-6 2m12 0q-2 9-10 6l-2-6m0 12q-9-2-6-10l6-2m-12 0q2-9 10-6l2 6M28 11h24"/>',
+});
+const MAP_INFRASTRUCTURE_ICONS=Object.freeze({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"});
 /* Network Insight – Network Center view. Read-only; no topology inference. */
 class FritzNetworkInsightMapCard extends HTMLElement {
   static getConfigElement(){return document.createElement("fritz-network-insight-map-card-editor");}
@@ -592,6 +619,20 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const diagnosis=diagnostic.length?'<details class="fnc-info-section fnc-info-diagnostics" data-info-diagnostics'+(this._infoDiagnosticsOpen?' open':'')+'><summary>'+esc(t("diagnostics"))+'</summary><dl>'+diagnostic.join("")+'</dl></details>':"";
     return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(n.name)+'</h2>'+statusHtml+'</div><div class="fnc-info-grid">'+section(t("network"),basic)+section(t("identity"),identity)+section(t("connection"),connection)+section(t("wlan"),radio)+section(t("lan"),lan)+'</div>'+diagnosis+'</div></div>';
   }
+  _mapIconKind(node){
+    // Backward compatibility: old snapshots contain only infrastructure kind.
+    const icon=node.map_icon;
+    if(typeof icon==="string")return Object.hasOwn(MAP_DEVICE_ICONS,icon)||Object.hasOwn(MAP_INFRASTRUCTURE_ICONS,icon)?icon:"unknown";
+    return Object.hasOwn(MAP_INFRASTRUCTURE_ICONS,node.kind)?node.kind:"unknown";
+  }
+  _mapDeviceIconBody(kind){
+    const paths=Object.hasOwn(MAP_DEVICE_ICONS,kind)?MAP_DEVICE_ICONS[kind]:MAP_DEVICE_ICONS.unknown;
+    return '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+paths+'</g>';
+  }
+  _classicMapIcon(kind){
+    if(Object.hasOwn(MAP_INFRASTRUCTURE_ICONS,kind))return MAP_INFRASTRUCTURE_ICONS[kind];
+    return '<svg class="fnc-classic-device-icon" width="26" height="24" viewBox="0 0 80 64" aria-hidden="true" focusable="false">'+this._mapDeviceIconBody(kind)+'</svg>';
+  }
   _holographicIcon(kind){
     // Illustrative category symbols, not model-specific hardware or live LEDs.
     const platform='<ellipse cx="80" cy="79" rx="76" ry="15" fill="#082336" stroke="#226b8b"/><ellipse data-holo-rim="" cx="80" cy="75" rx="73" ry="14" fill="#0b293e" stroke="currentColor" stroke-width="1.5"/><ellipse cx="80" cy="75" rx="54" ry="10" fill="none" stroke="currentColor" opacity=".55"/><ellipse cx="80" cy="75" rx="41" ry="7" fill="#159fc322" stroke="#269cb766"/><circle cx="80" cy="89" r="2" fill="currentColor"/>';
@@ -599,8 +640,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const switchBody='<path d="M26 39L112 29 139 43 53 54Z" fill="#4a718b" stroke="#8bd3f4"/><path d="M26 39L53 54 53 68 26 53Z" fill="#132f46" stroke="#5d9bb8"/><path d="M53 54L139 43 139 57 53 68Z" fill="#102331" stroke="#84bfd6"/>'+Array.from({length:8},(_,i)=>'<path d="M'+(59+i*9)+' '+(55-i*1.15)+' l6 -.8 v7 l-6 .8z" fill="#08101a" stroke="#88aaba" stroke-width=".8"/>').join("");
     const radio='<path d="M60 25L83 18 98 28 98 65 75 73 60 63Z" fill="#7294a6" stroke="#c6edf5"/><path d="M60 25L75 35 98 28 83 18Z" fill="#ddf3f5"/><path d="M75 35L98 28 98 65 75 73Z" fill="#294a60"/><path d="M60 25L75 35 75 73 60 63Z" fill="#a2c2d0"/><path d="M81 42L92 39M81 47L92 44" stroke="#739aa9"/><circle cx="87" cy="58" r="1.5" fill="currentColor"/>';
     const waves='<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".8"><path d="M61 12Q80 -3 99 12"/><path d="M67 17Q80 7 93 17"/><path d="M74 22Q80 17 86 22"/></g>';
-    const device='<path d="M55 22L103 34 103 65 55 53Z" fill="#375d74" stroke="#94d5e6"/><path d="M60 27L98 37 98 58 60 48Z" fill="#0d273a" stroke="#6ab7d2"/><path d="M78 59V69L64 72 92 75" fill="none" stroke="#9ac8da" stroke-width="2"/>';
-    const body=kind==="router"?router:kind==="switch"?switchBody:kind==="repeater"||kind==="access_point"?radio+waves:device;
+    const body=kind==="router"?router:kind==="switch"?switchBody:kind==="repeater"||kind==="access_point"?radio+waves:'<g transform="translate(40 10)">'+this._mapDeviceIconBody(kind)+'</g>';
     // Layered translucent outlines provide a static halo without SVG/CSS filters.
     const halo=this.config?.holographic_glow!==false?'<g class="fnc-holo-halo" fill="none" stroke="currentColor" pointer-events="none"><ellipse cx="80" cy="75" rx="76" ry="17" stroke-width="9" opacity=".045"/><ellipse cx="80" cy="75" rx="75" ry="16" stroke-width="6" opacity=".10"/><ellipse cx="80" cy="75" rx="74" ry="15" stroke-width="3" opacity=".24"/><ellipse cx="80" cy="44" rx="48" ry="32" fill="currentColor" stroke="none" opacity=".035"/><ellipse cx="80" cy="44" rx="38" ry="26" fill="currentColor" stroke="none" opacity=".045"/></g>':"";
     return '<svg class="fnc-holo-icon" viewBox="0 0 160 96" aria-hidden="true" focusable="false">'+halo+platform+body+'</svg>';
@@ -688,7 +728,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const signal=component?'':this._signalIcon(n);
       const detail=component?'<small>'+t(g.device_count===1?"device_count":"devices_count",{count:g.device_count})+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
       const displayName=component&&!isSelected?esc(n.name):esc(n.name).replace(/([.-])/g,"$1<wbr>");
-       const icon=holographic?this._holographicIcon(n.kind):({router:"◉",switch:"▦",repeater:"⌁",access_point:"⌁"}[n.kind]||"●");
+       const iconKind=this._mapIconKind(n);
+       const icon=holographic?this._holographicIcon(iconKind):this._classicMapIcon(iconKind);
        const state=holographic?' data-holo-status="'+(n.online===true?"online":n.online===false?"offline":"unknown")+'"':"";
       return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+state+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+icon+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
