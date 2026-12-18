@@ -1,6 +1,6 @@
 # Release checklist – 0.7.0
 
-Status: **candidate practically tested and maintainer-approved for main merge, not approved for stable publication** (2026-12-18). [Previous 0.6.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/80240094862e1b383f048a01f8c56c4f8a31c8e4/docs/RELEASE_CHECKLIST.md).
+Status: **0.7.0 published and Marketplace installation verified** (2026-12-18). [Previous 0.6.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/80240094862e1b383f048a01f8c56c4f8a31c8e4/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
@@ -28,3 +28,11 @@ Status: **candidate practically tested and maintainer-approved for main merge, n
 4. Publish as a regular latest release only after maintainer approval. Confirm Marketplace availability with pre-releases disabled, installation, restart and logs.
 5. Preserve rollback assets; never move a published tag.
 6. Back-merge stable changes into develop with the next development manifest base and development help URLs in one atomic ref update.
+
+## Published release and Marketplace verification (2026-12-18)
+
+- [x] PR #130 merged into main at 127a68cadbe12feab0ec26d0ac5843681ef45048, tree e928603aaaf3a743e7720624b47797de1bb1a8ed exact match to the approved release branch; relative to the installed candidate only this checklist changed.
+- [x] Exact main Validate 50371000907 and HACS Validation 50371000909 succeeded. Manual stable Validate 50371213781 succeeded and created the draft, exact tag and installable ZIP.
+- [x] Maintainer published 0.7.0 at 19:27:33 UTC (20:27:33 CET). GitHub latest confirms a regular, non-draft, non-prerelease release; tag 0.7.0 points to the exact main commit. Uploaded ZIP 926686 bytes; GitHub-reported SHA-256 5a840c574812daadec1243e14b9b81a4fe305c70eca9e790f23013edd0faadde. Hosted ZIP contents not independently downloaded; the CI build verified its manifest and package.
+- [x] Marketplace screenshot confirms 0.7.0 installed and configured, HACS Default and stable 0.7.0 badges, new README text without the preview notice, and both new screenshots rendered. Maintainer supplied an empty integration-filtered core log after the requested post-install restart; restart operation not independently observed.
+- [x] Stable archive, tag, branch and earlier rollback assets retained. Return stable changes to develop and advance manifest to 0.8.0-dev.1 with development help URLs in a single fast-forward update. No additional runtime changes.
