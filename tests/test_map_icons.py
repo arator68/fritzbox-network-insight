@@ -72,6 +72,29 @@ class MapIconTests(unittest.TestCase):
         self.assertEqual(select("device", None, registry("MSS310", "meross_lan")),
                          ("smart_plug", "ha_registry"))
 
+    def test_meross_mss305_requires_exact_trusted_model(self):
+        for model in ("mss305-un", "MSS305-UN"):
+            with self.subTest(model=model):
+                host = registry(model, "meross_lan")
+                self.assertEqual(select("device", None, host),
+                                 ("smart_plug", "ha_registry"))
+                self.assertEqual(select("device", "smart_home", host),
+                                 ("smart_plug", "ha_registry"))
+                self.assertEqual(select("device", "camera", host),
+                                 ("camera", "device_type"))
+        for host in (
+            {"name": "mss305-un", "dns_name": "mss305-un.example"},
+            {"device_model": "mss305-un", "device_manufacturer": "Meross"},
+            registry("mss305-un", "unknown"),
+            registry("mss305-un", "fritz"),
+            registry("mss305-un clone", "meross_lan"),
+            registry("mss306-un", "meross_lan"),
+            registry("mss305-xx", "meross_lan"),
+        ):
+            self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+        self.assertEqual(select("device", None, registry("msh300hk-un", "meross_lan")),
+                         ("smart_home_hub", "ha_registry"))
+
     def test_xiaomi_air_fryer_requires_exact_trusted_model(self):
         for model in ("xiaomi.fryer.maf65", "XIAOMI.FRYER.MAF65"):
             with self.subTest(model=model):
