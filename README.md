@@ -24,6 +24,8 @@ The included Lovelace card displays known devices, online/offline counts, networ
 
 ### Optional holographic network map
 
+![Holographic network map with router, repeaters, switches, LAN and WLAN links, and network status panels (anonymized)](docs/images/network-map-holographic.webp)
+
 Choose Holographic / 3D or retain Classic in the visual card editor. The map offers responsive automatic fitting, optional glow and decorative connection animation, and four configurable information panels. Network status shows infrastructure reachability, SNMP results, AVM freshness and WAN session status; WAN throughput is measured and averaged, not real-time. See the [map setup guide](docs/NETWORK_MAP_CARD_SETUP.md).
 
 ## Automatic device discovery and status
