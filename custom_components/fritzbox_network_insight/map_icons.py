@@ -49,6 +49,7 @@ _MODEL_RULES = {
     ),
     "meross_lan": (
         (r"(?:meross )?mss(?:110|210|310|315|425f|425e)", "smart_plug"),
+        (r"msh300hk-un", "smart_home_hub"),
     ),
     "tapo_control": (
         (r"(?:tp-link )?(?:tapo )?p(?:100|105|110|110m|115|115m|125|300)", "smart_plug"),

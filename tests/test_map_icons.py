@@ -53,6 +53,25 @@ class MapIconTests(unittest.TestCase):
             with self.subTest(model=model, domain=domain):
                 self.assertEqual(select("device", None, registry(model, domain)), (icon, "ha_registry"))
 
+    def test_meross_hub_requires_exact_trusted_model(self):
+        for model in ("msh300hk-un", "MSH300HK-UN"):
+            with self.subTest(model=model):
+                host = registry(model, "meross_lan")
+                self.assertEqual(select("device", None, host),
+                                 ("smart_home_hub", "ha_registry"))
+                self.assertEqual(select("device", "smart_home", host),
+                                 ("smart_home_hub", "ha_registry"))
+        for host in (
+            {"name": "msh300hk-un", "dns_name": "msh300hk-un.example"},
+            {"device_model": "msh300hk-un"},
+            registry("msh300hk-un", "unknown"),
+            registry("msh300hk-un clone", "meross_lan"),
+            registry("msh300hk-un", "fritz"),
+        ):
+            self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+        self.assertEqual(select("device", None, registry("MSS310", "meross_lan")),
+                         ("smart_plug", "ha_registry"))
+
     def test_shelly_power_strip_models_and_ids(self):
         for model in ("Shelly Power Strip 4 Gen4", "Shelly Power Strip 4 US Gen4",
                       "Power Strip 4 Gen4"):
