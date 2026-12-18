@@ -1,6 +1,6 @@
 # Release checklist – 0.7.0
 
-Status: release candidate preparation (2026-12-18), not approved for main merge or stable publication. [Previous 0.6.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/80240094862e1b383f048a01f8c56c4f8a31c8e4/docs/RELEASE_CHECKLIST.md).
+Status: **candidate practically tested and maintainer-approved for main merge, not approved for stable publication** (2026-12-18). [Previous 0.6.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/80240094862e1b383f048a01f8c56c4f8a31c8e4/docs/RELEASE_CHECKLIST.md).
 
 ## Frozen baseline
 
@@ -12,10 +12,13 @@ Status: release candidate preparation (2026-12-18), not approved for main merge 
 
 ## Candidate gates
 
-- [ ] Exact release candidate Validate and HACS Validation successful; verify candidate ZIP for the exact commit.
-- [ ] Confirm the installed development version, create a backup, install the candidate ZIP and restart Home Assistant. Preserve the existing config entry, entities and dashboard resources.
-- [ ] Check logs, entity availability and existing diagnostics, topology, Switch Monitor and Network Health. Check both map layouts (including the two Pi nodes, other specific symbols and neutral fallback); confirm existing card configurations and help links.
-- [ ] Record practical candidate results and limitations; obtain explicit approval before merging into main.
+- [x] Exact candidate 5af9d14fd9f0a0152209d427c8434f183e60d64a (tree 60652aab819ef90e641f02bd132a59f977fa6fe8) passed 840 local tests, Python compilation and JavaScript syntax; Validate 50367890427 and HACS Validation 50367890539 succeeded (HACS rerun following a transient GitHub API outage). Artifact 17259116459 belongs to the exact candidate; local stable ZIP verified 114 entries, version 0.7.0 and only manifest/help URL changes in packaged integration compared with tested develop. Hosted artifact existence and metadata checked; hosted ZIP bytes not independently downloaded.
+- [x] Maintainer confirmed installed pre-release 0.7.0-dev.2512 before replacement, manually installed 0.7.0 candidate, restarted and confirmed on-disk manifest version 0.7.0. Marketplace still recorded dev.2512 and offered dev.2514; no update to dev.2514 during candidate testing. Backup requested; completion not independently confirmed. Existing entry, dashboards and history retained in supplied evidence.
+- [x] Filtered core logs contained no matching lines for integration/card names. HA template showed 1158 integration entity IDs, 1158 expanded states, zero unavailable and 222 unknown; individual unknown states and exact registry ID comparison not independently checked.
+- [x] Scheduler at 293.84 s: 38/38 started successful, two live-port requests expired before starting in cycle 0, one missed RMON tick, 21.01% occupancy, max completed busy 28.85/45 s, no pending, overdue, stalled or draining worker, zero periodic errors.
+- [x] Holographic overview and Classic overview show matching seven infrastructure components, known topology, and working detail views. Holographic overview shows 66 end devices, zero unassigned, WAN connected RX 8.42/TX 0.23 Mbit/s, SNMP 3/4 and current AVM data. Home Assistant π appears in both layouts after update; other specific and neutral symbols visible (including cameras, sockets, strips, vacuum and hub). Server π was shown during the preceding feature test; not separately shown after candidate installation.
+- [x] Switch Monitor: 9/28 active ports, live rates and LLDP/FDB details, HA 24-hour history visible. Network Health history shows a retained active WLAN warning with measurement interruption, without losing its pre-restart detection time. Candidate screenshots did not show the complete Health summary, RMON chart, help-link click-through or an exhaustive saved-setting/registry comparison.
+- [x] Maintainer approved main merge on 2026-12-18 after planned checks; no publication approval yet. Short observation, independent fresh installation, individual unknown-state analysis and long-duration monitoring not performed. No functional modifications requested.
 
 ## Stable publication
 
