@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 – Individual network map device symbols
+
+- Show device-specific category symbols in both Classic and Holographic map layouts. Unclassified devices use a neutral network-device pictogram instead of a computer; network infrastructure symbols retain their existing priority.
+- Select symbols centrally in the backend from existing explicit device types or accepted Home Assistant device registry model evidence. Add narrow recognition rules for supported smart plugs (including Meross MSS305-UN), power strips, bridges, cameras, scanners, robot vacuums and other documented categories. Unknown or conflicting identity evidence does not justify a specific model icon.
+- Show a simple π symbol for Raspberry Pi as a presentation-only fallback using an existing verified IEEE MAC vendor match. This does not identify a particular hardware model.
+- Preserve topology calculation, device classification, entity identifiers, Recorder behavior and polling; no new dependencies or network queries. The map receives presentation-only icon metadata.
+- Update setup documentation and screenshots in both languages; the integration is listed in the official HACS default catalog.
+- Restart Home Assistant after updating. Refresh cached frontend assets if necessary. See the release checklist for validation and practical test status.
+
 ## 0.6.2 – TR-064 authentication handling
 
 - Stop background repeater polling when TR-064 credentials are rejected. Persist the suspension across Home Assistant restarts, while other configured repeaters continue to be monitored.

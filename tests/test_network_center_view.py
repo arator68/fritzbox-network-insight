@@ -89,6 +89,51 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertFalse(nodes[W]["signal"]["derived_grade"])
         self.assertIsNone(nodes[E]["signal"])
 
+    def test_map_icon_is_independent_of_topology_and_status(self):
+        before = self.view()
+        self.hosts[W].update({
+            "device_model": "Shelly Plus Plug S",
+            "registry_identity_sources": {
+                "device_model": {"source": "ha_registry", "integrations": ["shelly"]},
+            },
+        })
+        after = self.view()
+        nodes = {n["id"]: n for n in after["nodes"]}
+        self.assertEqual(nodes[W]["kind"], "device")
+        self.assertIsNone(nodes[W]["device_type"])
+        self.assertEqual(nodes[W]["map_icon"], "smart_plug")
+        self.assertEqual(nodes[W]["map_icon_source"], "ha_registry")
+        self.assertEqual(nodes[R]["map_icon"], "router")
+        self.assertEqual(nodes[S]["map_icon"], "switch")
+        self.assertEqual(nodes[A]["map_icon"], "access_point")
+        self.assertEqual(nodes[E]["map_icon"], "unknown")
+        self.assertEqual(nodes[U]["map_icon"], "unknown")
+        for field in ("component_ids", "component_edges", "groups", "layout_rows",
+                      "offline_ids", "unassigned_ids", "detail_views", "stats"):
+            self.assertEqual(before[field], after[field], field)
+
+    def test_raspberry_pi_vendor_symbol_does_not_change_device_or_topology(self):
+        before = self.view()
+        for mac in (E, O):
+            self.hosts[mac].update({
+                "mac_vendor": "Raspberry Pi (Trading) Ltd",
+                "mac_vendor_source": "ieee_prefix",
+                "mac_vendor_status": "matched",
+            })
+        after = self.view()
+        nodes_before = {n["id"]: n for n in before["nodes"]}
+        nodes_after = {n["id"]: n for n in after["nodes"]}
+        for mac in (E, O):
+            node = nodes_after[mac]
+            self.assertEqual(node["map_icon"], "raspberry_pi")
+            self.assertEqual(node["map_icon_source"], "ieee_prefix")
+            self.assertIsNone(node["device_type"])
+            for field in ("kind", "device_type", "online", "peer", "connection_type", "connection_metrics"):
+                self.assertEqual(node[field], nodes_before[mac][field])
+        for field in ("component_ids", "component_edges", "groups", "layout_rows",
+                      "offline_ids", "unassigned_ids", "detail_views", "stats"):
+            self.assertEqual(before[field], after[field], field)
+
     def test_offline_display_name_is_backend_history_not_current_dns(self):
         self.hosts[O].update({
             "name": "notebook-example-test", "dns_name": None,

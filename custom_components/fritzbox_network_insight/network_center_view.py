@@ -17,6 +17,7 @@ from .wlan_device_attributes import wlan_details_attribute
 from .wlan_metric_sensors import WLAN_METRICS, metric_observation
 from .lan_port_metadata import lan_port_reading, avm_lan_metrics
 from .network_health_view import assess_wlan_signal
+from .map_icons import select_map_icon
 
 
 def _signal(rows):
@@ -299,8 +300,10 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
         # online status. Preserve its own reading path when these differ.
         wlan_metrics = (published["metrics"] if published is not None
                         and host.get("active") is True else None)
+        map_icon, map_icon_source = select_map_icon(kind, device_type, host)
         node = {
             "id": mac, "mac": mac, "kind": kind, "device_type": device_type,
+            "map_icon": map_icon, "map_icon_source": map_icon_source,
             "name": (router_names.get(mac) or host.get("display_name")
                      or host.get("dns_name") or host.get("name") or mac),
             "online": online, "peer": peer,

@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.6.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.7.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -28,9 +28,9 @@ Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashbo
 
 Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Automatische Einpassung, optionale Leuchteffekte, dekorative Verbindungsanimationen und vier konfigurierbare Informationsfelder stehen zur Verfügung. Der Netzwerkstatus zeigt Erreichbarkeit, SNMP-Ergebnisse, AVM-Aktualität und WAN-Verbindungsstatus; der WAN-Durchsatz ist ein gemittelter Messwert, keine Echtzeitanzeige. Siehe [Einrichtungsanleitung](docs/NETWORK_MAP_CARD_SETUP.md).
 
-**Entwicklungsvorschau (noch nicht in der stabilen Version 0.6.2 enthalten):** Die Repeater-Detailansicht zeigt eigene Symbole für Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol.
+**Individuelle Gerätesymbole (0.7.0):** Beide Kartenlayouts zeigen Symbole für unterstützte Gerätearten wie Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Ein verifizierter Raspberry-Pi-MAC-Hersteller kann ein einfaches π-Symbol auswählen, sofern keine spezifischere oder widersprüchliche Identität vorliegt. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol.
 
-![Entwicklungsvorschau verschiedener Endgerätesymbole in der holografischen Netzwerk-Map (anonymisiert)](docs/images/network-map-device-icons.webp)
+![Verschiedene Endgerätesymbole in der holografischen Netzwerk-Map (anonymisiert)](docs/images/network-map-device-icons.webp)
 
 ## Automatische Geräteerkennung und Status
 
