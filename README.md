@@ -28,6 +28,10 @@ The included Lovelace card displays known devices, online/offline counts, networ
 
 Choose Holographic / 3D or retain Classic in the visual card editor. The map offers responsive automatic fitting, optional glow and decorative connection animation, and four configurable information panels. Network status shows infrastructure reachability, SNMP results, AVM freshness and WAN session status; WAN throughput is measured and averaged, not real-time. See the [map setup guide](docs/NETWORK_MAP_CARD_SETUP.md).
 
+**Development preview (not included in stable 0.6.2):** The repeater detail view shows individual symbols for robot vacuums, power strips, cameras and smart plugs. Devices without a reliable category retain a neutral symbol.
+
+![Development preview of distinct endpoint symbols in the holographic network map (anonymized)](docs/images/network-map-device-icons.webp)
+
 ## Automatic device discovery and status
 
 - Local FRITZ!Box TR-064 discovery and stable MAC-based identity, even when an IP address or device name changes.
