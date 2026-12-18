@@ -1,7 +1,7 @@
 # FRITZ!Box Network Insight
 
 [![Home Assistant Custom Integration](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](docs/MARKETPLACE_RELEASES.md)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![Latest stable release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?label=stable&sort=semver)](https://github.com/arator68/fritzbox-network-insight/releases/latest)
 [![Latest pre-release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?include_prereleases&sort=semver&filter=*-dev.*&label=pre-release&color=orange)](https://github.com/arator68/fritzbox-network-insight/releases)
 [![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Die hier beschriebenen Funktionen sind in Version 0.6.0 enthalten. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.7.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -24,7 +24,13 @@ Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashbo
 
 ### Optionale holografische Netzwerkkarte
 
+![Holografische Netzwerk-Map mit Router, Repeatern, Switches, LAN-/WLAN-Verbindungen und Netzwerkstatus (anonymisiert)](docs/images/network-map-holographic.webp)
+
 Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Automatische Einpassung, optionale Leuchteffekte, dekorative Verbindungsanimationen und vier konfigurierbare Informationsfelder stehen zur Verfügung. Der Netzwerkstatus zeigt Erreichbarkeit, SNMP-Ergebnisse, AVM-Aktualität und WAN-Verbindungsstatus; der WAN-Durchsatz ist ein gemittelter Messwert, keine Echtzeitanzeige. Siehe [Einrichtungsanleitung](docs/NETWORK_MAP_CARD_SETUP.md).
+
+**Individuelle Gerätesymbole (0.7.0):** Beide Kartenlayouts zeigen Symbole für unterstützte Gerätearten wie Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Ein verifizierter Raspberry-Pi-MAC-Hersteller kann ein einfaches π-Symbol auswählen, sofern keine spezifischere oder widersprüchliche Identität vorliegt. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol.
+
+![Verschiedene Endgerätesymbole in der holografischen Netzwerk-Map (anonymisiert)](docs/images/network-map-device-icons.webp)
 
 ## Automatische Geräteerkennung und Status
 
@@ -110,20 +116,18 @@ Die Integration zeigt nur Daten, die Geräte und Protokolle tatsächlich bereits
 
 ### Home Assistant Marketplace
 
-Der native Marketplace erfordert Home Assistant ab Version 2026.11.
+FRITZ!Box Network Insight ist im [HACS-Standardkatalog](https://github.com/hacs/default/pull/15686) gelistet. Ein benutzerdefiniertes Repository oder die manuelle Eingabe der Repository-URL ist nicht mehr notwendig. Der native Marketplace erfordert Home Assistant ab Version 2026.11; bei Installationen mit HACS kann die Integration ebenfalls im Standardkatalog gesucht werden.
 
 1. Erstelle ein Backup, insbesondere bei Übernahme einer bereits manuell installierten Integration.
-2. Öffne **Einstellungen → Marketplace** und suche nach **FRITZ!Box Network Insight**. Nach Aufnahme in den Standardkatalog kannst du die Integration direkt aus dem Suchergebnis installieren. Bis sie gelistet ist, nutze **Aus Link hinzufügen** mit:
-
-   `https://github.com/arator68/fritzbox-network-insight`
+2. Öffne **Einstellungen → Marketplace** (oder **HACS**) und suche nach **FRITZ!Box Network Insight**. Wähle die Integration aus dem Suchergebnis.
 
 3. Verbinde GitHub, falls erforderlich. Für den normalen Betrieb **Vorabversionen einschließen** deaktiviert lassen und eine veröffentlichte reguläre Version wählen. Vorabversionen nur für bewusste Entwicklungstests aktivieren.
 4. Installiere die ausgewählte Version und starte Home Assistant neu. Bei Neueinrichtung füge unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **FRITZ!Box Network Insight** hinzu und konfiguriere die FRITZ!Box-Adresse und den berechtigten TR-064-Benutzer.
 5. Weitere Versionen können im Marketplace oder unter **Einstellungen → Updates** nach Aktualisierung der Repository-Informationen ausgewählt werden.
 
-Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls das Repository nicht hinzugefügt werden kann oder keine passende veröffentlichte Version angeboten wird, prüfe die Repository-Informationen. Verwende bei Bedarf das passende veröffentlichte ZIP-Paket aus der manuellen Installationsanleitung statt eines beliebigen Quellcode-Stands.
+Lösche bei der Marketplace-Übernahme nicht die bestehende Integration, ihre Geräte oder Entitäten. Falls die Integration noch nicht angezeigt wird, aktualisiere den Katalog und suche erneut. Wird keine passende veröffentlichte Version angeboten, prüfe die Repository-Informationen. Verwende bei Bedarf das passende veröffentlichte ZIP-Paket aus der manuellen Installationsanleitung statt eines beliebigen Quellcode-Stands.
 
-Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md). Falls die Integration noch nicht im Standardkatalog gelistet ist, bleibt die oben beschriebene Installation als Custom Repository möglich.
+Siehe [Marketplace- und Release-Anleitung](docs/MARKETPLACE_RELEASES.md).
 
 ### Manuelle Installation (Alternative)
 

@@ -1,7 +1,7 @@
 # FRITZ!Box Network Insight
 
 [![Home Assistant Custom Integration](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Marketplace Custom Repository](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BCF2)](docs/MARKETPLACE_RELEASES.md)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![Latest stable release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?label=stable&sort=semver)](https://github.com/arator68/fritzbox-network-insight/releases/latest)
 [![Latest pre-release](https://img.shields.io/github/v/release/arator68/fritzbox-network-insight?include_prereleases&sort=semver&filter=*-dev.*&label=pre-release&color=orange)](https://github.com/arator68/fritzbox-network-insight/releases)
 [![Validate develop](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml/badge.svg?branch=develop&event=push)](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop)
@@ -14,7 +14,7 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. The features described here are included in version 0.6.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.7.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -24,7 +24,13 @@ The included Lovelace card displays known devices, online/offline counts, networ
 
 ### Optional holographic network map
 
+![Holographic network map with router, repeaters, switches, LAN and WLAN links, and network status panels (anonymized)](docs/images/network-map-holographic.webp)
+
 Choose Holographic / 3D or retain Classic in the visual card editor. The map offers responsive automatic fitting, optional glow and decorative connection animation, and four configurable information panels. Network status shows infrastructure reachability, SNMP results, AVM freshness and WAN session status; WAN throughput is measured and averaged, not real-time. See the [map setup guide](docs/NETWORK_MAP_CARD_SETUP.md).
+
+**Individual device symbols (0.7.0):** Both map layouts display supported device categories such as robot vacuums, power strips, cameras and smart plugs. A verified Raspberry Pi MAC vendor can select a simple π symbol when there is no more specific or conflicting identity evidence. Devices without a reliable category retain a neutral symbol.
+
+![Distinct endpoint symbols in the holographic network map (anonymized)](docs/images/network-map-device-icons.webp)
 
 ## Automatic device discovery and status
 
@@ -109,20 +115,18 @@ The integration does not guarantee a complete physical topology, complete device
 
 ### Home Assistant Marketplace
 
-Requires Home Assistant 2026.11 or later for the native Marketplace.
+FRITZ!Box Network Insight is listed in the [HACS default catalog](https://github.com/hacs/default/pull/15686). No custom repository or manual repository URL is required. The native Marketplace requires Home Assistant 2026.11 or later; installations using HACS can also search its default catalog.
 
 1. Make a backup, especially when adopting an existing manually installed integration.
-2. Open **Settings → Marketplace** and search for **FRITZ!Box Network Insight**. Once the repository has been accepted into the default catalog, install it directly from the search result. Until it is listed, use **Add from link** and enter:
-
-   `https://github.com/arator68/fritzbox-network-insight`
+2. Open **Settings → Marketplace** (or **HACS**) and search for **FRITZ!Box Network Insight**. Select the integration from the search results.
 
 3. Connect GitHub if prompted. For normal use, leave **Include pre-releases** disabled and select the published regular release. Enable pre-releases only if you deliberately want to test a development build.
 4. Install the selected version and restart Home Assistant. For a new installation, add **FRITZ!Box Network Insight** under **Settings → Devices & services → Add integration** and configure the FRITZ!Box address and an authorized TR-064 user.
 5. Subsequent versions can be selected in Marketplace or under **Settings → Updates** after repository metadata is refreshed.
 
-Do not delete an existing integration or its devices and entities when adopting Marketplace. If the repository cannot be added or no suitable published release is offered, inspect the repository information and use the manual method below if an appropriate release asset exists. Do not install an arbitrary source snapshot.
+Do not delete an existing integration or its devices and entities when adopting Marketplace. If the integration is not yet visible, refresh the catalog and try again. If no suitable published release is offered, inspect the repository information and use the manual method below if an appropriate release asset exists. Do not install an arbitrary source snapshot.
 
-See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/main/docs/MARKETPLACE_RELEASES.md) for details and current limitations. If the integration is not yet listed in the default catalog, the custom-repository installation above remains available.
+See the [Marketplace and release guide](https://github.com/arator68/fritzbox-network-insight/blob/main/docs/MARKETPLACE_RELEASES.md) for details and current limitations.
 
 ### Manual installation (fallback)
 
