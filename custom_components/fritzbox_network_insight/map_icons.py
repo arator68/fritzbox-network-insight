@@ -1,7 +1,8 @@
 """Presentation-only map symbols selected from existing identity evidence.
 
 Network roles, device classification and connectivity must not depend on these
-symbols. No additional device discovery or hostname/OUI heuristics are used.
+symbols. No additional device discovery or hostname heuristics are used.
+A narrow Raspberry Pi vendor fallback uses the existing IEEE lookup.
 """
 from __future__ import annotations
 
@@ -89,11 +90,12 @@ def _model_icon(domain: str, model: str) -> str | None:
     return None
 
 
-def _registry_icons(host: Mapping[str, Any]) -> set[str]:
+def _registry_icons(host: Mapping[str, Any]) -> set[str] | None:
     """Only use model fields with accepted field-level registry provenance.
 
     Raw registry candidates, tracker data, device names, vendor prefixes and
-    ambiguous/untrusted observations must never determine a symbol.
+    ambiguous/untrusted observations must never determine a registry symbol.
+    Return None on a conflict, distinct from a lack of recognised evidence.
     """
     sources = host.get("registry_identity_sources")
     if not isinstance(sources, Mapping):
@@ -114,9 +116,36 @@ def _registry_icons(host: Mapping[str, Any]) -> set[str]:
         # All sources for this field must agree. Keep a conflict visible to
         # the caller (including disagreement with a recognised other field).
         if len(resolved) > 1:
-            return set()
+            return None
         icons.update(resolved - {None})
     return icons
+
+
+# Exact registered owner names present in the bundled IEEE database. Use the
+# lookup result, not a local list of MAC prefixes or inferred model names.
+_RASPBERRY_PI_VENDORS = frozenset({
+    "raspberry pi foundation",
+    "raspberry pi trading ltd",
+    "raspberry pi (trading) ltd",
+})
+
+
+def _raspberry_pi_vendor_icon(host: Mapping[str, Any]) -> bool:
+    """Use a matched IEEE owner as a presentation-only last resort."""
+    vendor = host.get("mac_vendor")
+    if (host.get("mac_vendor_source") != "ieee_prefix"
+            or host.get("mac_vendor_status") != "matched"
+            or not isinstance(vendor, str)
+            or " ".join(vendor.casefold().split()) not in _RASPBERRY_PI_VENDORS):
+        return False
+    manufacturer = host.get("device_manufacturer")
+    if isinstance(manufacturer, str):
+        manufacturer = " ".join(manufacturer.casefold().split())
+        if manufacturer not in {"", "unknown", "unbekannt", "unavailable", "none", "n/a", "not available",
+                                "raspberry pi", "raspberry pi ltd"} | _RASPBERRY_PI_VENDORS:
+            # Independently supplied manufacturer information has precedence.
+            return False
+    return True
 
 
 def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any]) -> tuple[str, str]:
@@ -129,8 +158,11 @@ def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any]) -> tup
     # Preserve an explicitly assigned other type, even if a model is present.
     if declared in {"", "smart_home"}:
         registry = _registry_icons(host)
-        if len(registry) == 1:
+        if registry and len(registry) == 1:
             return next(iter(registry)), "ha_registry"
+        if (declared == "" and registry is not None and not registry
+                and _raspberry_pi_vendor_icon(host)):
+            return "raspberry_pi", "ieee_prefix"
     if declared == "smart_home":
         return "smart_home", "device_type"
     return "unknown", "unknown"

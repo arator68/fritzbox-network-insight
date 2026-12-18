@@ -162,6 +162,53 @@ class MapIconTests(unittest.TestCase):
         ):
             self.assertEqual(select("device", None, host), ("unknown", "unknown"))
 
+    def test_raspberry_pi_verified_ieee_vendor(self):
+        for vendor in ("Raspberry Pi (Trading) Ltd", "Raspberry Pi Trading Ltd",
+                       "Raspberry Pi Foundation", "  RASPBERRY PI (TRADING) LTD  "):
+            with self.subTest(vendor=vendor):
+                host = {"mac_vendor": vendor, "mac_vendor_source": "ieee_prefix",
+                        "mac_vendor_status": "matched"}
+                self.assertEqual(select("device", None, host), ("raspberry_pi", "ieee_prefix"))
+                self.assertEqual(select("device", None, {**host, "device_manufacturer": "Raspberry Pi Ltd"}),
+                                 ("raspberry_pi", "ieee_prefix"))
+
+    def test_raspberry_pi_requires_exact_matched_vendor_evidence(self):
+        host = {"mac_vendor": "Raspberry Pi (Trading) Ltd", "mac_vendor_source": "ieee_prefix",
+                "mac_vendor_status": "matched"}
+        for candidate in (
+            {"name": "raspberry-pi", "dns_name": "raspberry-pi.example"},
+            {"device_manufacturer": "Raspberry Pi", "device_model": "Raspberry Pi 5"},
+            {"mac_vendor": "Raspberry Pi (Trading) Ltd"},
+            {**host, "mac_vendor_source": "unverified"},
+            {**host, "mac_vendor_status": "locally_administered"},
+            {**host, "mac_vendor_status": "multicast"},
+            {**host, "mac_vendor_status": "database_unavailable"},
+            {**host, "mac_vendor": "Raspberry Pi (Trading) Ltd clone"},
+            {**host, "mac_vendor": "Unknown vendor"},
+            {**host, "device_manufacturer": "Another manufacturer"},
+        ):
+            with self.subTest(candidate=candidate):
+                self.assertEqual(select("device", None, candidate), ("unknown", "unknown"))
+
+    def test_raspberry_pi_vendor_does_not_override_stronger_evidence(self):
+        host = {"mac_vendor": "Raspberry Pi (Trading) Ltd", "mac_vendor_source": "ieee_prefix",
+                "mac_vendor_status": "matched"}
+        for kind in ("router", "switch", "repeater", "access_point"):
+            self.assertEqual(select(kind, None, host), (kind, "device_type"))
+        for kind in ("camera", "computer", "smart_home"):
+            self.assertEqual(select("device", kind, host), (kind, "device_type"))
+        self.assertEqual(select("device", "other", host), ("unknown", "unknown"))
+        self.assertEqual(select("device", None, {**host, **registry("Plug S", "shelly")}),
+                         ("smart_plug", "ha_registry"))
+        conflict = registry("Plug S", "shelly")
+        conflict["registry_identity_sources"]["device_model"]["integrations"].append("reolink")
+        self.assertEqual(select("device", None, {**host, **conflict}), ("unknown", "unknown"))
+        conflict = registry("Plug S", "shelly")
+        other = registry("Pro 3EM", "shelly", field="device_model_id")
+        conflict["device_model_id"] = other["device_model_id"]
+        conflict["registry_identity_sources"].update(other["registry_identity_sources"])
+        self.assertEqual(select("device", None, {**host, **conflict}), ("unknown", "unknown"))
+
     def test_never_overwrite_an_explicit_type(self):
         host = registry("Shelly Plus Plug S", "shelly")
         self.assertEqual(select("device", "camera", host), ("camera", "device_type"))

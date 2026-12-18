@@ -12,6 +12,7 @@ function networkCenterText(hass,key,params={}){
 const MAP_DEVICE_ICONS=Object.freeze({
   unknown:'<path d="M40 5 70 21 70 45 40 60 10 45 10 21z" fill="#204b63"/><path d="M10 21 40 37 70 21M40 37v23M40 12v13m-7-7 7 7 7-7" fill="none"/><circle cx="23" cy="33" r="2" fill="currentColor"/><circle cx="57" cy="33" r="2" fill="currentColor"/>',
   computer:'<rect x="7" y="6" width="50" height="37" rx="4" fill="#315c73"/><rect x="12" y="11" width="40" height="26" rx="2" fill="#0b263a"/><path d="M32 43v11m-13 3h26M15 57h35" fill="none"/><rect x="62" y="10" width="12" height="46" rx="2" fill="#204b63"/><path d="M65 19h6m-6 7h6"/><circle cx="68" cy="49" r="2" fill="currentColor"/>',
+  raspberry_pi:'<path d="M16 20h48M29 20v17q0 12-10 15M51 20v25q0 8 8 8h5" fill="none" stroke-width="6"/>',
   laptop:'<path d="M15 7h50v36H15z" fill="#315c73"/><path d="M19 11h42v27H19z" fill="#0b263a"/><path d="M15 43 5 54h70L65 43z" fill="#204b63"/><path d="M30 50h20" fill="none"/>',
   server:'<rect x="11" y="6" width="58" height="15" rx="3" fill="#315c73"/><rect x="11" y="25" width="58" height="15" rx="3" fill="#204b63"/><rect x="11" y="44" width="58" height="15" rx="3" fill="#315c73"/><path d="M21 13h8m-8 19h8m-8 19h8M56 13h5m-5 19h5m-5 19h5"/>',
   nas:'<rect x="13" y="8" width="54" height="48" rx="5" fill="#315c73"/><rect x="19" y="14" width="18" height="31" rx="2" fill="#0b263a"/><rect x="43" y="14" width="18" height="31" rx="2" fill="#0b263a"/><path d="M24 39h8m16 0h8M20 50h7m8 0h7"/><circle cx="59" cy="50" r="2" fill="currentColor"/>',

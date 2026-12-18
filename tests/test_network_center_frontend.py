@@ -161,7 +161,8 @@ assert(card._mapHtml(detailView).includes(card._classicMapIcon('power_strip')));
 assert.notEqual(card._classicMapIcon('power_strip'),card._classicMapIcon('smart_plug'));
 card.config={map_layout:'holographic',animate_connections:false};
 assert.notEqual(card._holographicIcon('robot_vacuum'),card._holographicIcon('camera'));
-for(const kind of ['air_purifier','humidifier','air_fryer']){
+assert.equal(card._mapIconKind({...d,map_icon:undefined,name:'raspberry-pi',mac_vendor:'Raspberry Pi (Trading) Ltd'}),'unknown');
+for(const kind of ['air_purifier','humidifier','air_fryer','raspberry_pi']){
  d.map_icon=kind;
  assert.equal(card._mapIconKind(d),kind);
  card.config={map_layout:'holographic',animate_connections:false};
