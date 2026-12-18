@@ -20,14 +20,14 @@ Use a published regular release for everyday installations. Development pre-rele
 - Development versions use the manifest base and CI run number, e.g. 0.2.0-dev.1627, with a run-attempt suffix on retry. Pre-releases are not marked as stable/latest; testers may see a manually published feature build. Check the release notes for branch and commit.
 - The release job has separate write permission. Validation is read-only. No personal token or extra repository secret is required.
 
-HACS Validation independently checks Marketplace metadata and does not skip checks. Catalog inclusion requires a separate application; adding the custom repository does not imply public listing.
+HACS Validation independently checks Marketplace metadata and does not skip checks. FRITZ!Box Network Insight was accepted into the [HACS default catalog](https://github.com/hacs/default/pull/15686) on 2026-12-17 (UTC). Its presence in the live catalog was verified on 2026-12-18; a custom repository is no longer required.
 
 Both package modes use tracked component files only, validate the archive and embed the exact release version in its manifest. The installable asset is `fritzbox_network_insight.zip`, not GitHub's generated source archives.
 
 ## Install / update in Home Assistant
 
 1. Use Home Assistant 2026.11 or later for native Marketplace. Make a backup, especially when adopting an existing manually installed integration. Do not delete the configured integration, devices or entities.
-2. Open Settings → Marketplace → Add from link, enter `https://github.com/arator68/fritzbox-network-insight`, connect GitHub when prompted, and select integration if needed.
+2. Open **Settings → Marketplace** (or **HACS**), search for **FRITZ!Box Network Insight**, and select it from the default catalog. Connect GitHub if prompted. If the result is not yet visible, refresh the catalog and try again. There is no need to add the repository from a link.
 3. For stable use, disable **Include pre-releases** (German: **Vorabversionen einschließen**) in the repository's three-dot menu. Enable it only to deliberately select a tested pre-release. Use **Refresh information** (German: **Informationen aktualisieren**) if necessary. Confirm an appropriate published release is offered. If not, stop and inspect the message rather than installing an arbitrary source snapshot or deleting the setup.
 4. Install the selected version and restart Home Assistant. For updates retain the existing integration entry and Lovelace resource path. Refresh the browser if an old card is cached.
 5. Check further updates under Settings → Updates or in Marketplace. A compatible published stable version supersedes pre-releases with the same version base (for example 0.5.0 supersedes 0.5.0-dev.* once published); switching from a later development base may be a downgrade and is not guaranteed safe.
