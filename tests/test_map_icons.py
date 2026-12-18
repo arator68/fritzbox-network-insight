@@ -72,6 +72,25 @@ class MapIconTests(unittest.TestCase):
         self.assertEqual(select("device", None, registry("MSS310", "meross_lan")),
                          ("smart_plug", "ha_registry"))
 
+    def test_xiaomi_air_fryer_requires_exact_trusted_model(self):
+        for model in ("xiaomi.fryer.maf65", "XIAOMI.FRYER.MAF65"):
+            with self.subTest(model=model):
+                host = registry(model, "xiaomi_miot")
+                self.assertEqual(select("device", None, host),
+                                 ("air_fryer", "ha_registry"))
+                self.assertEqual(select("device", "smart_home", host),
+                                 ("air_fryer", "ha_registry"))
+        for host in (
+            {"name": "xiaomi.fryer.maf65", "dns_name": "xiaomi-air-fryer.example"},
+            {"device_model": "xiaomi.fryer.maf65"},
+            registry("xiaomi.fryer.maf65", "unknown"),
+            registry("xiaomi.fryer.maf65", "xiaomi_miio"),
+            registry("xiaomi.fryer.maf65 clone", "xiaomi_miot"),
+            registry("xiaomi.fryer.maf66", "xiaomi_miot"),
+            registry("xiaomi.fryerXmaf65", "xiaomi_miot"),
+        ):
+            self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+
     def test_shelly_power_strip_models_and_ids(self):
         for model in ("Shelly Power Strip 4 Gen4", "Shelly Power Strip 4 US Gen4",
                       "Power Strip 4 Gen4"):

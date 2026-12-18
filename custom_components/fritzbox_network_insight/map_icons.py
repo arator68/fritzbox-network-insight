@@ -66,6 +66,9 @@ _MODEL_RULES = {
         (r"(?:reolink )?(?:rlc-[0-9]+[a-z0-9-]*|e1(?: pro| zoom| outdoor)?|argus(?: [a-z0-9-]+)*|trackmix(?: [a-z0-9-]+)*|video doorbell(?: [a-z0-9-]+)*)", "camera"),
         (r"(?:reolink )?(?:rln[0-9]+-[a-z0-9-]+|home hub(?: pro)?)", "camera_hub"),
     ),
+    "xiaomi_miot": (
+        (r"xiaomi\.fryer\.maf65", "air_fryer"),
+    ),
     "roborock": (
         (r"(?:roborock )?(?:q[0-9]+|s[0-9]+)(?:[ -][a-z0-9+]+|\+)*", "robot_vacuum"),
         (r"(?:roborock )?qrevo(?: [a-z0-9+]+)*", "robot_vacuum"),
