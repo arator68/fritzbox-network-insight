@@ -28,6 +28,10 @@ Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashbo
 
 Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Automatische Einpassung, optionale Leuchteffekte, dekorative Verbindungsanimationen und vier konfigurierbare Informationsfelder stehen zur Verfügung. Der Netzwerkstatus zeigt Erreichbarkeit, SNMP-Ergebnisse, AVM-Aktualität und WAN-Verbindungsstatus; der WAN-Durchsatz ist ein gemittelter Messwert, keine Echtzeitanzeige. Siehe [Einrichtungsanleitung](docs/NETWORK_MAP_CARD_SETUP.md).
 
+**Entwicklungsvorschau (noch nicht in der stabilen Version 0.6.2 enthalten):** Die Repeater-Detailansicht zeigt eigene Symbole für Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol.
+
+![Entwicklungsvorschau verschiedener Endgerätesymbole in der holografischen Netzwerk-Map (anonymisiert)](docs/images/network-map-device-icons.webp)
+
 ## Automatische Geräteerkennung und Status
 
 - Erfassung bekannter Geräte über die lokale TR-064-Schnittstelle der FRITZ!Box.
