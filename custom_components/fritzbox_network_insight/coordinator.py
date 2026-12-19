@@ -378,7 +378,17 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def _record_snmp_identity(self, mac, result_details, publish=False) -> bool:
         """Update protocol identity independently of FDB/LLDP availability."""
         changed = False
-        identified = {**extract_standard_identity(result_details), **classify_snmp_system(result_details)}
+        known_identity = self.device_identifications.get(mac, {})
+        known_host = (self.data or {}).get(mac, {})
+        identified = {
+            **extract_standard_identity(result_details),
+            **classify_snmp_system(
+                result_details,
+                known_device_types=(known_identity.get("detected_device_type"),
+                                    known_host.get("device_type"),
+                                    known_host.get("detected_device_type")),
+            ),
+        }
         if identified or any(result_details.get(field) for field in ("device_model", "device_serial_number", "device_manufacturer", "device_hardware_version", "device_firmware_version", "device_software_version")):
             for field in ("device_hardware_version", "device_firmware_version", "device_software_version", "device_serial_number", "device_manufacturer", "device_model"):
                 if result_details.get(field):
