@@ -1,6 +1,6 @@
 # Release checklist – 0.7.1
 
-Status: **0.7.1 published; Marketplace verification of the published package pending** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
+Status: **0.7.1 published and Marketplace installation verified** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
@@ -23,7 +23,9 @@ Status: **0.7.1 published; Marketplace verification of the published package pen
 - [x] PR #133 merged into main at `1d36f243f9be295672f9222784cd71207fee4a14`. Main Validate 50458894095 and HACS Validation 50458894098 succeeded. Compared complete file trees against the installed candidate: only this checklist changed.
 - [x] Manual stable Validate 50459040364 succeeded on the exact main commit with stable_version = 0.7.1; stable draft created with the installable ZIP and matching tag.
 - [x] Maintainer published 0.7.1 at 07:20:42 UTC (08:20:42 CET) on 2026-12-19. GitHub latest confirms a regular, non-draft, non-prerelease release; tag 0.7.1 points to the exact main commit. Uploaded `fritzbox_network_insight.zip`: 927269 bytes; GitHub-reported SHA-256 `d77f22cec871edaeca4b42d444d710eb119f922eb3840c10d2b3195907f85685`. Hosted ZIP bytes were not independently downloaded; the CI build verified its manifest and package.
-- [ ] Verify Marketplace availability with pre-releases disabled, installation, restart and logs for the published package (the manual candidate installation already passed).
+- [x] Published package Marketplace test (2026-12-19): automatic refresh retained the recorded higher development version 0.8.0-dev.2524; the maintainer selected stable 0.7.1 via the alternative version installation menu rather than removing the integration. After the reported restart, a Marketplace screenshot confirmed 0.7.1 installed and configured. Network Map screenshot showed 7 infrastructure components, 66 end devices, 3/3 expected switches online, 1/1 router, 3/3 repeaters/AP, zero unassigned devices, WAN connected, AVM current and unchanged SNMP 3/4. The maintainer supplied empty integration-filtered core logs. This confirms installation over the existing setup, not an independent clean install, and does not establish that no unrelated HA errors exist.
 - [x] Back-merge main history into develop while retaining the existing 0.8.0-dev.1 manifest and development help URLs. The three fix/test files already have identical blobs on both branches. The back-merge commit changes only the changelog and release documentation relative to develop; published tags and assets remain untouched.
+
+Back-merge `74c0868d82e5bd4394e94da0af2f446192f445b1` passed Validate 50459387202 and HACS Validation 50459387207; development pre-release 0.8.0-dev.2533 was published separately and stable 0.7.1 remained the latest release.
 
 Independent clean-install, long-duration monitoring and exhaustive entity-ID comparison are not part of this targeted bugfix test.
