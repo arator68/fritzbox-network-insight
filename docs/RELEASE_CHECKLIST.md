@@ -1,6 +1,6 @@
 # Release checklist – 0.7.1
 
-Status: **release candidate preparation** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
+Status: **candidate validated and practically tested; approved for main merge, not yet published** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
@@ -17,9 +17,9 @@ Status: **release candidate preparation** (2026-12-19). [Previous 0.7.0 checklis
 
 ## Stable candidate gates
 
-- [ ] Validate and HACS Validation succeed on the exact release branch commit; verify candidate artifact, ZIP and manifest version.
-- [ ] Install the exact stable candidate over an existing integration, restart and verify Network Map, Switch Monitor and filtered core logs. Retain the existing configuration and entities; backup recommended.
-- [ ] Maintainer approves main merge after checks.
+- [x] Exact candidate `b1b227345a950f97d20b5d9244dda5a9ddf4e5c4`: Validate 50458147844 and HACS Validation 50458147836 passed; PR checks 50458159361 and 50458159397 passed. Candidate artifact 17297028729 belongs to the exact candidate (verified artifact metadata; bundled ZIP bytes not independently downloaded).
+- [x] Maintainer reported copying the candidate over the existing installation and restarting. On-disk manifest confirmed 0.7.1. Network Map screenshot: 7 infrastructure components, 66 end devices, 3/3 expected switches online, no unassigned devices, WAN connected, AVM current, SNMP 3/4 (remaining target not investigated as part of this fix). SG3428 9/28 and SG3210 3/10 active ports, live rates, CPU/RAM, port details and 24-hour history visible. Filtered core logs contained no matching integration/card errors. Marketplace still reported 0.8.0-dev.2524 installed because the candidate was manually copied. Backup completion and exhaustive entity-ID comparison not independently confirmed.
+- [x] Maintainer requested 0.7.1 preparation and main merge after successful final validation; candidate screenshots and version/log output supplied 2026-12-19. Evidence-only checklist update; packaged integration files remain identical to the validated/practically tested candidate.
 - [ ] Main Validate and HACS Validation succeed on the exact merged commit.
 - [ ] Manually run Validate on main with stable_version = 0.7.1; review exact immutable tag, draft and ZIP asset.
 - [ ] Publish regular latest release after maintainer approval, verify Marketplace availability with pre-releases disabled, installation, restart and logs.
