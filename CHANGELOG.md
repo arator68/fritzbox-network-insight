@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1 – SNMP switch identification fallback
+
+- Recognize otherwise unclassified switches using successful LLDP observations with multiple local ports and verified dynamic FDB learning across distinct active bridge ports and IF-MIB interfaces. Known conflicting roles block the fallback; the existing explicit switch-description path and its confidence remain unchanged.
+- Keep manufacturer/model identification independent of switch classification. No additional SNMP requests, no changes to topology, entity identifiers, polling or frontend cards.
+- The Zyxel GS1900-8 was confirmed working by the reporter of issue #131 with development version 0.8.0-dev.2524. Existing TP-Link SG3428, SG3210 and TL-SG1024DE were checked in the maintainer's installation; Network Map and managed Switch Monitor displays worked and filtered core logs showed no matching errors.
+- Additional regression coverage for incomplete LLDP/FDB observations, conflicting roles and the existing explicit switch path. Classification is still evidence-based and cannot guarantee detection of every switch.
+- Restart Home Assistant after updating. See the [release checklist](docs/RELEASE_CHECKLIST.md) for validation and practical test details.
+
 ## 0.7.0 – Individual network map device symbols
 
 - Show device-specific category symbols in both Classic and Holographic map layouts. Unclassified devices use a neutral network-device pictogram instead of a computer; network infrastructure symbols retain their existing priority.
