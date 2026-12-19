@@ -41,7 +41,7 @@ def _positive(value: Any) -> int | None:
     return None
 
 
-def _confirmed_bridge_ports(values: Mapping[str, Any]) -> set[int]:
+def _confirmed_bridge_ports(values: Mapping[str, Any], *, distinct_macs=False) -> set[int]:
     """Require learned FDB rows and an exact bridge-port to IF-MIB join.
 
     Neither the presence of a bridge table alone nor a logical interface
@@ -77,6 +77,7 @@ def _confirmed_bridge_ports(values: Mapping[str, Any]) -> set[int]:
         interfaces[index] = port
     bridge_to_interface: dict[int, int] = {}
     used_interfaces: dict[int, int] = {}
+    mac_ports: dict[str, int] = {}
     for row in rows:
         if not isinstance(row, dict):
             return set()
@@ -95,27 +96,70 @@ def _confirmed_bridge_ports(values: Mapping[str, Any]) -> set[int]:
         if ((bridge in bridge_to_interface and bridge_to_interface[bridge] != index)
                 or (index in used_interfaces and used_interfaces[index] != bridge)):
             return set()
+        if distinct_macs:
+            normalized_mac = mac.upper()
+            if normalized_mac in mac_ports and mac_ports[normalized_mac] != bridge:
+                return set()
+            mac_ports[normalized_mac] = bridge
         bridge_to_interface[bridge] = index
         used_interfaces[index] = bridge
     return set(bridge_to_interface)
 
 
-def classify_snmp_system(values: Mapping[str, Any]) -> dict[str, str]:
-    """Classify a switch role only from independent, current positive evidence.
+def _confirmed_lldp(values: Mapping[str, Any]) -> bool:
+    """Require a complete LLDP observation with multiple advertised local ports."""
+    diagnostics = _decoded(values, "lldp_diagnostics", dict)
+    neighbors = _decoded(values, "lldp_neighbors", list)
+    if (values.get("lldp_status") != "ok" or not diagnostics or not neighbors
+            or diagnostics.get("status") != "ok"
+            or diagnostics.get("local_ports_status") != "ok"
+            or diagnostics.get("remote_status") != "ok"
+            or (_positive(diagnostics.get("local_ports_count")) or 0) < 2
+            or _positive(diagnostics.get("remote_rows_count")) != len(neighbors)
+            or _positive(values.get("lldp_neighbor_count")) != len(neighbors)):
+        return False
+    return all(isinstance(row, dict)
+               and _positive(row.get("local_port_number")) is not None
+               and isinstance(row.get("local_port_id"), str)
+               and bool(row["local_port_id"].strip())
+               for row in neighbors)
 
-    An explicit switch description is necessary but insufficient by itself.
-    A router/AP may also bridge Ethernet; conflicting descriptions remain
-    unclassified. Missing/incomplete observations never invent a role.
-    Exact model/manufacturer metadata comes from separate identity readers.
+
+def classify_snmp_system(
+    values: Mapping[str, Any], *, known_device_types=(),
+) -> dict[str, str]:
+    """Preserve explicit switch evidence; infer a role only as a fallback.
+
+    Complete LLDP plus verified dynamic FDB observations on distinct active
+    bridge ports corroborate an otherwise unknown device's switching role.
+    This is not proof of an exclusively physical switch. Known conflicting
+    roles always block the fallback; identity metadata remains independent.
     """
     description = values.get("sys_descr")
-    if (not isinstance(description, str) or not _SWITCH.search(description)
-            or _OTHER_ROLE.search(description)):
-        return {}
-    if len(_confirmed_bridge_ports(values)) < 2:
-        return {}
+
+    # Preserve the existing explicit-description path without new conditions.
+    if (isinstance(description, str) and _SWITCH.search(description)
+            and not _OTHER_ROLE.search(description)):
+        if len(_confirmed_bridge_ports(values)) < 2:
+            return {}
+        confidence = "high"
+    else:
+        if (not isinstance(description, str) or not description.strip()
+                or any(_OTHER_ROLE.search(value)
+                       for value in (description, values.get("device_model"))
+                       if isinstance(value, str))
+                or any(role not in (None, "", "unknown", "switch")
+                       for role in (*known_device_types, values.get("device_type"),
+                                    values.get("detected_device_type")))
+                or values.get("mesh_role") in {"master", "slave"}
+                or values.get("printer_mib_status") == "ok"
+                or not _confirmed_lldp(values)
+                or len(_confirmed_bridge_ports(values, distinct_macs=True)) < 2):
+            return {}
+        confidence = "detected"
+
     return {
         "detected_device_type": "switch",
         "detected_device_type_source": SWITCH_SOURCE,
-        "device_type_confidence": "high",
+        "device_type_confidence": confidence,
     }
