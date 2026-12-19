@@ -1,38 +1,29 @@
-# Release checklist – 0.7.0
+# Release checklist – 0.7.1
 
-Status: **0.7.0 published and Marketplace installation verified** (2026-12-18). [Previous 0.6.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/80240094862e1b383f048a01f8c56c4f8a31c8e4/docs/RELEASE_CHECKLIST.md).
+Status: **0.7.1 published; Marketplace verification of the published package pending** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
 
-## Frozen baseline
+## Scope and frozen baseline
 
-- Feature source a272283a8c08b4441027be0e6fc2daabe3f2c4ff (published pre-release 0.7.0-dev.2512). Feature push Validate 50365203120, HACS Validation 50365203071, manual pre-release workflow 50365640580 and PR #129 checks succeeded.
-- Develop merge 80240094862e1b383f048a01f8c56c4f8a31c8e4 has the identical file tree as the feature source (a2c909620cc981a84862da5fa9cd95b6f0167ca8).
-- Incorporate main 42f28deaabbdaeb1983257183f9bdfad873fd764 to preserve HACS catalog and screenshot documentation updates.
-- Practical feature screenshots show the π symbol for Home Assistant and Server nodes and other category symbols. Maintainer accepted the appearance. Exact installed pre-release tag was not separately confirmed alongside those screenshots.
-- Candidate preparation changes only manifest version (0.7.0), stable help links and documentation relative to merged development code.
+- Stable baseline: 0.7.0 at 127a68cadbe12feab0ec26d0ac5843681ef45048.
+- Backport only the three changed files from develop 4024fdef93bd32ff58ba839cdc35c9fe772a9b47 (PR #132): coordinator, SNMP classifier and classifier regression tests. Keep stable help/documentation URLs. Set manifest to 0.7.1 and document the fix; no unrelated runtime changes.
+- Tested pre-release 0.8.0-dev.2524, commit 2ee6f83f6d72bbfe29f9d17e9cdf1a98204c5ff6, Validate 50454018564. PR checks Validate 50453783103 and HACS Validation 50453783068 succeeded. The subsequent develop merge passed Validate 50457838409 and HACS Validation 50457838547 and was published as 0.8.0-dev.2525.
 
-## Candidate gates
+## Practical feature evidence
 
-- [x] Exact candidate 5af9d14fd9f0a0152209d427c8434f183e60d64a (tree 60652aab819ef90e641f02bd132a59f977fa6fe8) passed 840 local tests, Python compilation and JavaScript syntax; Validate 50367890427 and HACS Validation 50367890539 succeeded (HACS rerun following a transient GitHub API outage). Artifact 17259116459 belongs to the exact candidate; local stable ZIP verified 114 entries, version 0.7.0 and only manifest/help URL changes in packaged integration compared with tested develop. Hosted artifact existence and metadata checked; hosted ZIP bytes not independently downloaded.
-- [x] Maintainer confirmed installed pre-release 0.7.0-dev.2512 before replacement, manually installed 0.7.0 candidate, restarted and confirmed on-disk manifest version 0.7.0. Marketplace still recorded dev.2512 and offered dev.2514; no update to dev.2514 during candidate testing. Backup requested; completion not independently confirmed. Existing entry, dashboards and history retained in supplied evidence.
-- [x] Filtered core logs contained no matching lines for integration/card names. HA template showed 1158 integration entity IDs, 1158 expanded states, zero unavailable and 222 unknown; individual unknown states and exact registry ID comparison not independently checked.
-- [x] Scheduler at 293.84 s: 38/38 started successful, two live-port requests expired before starting in cycle 0, one missed RMON tick, 21.01% occupancy, max completed busy 28.85/45 s, no pending, overdue, stalled or draining worker, zero periodic errors.
-- [x] Holographic overview and Classic overview show matching seven infrastructure components, known topology, and working detail views. Holographic overview shows 66 end devices, zero unassigned, WAN connected RX 8.42/TX 0.23 Mbit/s, SNMP 3/4 and current AVM data. Home Assistant π appears in both layouts after update; other specific and neutral symbols visible (including cameras, sockets, strips, vacuum and hub). Server π was shown during the preceding feature test; not separately shown after candidate installation.
-- [x] Switch Monitor: 9/28 active ports, live rates and LLDP/FDB details, HA 24-hour history visible. Network Health history shows a retained active WLAN warning with measurement interruption, without losing its pre-restart detection time. Candidate screenshots did not show the complete Health summary, RMON chart, help-link click-through or an exhaustive saved-setting/registry comparison.
-- [x] Maintainer approved main merge on 2026-12-18 after planned checks; no publication approval yet. Short observation, independent fresh installation, individual unknown-state analysis and long-duration monitoring not performed. No functional modifications requested.
+- [x] Maintainer installed and restarted after the fix pre-release. Network Map screenshot showed all three expected TP-Link switches online, no additional switches and plausible existing topology. SNMP 3/4 was displayed; the remaining target was not investigated as part of this fix.
+- [x] Switch Monitor screenshots showed SG3428 (9/28 active ports) and SG3210 (3/10 active ports), system resource measurements, port details and traffic rates. Filtered core logs contained no matching integration errors.
+- [x] Issue #131 reporter confirmed the Zyxel GS1900-8 works with 0.8.0-dev.2524. Full raw FDB/IF-MIB data and individual UI screenshots from the reporter were not supplied. Issue closed after #132 merged.
+- [x] Existing explicit classifier path tested locally (15 classifier tests) and by the full GitHub validation suite. Fallback does not prove a device is exclusively a physical switch; conflicting known roles prevent classification.
 
-## Stable publication
+## Stable candidate gates
 
-1. Merge the approved release branch into main; confirm the tree matches the validated candidate apart from documented evidence updates.
-2. Confirm successful Validate and HACS Validation on the exact main commit.
-3. On main manually run Validate with stable_version = 0.7.0; review draft, immutable tag and installable asset.
-4. Publish as a regular latest release only after maintainer approval. Confirm Marketplace availability with pre-releases disabled, installation, restart and logs.
-5. Preserve rollback assets; never move a published tag.
-6. Back-merge stable changes into develop with the next development manifest base and development help URLs in one atomic ref update.
+- [x] Exact candidate `b1b227345a950f97d20b5d9244dda5a9ddf4e5c4`: Validate 50458147844 and HACS Validation 50458147836 passed; PR checks 50458159361 and 50458159397 passed. Candidate artifact 17297028729 belongs to the exact candidate (verified artifact metadata; bundled ZIP bytes not independently downloaded).
+- [x] Maintainer reported copying the candidate over the existing installation and restarting. On-disk manifest confirmed 0.7.1. Network Map screenshot: 7 infrastructure components, 66 end devices, 3/3 expected switches online, no unassigned devices, WAN connected, AVM current, SNMP 3/4 (remaining target not investigated as part of this fix). SG3428 9/28 and SG3210 3/10 active ports, live rates, CPU/RAM, port details and 24-hour history visible. Filtered core logs contained no matching integration/card errors. Marketplace still reported 0.8.0-dev.2524 installed because the candidate was manually copied. Backup completion and exhaustive entity-ID comparison not independently confirmed.
+- [x] Maintainer requested 0.7.1 preparation and main merge after successful final validation; candidate screenshots and version/log output supplied 2026-12-19. Evidence-only checklist update; packaged integration files remain identical to the validated/practically tested candidate.
+- [x] PR #133 merged into main at `1d36f243f9be295672f9222784cd71207fee4a14`. Main Validate 50458894095 and HACS Validation 50458894098 succeeded. Compared complete file trees against the installed candidate: only this checklist changed.
+- [x] Manual stable Validate 50459040364 succeeded on the exact main commit with stable_version = 0.7.1; stable draft created with the installable ZIP and matching tag.
+- [x] Maintainer published 0.7.1 at 07:20:42 UTC (08:20:42 CET) on 2026-12-19. GitHub latest confirms a regular, non-draft, non-prerelease release; tag 0.7.1 points to the exact main commit. Uploaded `fritzbox_network_insight.zip`: 927269 bytes; GitHub-reported SHA-256 `d77f22cec871edaeca4b42d444d710eb119f922eb3840c10d2b3195907f85685`. Hosted ZIP bytes were not independently downloaded; the CI build verified its manifest and package.
+- [ ] Verify Marketplace availability with pre-releases disabled, installation, restart and logs for the published package (the manual candidate installation already passed).
+- [x] Back-merge main history into develop while retaining the existing 0.8.0-dev.1 manifest and development help URLs. The three fix/test files already have identical blobs on both branches. The back-merge commit changes only the changelog and release documentation relative to develop; published tags and assets remain untouched.
 
-## Published release and Marketplace verification (2026-12-18)
-
-- [x] PR #130 merged into main at 127a68cadbe12feab0ec26d0ac5843681ef45048, tree e928603aaaf3a743e7720624b47797de1bb1a8ed exact match to the approved release branch; relative to the installed candidate only this checklist changed.
-- [x] Exact main Validate 50371000907 and HACS Validation 50371000909 succeeded. Manual stable Validate 50371213781 succeeded and created the draft, exact tag and installable ZIP.
-- [x] Maintainer published 0.7.0 at 19:27:33 UTC (20:27:33 CET). GitHub latest confirms a regular, non-draft, non-prerelease release; tag 0.7.0 points to the exact main commit. Uploaded ZIP 926686 bytes; GitHub-reported SHA-256 5a840c574812daadec1243e14b9b81a4fe305c70eca9e790f23013edd0faadde. Hosted ZIP contents not independently downloaded; the CI build verified its manifest and package.
-- [x] Marketplace screenshot confirms 0.7.0 installed and configured, HACS Default and stable 0.7.0 badges, new README text without the preview notice, and both new screenshots rendered. Maintainer supplied an empty integration-filtered core log after the requested post-install restart; restart operation not independently observed.
-- [x] Stable archive, tag, branch and earlier rollback assets retained. Return stable changes to develop and advance manifest to 0.8.0-dev.1 with development help URLs in a single fast-forward update. No additional runtime changes.
+Independent clean-install, long-duration monitoring and exhaustive entity-ID comparison are not part of this targeted bugfix test.
