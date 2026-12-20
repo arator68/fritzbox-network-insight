@@ -33,9 +33,10 @@ def classify_device(
     declared = str(host.get("detected_device_type") or "").strip().lower()
     source = str(host.get("detected_device_type_source") or "").strip()
     mesh_role = str(host.get("mesh_role") or "").strip().lower()
-    # An inferred SNMP bridge role must not override an explicit AVM role.
+    # A switch claim must not override an explicit AVM Mesh role.
     if declared in DEVICE_TYPES and source and not (
-        source == "snmp_switch_evidence" and mesh_role in {"master", "slave"}
+        source in {"snmp_switch_evidence", "tplink_easy_smart_discovery"}
+        and mesh_role in {"master", "slave"}
     ):
         confidence = host.get("device_type_confidence")
         return {

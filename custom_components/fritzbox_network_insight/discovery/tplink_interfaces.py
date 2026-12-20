@@ -62,23 +62,53 @@ async def async_discover(hass):
     return list(found.values())
 
 
+EASY_SMART_SOURCE = "tplink_easy_smart_discovery"
+EASY_SMART_FIELDS = (
+    "detected_device_type", "detected_device_type_source",
+    "device_manufacturer", "device_model",
+    "device_hardware_version", "device_firmware_version",
+)
+
+
 def enrich_host(host, identity, existing_identification=None):
-    """Add identity metadata only when no stronger identification exists."""
-    if (identity is None or existing_identification is not None
-            or host.get("detected_device_type")
+    """Project a verified Easy Smart reply and return its persistable identity.
+
+    A previous Easy Smart identity can be refreshed; registry projection
+    markers alone are not stronger protocol evidence. A failed discovery
+    does not erase the last verified record.
+    """
+    previous = existing_identification or {}
+    same_source = (previous.get("detected_device_type_source") == EASY_SMART_SOURCE
+                   and previous.get("detected_device_type") == "switch")
+    stronger = (not same_source and any(
+        not key.startswith("registry_") for key in previous
+    ))
+    declared = host.get("detected_device_type")
+    if (identity is None or stronger
+            or (declared and (declared != "switch"
+                             or host.get("detected_device_type_source") != EASY_SMART_SOURCE))
             or str(host.get("mesh_role") or "").strip().lower() in {"master", "slave"}
             or str(host.get("mac", "")).upper() != identity.mac.upper()):
         if identity is not None:
-            _LOGGER.debug("Easy Smart enrichment skipped for %s: mesh_role=%r detected_type=%r existing_identification=%s", host.get("mac"), host.get("mesh_role"), host.get("detected_device_type"), existing_identification is not None)
-        return
+            _LOGGER.debug("Easy Smart enrichment skipped for %s: mesh_role=%r detected_type=%r stronger_identity=%s",
+                          host.get("mac"), host.get("mesh_role"), declared, bool(stronger))
+        return None
     _LOGGER.debug("Easy Smart enrichment applied for %s", host.get("mac"))
-    host.update({
+    observed = {
         "detected_device_type": "switch",
-        "detected_device_type_source": "tplink_easy_smart_discovery",
+        "detected_device_type_source": EASY_SMART_SOURCE,
         "device_manufacturer": "TP-Link",
         "device_model": identity.model,
-    })
+    }
     for key, value in (("device_hardware_version", identity.hardware),
                        ("device_firmware_version", identity.firmware)):
         if value:
-            host[key] = value
+            observed[key] = value
+    # A partial SNMP identity can supply stronger values independently of
+    # switch classification. Refresh only Easy Smart-owned fields.
+    protected = set(previous.get("tplink_snmp_fields", "").split(","))
+    observed = {key: value for key, value in observed.items() if key not in protected}
+    # Preserve optional versions when a valid reply does not contain them.
+    merged = {**previous, **observed}
+    host.update({key: merged[key] for key in EASY_SMART_FIELDS if key in merged})
+    return merged
