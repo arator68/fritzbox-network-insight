@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=122-dns2";
-import networkCenterEn from "./translations/en.js?v=122-dns2";
+import networkCenterDe from "./translations/de.js?v=122-dns3";
+import networkCenterEn from "./translations/en.js?v=122-dns3";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -240,7 +240,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(this._selectedComponent)return this._detailMapGeometry(graph.rows,width,height,zoom);
     // DNS service badges participate only in drawing layout, never graph edges.
     const dnsIds=(graph.dnsServers||[]).map(row=>"dns-service:"+row.id);
-    const rows=dnsIds.length?[...(graph.rows.length?[[...graph.rows[0],...dnsIds],...graph.rows.slice(1)]:[dnsIds])]:graph.rows;
+    const rows=dnsIds.length?[...(graph.rows.length?[[...dnsIds,...graph.rows[0]],...graph.rows.slice(1)]:[dnsIds])]:graph.rows;
     return this._mapGeometry(rows,width,height,zoom);
   }
   _mapPath(edge,geometry){

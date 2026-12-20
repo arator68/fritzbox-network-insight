@@ -270,7 +270,18 @@ card._data=data;
 const view=card._view(),graph=card._mapGraph(view),g=card._graphGeometry(graph,900,450,1);
 assert.equal(graph.nodes.length,1);assert.equal(graph.edges.length,0);
 assert.equal(graph.rows[0].length,1);assert(g.positions.has("dns-service:dns://192.0.2.2:53"));
-assert(g.positions.get("dns-service:dns://192.0.2.2:53").x>g.positions.get("R").x);
+assert(g.positions.get("dns-service:dns://192.0.2.2:53").x<g.positions.get("R").x);
+// During startup an independently reported switch may share the upper row.
+// DNS has its own slot left of the router, without changing physical rows.
+const startup={...graph,rows:[["R","TL"]],nodes:[...graph.nodes,{id:"TL",kind:"switch"}]};
+for(const width of [500,900,1920]){
+  const layout=card._graphGeometry(startup,width,450,1);
+  const dns=layout.positions.get("dns-service:dns://192.0.2.2:53");
+  const router=layout.positions.get("R"),sw=layout.positions.get("TL");
+  assert(router.x-dns.x>=layout.cardWidth-1e-6);
+  assert(sw.x-router.x>=layout.cardWidth-1e-6);
+}
+assert.equal(startup.rows[0].join(","),"R,TL");
 const html=card._mapHtml(view);
 assert(html.includes('data-dns-state="offline"'));assert(html.includes('&lt;server&gt;'));
 assert(!html.includes('data-edge-index'));assert(html.includes('data-dns-node='));
