@@ -78,9 +78,7 @@ automatically a displayed DNS server. Local and additionally configured
 upstreams are identified as configuration, not proof of actual client traffic.
 
 An independent backend monitor tests plain DNS endpoints every five minutes
-using a direct A query for `example.com` (UDP, TCP fallback if truncated).
-A successful response and response time describe that test only. Failed
-resolution is not evidence that the underlying host is offline. TLS endpoints
+using a direct PTR query for the configured resolver's own IP address (recursion not requested; UDP with optional TCP completion). No external test domain is needed. A valid matching reply, including a negative response, demonstrates DNS service reachability and provides response time. PTR resolution and the DNS return code are reported separately; the test does not prove recursive internet name resolution or host online/offline state. TLS endpoints
 and unscoped link-local IPv6 endpoints are shown as untested; unsupported
 installation types have no inferred resolver list. No port scanning,
 vendor API, additional dependency, device creation, or topology changes

@@ -127,7 +127,7 @@ def collect_observations(health, signals, *, hosts=None):
                 name=row.get("name"), interface=row.get("interface") or f"ifIndex {index}",
                 details=details)
     for row in (health.get("dns") or {}).get("items", ()):
-        # Only a tested failed resolution is warning evidence. An absent,
+        # Only a failed reachability test is warning evidence. An absent,
         # removed or temporarily unobservable endpoint is not a recovery.
         status = row.get("status")
         add("dns_query", row.get("id"), "warning" if status == "failed"

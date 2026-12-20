@@ -71,8 +71,8 @@
     TEXT[l].history=HISTORY_TEXT[l].title;
   }
   for(const l of ["de","en"]){
-    const labels=l==="de"?{dns:"DNS-Server (HA)",dns_scope:"Direkter Test konfigurierter HA-Resolver · keine Aussage über andere Geräte",dns_query:"DNS-Abfrage fehlgeschlagen",transport_error:"Verbindungsfehler",dns_error:"DNS-Fehlerantwort",no_answer:"Keine passende Antwort",invalid_response:"Ungültige Antwort",unsupported:"Transport nicht geprüft",configuration_unknown:"DNS-Konfiguration nicht verfügbar",stale:"Messung veraltet"}:
-      {dns:"DNS servers (HA)",dns_scope:"Direct test of configured HA resolvers · no claim about other devices",dns_query:"DNS query failed",transport_error:"Transport error",dns_error:"DNS error response",no_answer:"No matching answer",invalid_response:"Invalid response",unsupported:"Transport not tested",configuration_unknown:"DNS configuration unavailable",stale:"Stale measurement"};
+    const labels=l==="de"?{dns:"DNS-Server (HA)",dns_scope:"PTR-Test ohne angeforderte Rekursion · Erreichbarkeit, keine Prüfung der Internet-Namensauflösung",dns_query:"DNS-Test fehlgeschlagen",transport_error:"Verbindungsfehler",dns_error:"DNS-Fehlerantwort",dns_ptr_success:"PTR-Antwort vorhanden",nxdomain:"Name nicht vorhanden (NXDOMAIN)",servfail:"Serverfehler (SERVFAIL)",refused:"Abfrage abgelehnt (REFUSED)",truncated:"Gekürzte DNS-Antwort",no_answer:"Keine passende Antwort",invalid_response:"Ungültige Antwort",unsupported:"Transport nicht geprüft",configuration_unknown:"DNS-Konfiguration nicht verfügbar",stale:"Messung veraltet"}:
+      {dns:"DNS servers (HA)",dns_scope:"PTR test without requested recursion · reachability, not internet name resolution",dns_query:"DNS test failed",transport_error:"Transport error",dns_error:"DNS error response",dns_ptr_success:"PTR answer received",nxdomain:"Name does not exist (NXDOMAIN)",servfail:"Server failure (SERVFAIL)",refused:"Query refused (REFUSED)",truncated:"Truncated DNS reply",no_answer:"No matching answer",invalid_response:"Invalid response",unsupported:"Transport not tested",configuration_unknown:"DNS configuration unavailable",stale:"Stale measurement"};
     Object.assign(TEXT[l],labels);
     HISTORY_TEXT[l].dns_query=labels.dns_query;
     EDITOR_TEXT[l].show_dns_tile=labels.dns;
@@ -262,7 +262,7 @@
         }
         if(show("show_dns_details")){
           const items=(dd?.items||[]).map(x=>row(esc(x.name)+" · "+esc(x.address),status(x.status),
-            t(x.result)+(x.response_ms!=null?" · "+esc(new Intl.NumberFormat(l,{maximumFractionDigits:1}).format(x.response_ms))+" ms":"")+" · "+t("observed")+": "+esc(this._date(x.observed_at)))).join("");
+            t(x.result==="success"?"dns_ptr_success":x.result)+(x.response_ms!=null?" · "+esc(new Intl.NumberFormat(l,{maximumFractionDigits:1}).format(x.response_ms))+" ms":"")+" · "+t("observed")+": "+esc(this._date(x.observed_at)))).join("");
           body+='<section><h3>'+t("dns")+'</h3><small>'+t("dns_scope")+'</small>'+(items||t("none"))+'</section>';
         }
         if(show("show_history_details")){

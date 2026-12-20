@@ -18,10 +18,22 @@ from .dns import dns_address_owners
 
 DNS_INTERVAL = timedelta(minutes=5)
 DNS_TIMEOUT = 3.0
-PROBE_NAME = "example.com"
 MAX_TARGETS = 32
-_QUERY_NAME = b"\x07example\x03com\x00"
-_QUESTION = _QUERY_NAME + b"\x00\x01\x00\x01"
+_PTR_QUESTION = b"\x00\x0c\x00\x01"
+# A direct PTR query for the configured resolver's own address needs no public
+# test hostname or recursive lookup. A valid negative response is also evidence.
+_DNS_REPLIES = frozenset({"success", "no_answer", "dns_error", "nxdomain",
+                          "servfail", "refused", "truncated"})
+
+
+def probe_name(address):
+    """Derive a reverse name without performing a lookup or disclosing LAN names."""
+    return ipaddress.ip_address(address.split("%", 1)[0]).reverse_pointer
+
+
+def _question(name):
+    labels = name.encode("ascii").lower().split(b".")
+    return b"".join(bytes([len(label)]) + label for label in labels) + b"\x00" + _PTR_QUESTION
 
 
 def configured_targets(info):
@@ -63,7 +75,7 @@ def configured_targets(info):
             identity = f"{scheme}://{endpoint}:{port}"
             row = targets.setdefault(identity, {
                 "id": identity, "address": host, "port": port, "protocol": scheme,
-                "sources": [],
+                "sources": [], "probe_name": probe_name(host),
                 "can_probe": scheme == "dns" and not (ip.version == 6 and ip.is_link_local
                                                        and not ip.scope_id),
             })
@@ -107,23 +119,22 @@ def _name(packet, offset):
         offset += size
 
 
-def _response_result(packet, transaction):
-    """Validate the transaction, question and actual A answer/CNAME chain."""
+def _response_result(packet, transaction, name):
+    """Validate a matching DNS response, distinguishing PTR resolution from reachability."""
     if len(packet) < 12:
         raise ValueError("Short DNS response")
-    ident, flags, questions, answers, _, _ = struct.unpack_from("!6H", packet)
+    ident, flags, questions, answers, authority, additional = struct.unpack_from("!6H", packet)
     if ident != transaction or not flags & 0x8000 or flags & 0x7800 or questions != 1:
         raise ValueError("Unmatched DNS response")
     qname, pos = _name(packet, 12)
-    if qname != (b"example", b"com") or packet[pos:pos+4] != b"\x00\x01\x00\x01":
+    if qname != tuple(name.encode("ascii").lower().split(b".")) or packet[pos:pos+4] != _PTR_QUESTION:
         raise ValueError("Unmatched DNS question")
+    rcode = flags & 15
     if flags & 0x0200:
-        return "truncated"
-    if flags & 15:
-        return "dns_error"
+        return "truncated", rcode
     pos += 4
-    addresses, aliases = set(), {}
-    for _ in range(answers):
+    pointers, aliases = set(), {}
+    for index in range(answers + authority + additional):
         owner, pos = _name(packet, pos)
         if pos + 10 > len(packet):
             raise ValueError("Short DNS record")
@@ -132,23 +143,26 @@ def _response_result(packet, transaction):
         end = pos + size
         if end > len(packet):
             raise ValueError("Short DNS data")
-        if cls == 1 and kind == 1 and size == 4:
-            addresses.add(owner)
-        elif cls == 1 and kind == 5:
-            alias, next_pos = _name(packet, pos)
+        if index < answers and cls == 1 and kind in (5, 12):
+            value, next_pos = _name(packet, pos)
             if next_pos != end:
-                raise ValueError("Invalid CNAME")
-            aliases[owner] = alias
+                raise ValueError("Invalid DNS name record")
+            if kind == 12 and value:
+                pointers.add(owner)
+            elif kind == 5:
+                aliases[owner] = value
         pos = end
+    if rcode:
+        return {2: "servfail", 3: "nxdomain", 5: "refused"}.get(rcode, "dns_error"), rcode
     seen = set()
     while qname not in seen:
-        if qname in addresses:
-            return "success"
+        if qname in pointers:
+            return "success", rcode
         seen.add(qname)
         if qname not in aliases:
             break
         qname = aliases[qname]
-    return "no_answer"
+    return "no_answer", rcode
 
 
 def _read_exact(sock, size, deadline):
@@ -165,12 +179,14 @@ def _read_exact(sock, size, deadline):
 
 
 def probe_dns(target):
-    """Test one configured endpoint directly, with one bounded TCP fallback."""
+    """Measure direct DNS service reachability; never request recursion."""
     started = monotonic()
     deadline = started + DNS_TIMEOUT
     transaction = secrets.randbits(16)
-    query = struct.pack("!6H", transaction, 0x0100, 1, 0, 0, 0) + _QUESTION
+    name = probe_name(target["address"])
+    query = struct.pack("!6H", transaction, 0, 1, 0, 0, 0) + _question(name)
     response_ms = None
+    rcode = None
     try:
         # AI_NUMERICHOST prevents inadvertently resolving the test target
         # through some other DNS server. Connected UDP checks the source.
@@ -181,19 +197,22 @@ def probe_dns(target):
             sock.settimeout(max(0.001, deadline - monotonic()))
             sock.connect(address)
             sock.send(query)
-            result = _response_result(sock.recv(65535), transaction)
+            result, rcode = _response_result(sock.recv(65535), transaction, name)
+        response_ms = round((monotonic() - started) * 1000, 1)
         if result == "truncated":
-            with socket.socket(family, socket.SOCK_STREAM) as sock:
-                sock.settimeout(max(0.001, deadline - monotonic()))
-                sock.connect(address)
-                sock.settimeout(max(0.001, deadline - monotonic()))
-                sock.sendall(struct.pack("!H", len(query)) + query)
-                length = struct.unpack("!H", _read_exact(sock, 2, deadline))[0]
-                result = _response_result(_read_exact(sock, length, deadline), transaction)
-                if result == "truncated":
-                    result = "invalid_response"
-        if result == "success":
-            response_ms = round((monotonic() - started) * 1000, 1)
+            # A matching truncated UDP reply already proves service reachability.
+            # TCP may complete the lookup; failure cannot undo the UDP evidence.
+            try:
+                with socket.socket(family, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(max(0.001, deadline - monotonic()))
+                    sock.connect(address)
+                    sock.settimeout(max(0.001, deadline - monotonic()))
+                    sock.sendall(struct.pack("!H", len(query)) + query)
+                    length = struct.unpack("!H", _read_exact(sock, 2, deadline))[0]
+                    result, rcode = _response_result(_read_exact(sock, length, deadline), transaction, name)
+                    response_ms = round((monotonic() - started) * 1000, 1)
+            except (OSError, ValueError, struct.error):
+                pass
     except TimeoutError:
         result = "no_response"
     except OSError:
@@ -201,8 +220,10 @@ def probe_dns(target):
     except (ValueError, struct.error):
         result = "invalid_response"
     return {
-        "status": "success" if result == "success" else "failed",
+        "status": "success" if result in _DNS_REPLIES else "failed",
         "result": result,
+        "rcode": rcode,
+        "probe_name": name,
         "response_ms": response_ms,
         "observed_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -210,7 +231,7 @@ def probe_dns(target):
 
 def unknown_observation(target, reason):
     return {**target, "status": "unknown", "result": reason,
-            "response_ms": None, "observed_at": None}
+            "rcode": None, "response_ms": None, "observed_at": None}
 
 
 def build_dns_view(data, hosts, now, scan_ok):
@@ -227,7 +248,7 @@ def build_dns_view(data, hosts, now, scan_ok):
         except (ValueError, TypeError):
             fresh = False
         if row["status"] != "unknown" and not fresh:
-            row.update(status="unknown", result="stale", response_ms=None)
+            row.update(status="unknown", result="stale", rcode=None, response_ms=None)
         mac = owners.get(row["address"])
         host = hosts.get(mac, {})
         row["mac"] = mac
@@ -239,7 +260,7 @@ def build_dns_view(data, hosts, now, scan_ok):
     failed = sum(row["status"] == "failed" for row in rows)
     return {"configuration": data.get("configuration", "unknown"), "items": rows,
             "total": len(rows), "successful": successful, "failed": failed,
-            "unknown": len(rows) - successful - failed, "probe_name": PROBE_NAME}
+            "unknown": len(rows) - successful - failed}
 
 
 def read_dns_view(coordinator):

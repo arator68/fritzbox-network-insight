@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=122-dns1";
-import networkCenterEn from "./translations/en.js?v=122-dns1";
+import networkCenterDe from "./translations/de.js?v=122-dns2";
+import networkCenterEn from "./translations/en.js?v=122-dns2";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -739,7 +739,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const source=(r.sources||[]).map(key=>this._t("dns_source_"+key)).join(" · ");
     return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(r.name)+'</h2></div><section class="fnc-info-section"><dl>'+
       row("status",this._dnsStatusLabel(r))+row("ip",r.address)+row("mac",r.mac)+row("dns_endpoint",r.id)+
-      row("dns_latency",this._dnsRate(r))+row("dns_probe",view.dns.probe_name)+row("dns_result",this._t("dns_result_"+r.result))+
+      row("dns_latency",this._dnsRate(r))+row("dns_probe",r.probe_name||view.dns.probe_name)+row("dns_result",this._t("dns_result_"+r.result))+(r.rcode!=null?row("dns_rcode",r.rcode):"")+
       row("dns_source",source)+row("dns_observed",stamp)+'</dl><small>'+t("dns_scope")+'</small></section></div></div>';
   }
   _dnsMapNode(row,geometry,holographic){

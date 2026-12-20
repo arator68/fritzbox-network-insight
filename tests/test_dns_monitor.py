@@ -61,28 +61,35 @@ class DnsMonitorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.configured_targets({"locals": ["dns://192.0.2.2"], "servers": None})
 
-    def packet(self, flags=0x8180, answer=True, transaction=123):
+    def packet(self, flags=0x8080, answer=True, transaction=123, address="192.0.2.2"):
+        ptr = b"\x06server\x04test\x00"
         return (struct.pack("!6H", transaction, flags, 1, int(answer), 0, 0)
-                + monitor._QUESTION
-                + (b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4)
-                   + b"\xc0\x00\x02\x01" if answer else b""))
+                + monitor._question(monitor.probe_name(address))
+                + (b"\xc0\x0c" + struct.pack("!HHIH", 12, 1, 60, len(ptr))
+                   + ptr if answer else b""))
 
-    def test_protocol_requires_matching_question_and_answer(self):
-        self.assertEqual(monitor._response_result(self.packet(), 123), "success")
-        self.assertEqual(monitor._response_result(self.packet(answer=False),123),"no_answer")
-        self.assertEqual(monitor._response_result(self.packet(flags=0x8183,answer=False),123),"dns_error")
-        self.assertEqual(monitor._response_result(self.packet(flags=0x8380,answer=False),123),"truncated")
+    def test_protocol_requires_matching_question_and_valid_answer(self):
+        name = monitor.probe_name("192.0.2.2")
+        self.assertEqual(name, "2.2.0.192.in-addr.arpa")
+        self.assertEqual(monitor.probe_name("192.168.178.2"), "2.178.168.192.in-addr.arpa")
+        self.assertEqual(monitor.probe_name("fe80::1%eth0"), monitor.ipaddress.ip_address("fe80::1").reverse_pointer)
+        self.assertEqual(monitor._response_result(self.packet(), 123, name), ("success", 0))
+        self.assertEqual(monitor._response_result(self.packet(answer=False),123,name), ("no_answer",0))
+        self.assertEqual(monitor._response_result(self.packet(flags=0x8083,answer=False),123,name), ("nxdomain",3))
+        self.assertEqual(monitor._response_result(self.packet(flags=0x8085,answer=False),123,name), ("refused",5))
+        self.assertEqual(monitor._response_result(self.packet(flags=0x8082,answer=False),123,name), ("servfail",2))
+        self.assertEqual(monitor._response_result(self.packet(flags=0x8280,answer=False),123,name), ("truncated",0))
         for bad in (self.packet(transaction=321), self.packet()[:-1],
-                    self.packet().replace(b"example", b"invalid"),
+                    self.packet(address="192.0.2.3"),
                     self.packet().replace(b"\xc0\x0c", b"\xc0\xff")):
             with self.assertRaises(ValueError):
-                monitor._response_result(bad,123)
+                monitor._response_result(bad,123,name)
 
     def test_udp_target_and_tcp_fallback(self):
         udp, tcp = MagicMock(), MagicMock()
         udp.__enter__.return_value = udp
         tcp.__enter__.return_value = tcp
-        udp.recv.return_value = self.packet(flags=0x8380,answer=False)
+        udp.recv.return_value = self.packet(flags=0x8280,answer=False)
         answer = self.packet()
         tcp.recv.side_effect = [struct.pack("!H",len(answer)), answer]
         with patch.object(socket,"socket",side_effect=[udp,tcp]), \
@@ -91,7 +98,42 @@ class DnsMonitorTests(unittest.TestCase):
             result = monitor.probe_dns({"address":"192.0.2.2","port":53})
         udp.connect.assert_called_once_with(("192.0.2.2",53))
         tcp.connect.assert_called_once_with(("192.0.2.2",53))
+        query = udp.send.call_args.args[0]
+        self.assertEqual(struct.unpack_from("!6H", query), (123,0,1,0,0,0))
+        self.assertEqual(query[12:], monitor._question("2.2.0.192.in-addr.arpa"))
         self.assertEqual(result["status"],"success")
+        self.assertGreaterEqual(result["response_ms"],0)
+
+    def test_negative_answers_prove_reachability_without_external_domain(self):
+        for flags, result, code in ((0x8080,"no_answer",0), (0x8083,"nxdomain",3),
+                                    (0x8082,"servfail",2), (0x8085,"refused",5)):
+            with self.subTest(result=result):
+                udp = MagicMock()
+                udp.__enter__.return_value = udp
+                udp.recv.return_value = self.packet(flags=flags,answer=False,address="192.168.178.2")
+                with patch.object(socket,"socket",return_value=udp), \
+                    patch.object(socket,"getaddrinfo",return_value=[(socket.AF_INET,socket.SOCK_DGRAM,17,"",("192.168.178.2",53))]), \
+                    patch.object(monitor.secrets,"randbits",return_value=123):
+                    observation=monitor.probe_dns({"address":"192.168.178.2","port":53})
+                self.assertEqual(observation["status"], "success")
+                self.assertEqual(observation["result"],result)
+                self.assertEqual(observation["rcode"],code)
+                self.assertEqual(observation["probe_name"],"2.178.168.192.in-addr.arpa")
+                self.assertGreaterEqual(observation["response_ms"],0)
+                wire=udp.send.call_args.args[0]
+                self.assertEqual(wire[2:4],b"\x00\x00")
+                self.assertEqual(wire[12:],monitor._question(observation["probe_name"]))
+
+    def test_failed_tcp_does_not_invalidate_truncated_udp_reply(self):
+        udp=MagicMock()
+        udp.__enter__.return_value=udp
+        udp.recv.return_value=self.packet(flags=0x8280,answer=False)
+        with patch.object(socket,"socket",side_effect=[udp,OSError()]), \
+            patch.object(socket,"getaddrinfo",return_value=[(socket.AF_INET,socket.SOCK_DGRAM,17,"",("192.0.2.2",53))]), \
+            patch.object(monitor.secrets,"randbits",return_value=123):
+            result=monitor.probe_dns({"address":"192.0.2.2","port":53})
+        self.assertEqual(result["status"],"success")
+        self.assertEqual(result["result"],"truncated")
         self.assertGreaterEqual(result["response_ms"],0)
 
     def test_timeout_not_a_measurement(self):
@@ -221,8 +263,8 @@ const card=new (registry.get('fritz-network-insight-map-card'))();
 card.setConfig({map_layout:"holographic"});
 const data={network_center:{schema_version:1,nodes:[{id:"R",kind:"router",name:"Router",online:true}],
 component_ids:["R"],groups:[{component_id:"R",device_ids:[],device_count:0}],offline_ids:[],unassigned_ids:[],
-component_edges:[],layout_rows:[["R"]],stats:{total:1,components:1},dns:{probe_name:"example.com",items:[
-{id:"dns://192.0.2.2:53",address:"192.0.2.2",name:"<server>",status:"failed",result:"no_response",response_ms:null,sources:["locals"]}
+component_edges:[],layout_rows:[["R"]],stats:{total:1,components:1},dns:{items:[
+{id:"dns://192.0.2.2:53",address:"192.0.2.2",name:"<server>",probe_name:"2.2.0.192.in-addr.arpa",status:"failed",result:"no_response",response_ms:null,sources:["locals"]}
 ]}}};
 card._data=data;
 const view=card._view(),graph=card._mapGraph(view),g=card._graphGeometry(graph,900,450,1);
@@ -234,7 +276,13 @@ assert(html.includes('data-dns-state="offline"'));assert(html.includes('&lt;serv
 assert(!html.includes('data-edge-index'));assert(html.includes('data-dns-node='));
 card._selectedDns=data.network_center.dns.items[0].id;
 const details=card._mapHtml(view);
-assert(details.includes("example.com"));assert(details.includes("No response"));assert(details.includes("data-dns-back"));
+assert(details.includes("2.2.0.192.in-addr.arpa"));assert(details.includes("No response"));assert(details.includes("data-dns-back"));
+card._selectedDns=null;
+Object.assign(data.network_center.dns.items[0],{status:"success",result:"nxdomain",rcode:3,response_ms:2});
+assert(card._mapHtml(card._view()).includes('data-dns-state="online"'));
+card._selectedDns=data.network_center.dns.items[0].id;
+const negative=card._mapHtml(card._view());
+assert(negative.includes("DNS service reachable"));assert(negative.includes("NXDOMAIN"));
 card._selectedDns=null;
 delete data.network_center.dns;
 assert(!card._mapHtml(card._view()).includes("data-dns-node="));
