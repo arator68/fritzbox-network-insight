@@ -147,6 +147,8 @@ The options dialogs include localized explanations and direct chapter links in G
 
 ## Network Center and network map
 
+**DNS monitoring:** On Supervisor-managed installations, configured HA DNS resolver endpoints are shown as separate service symbols in the map (no topology link). The backend tests plain IPv4/IPv6 DNS every five minutes and publishes measured response time and query status to the map and Network Health. The display is about HA's configuration, not DNS usage by other devices. Unsupported transports are not tested.
+
 The Lovelace card is included with the integration. After installation and restart, add this JavaScript module under **Settings → Dashboards → Resources**, if it is not already registered:
 
 ```text

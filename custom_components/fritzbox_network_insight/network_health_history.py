@@ -10,7 +10,7 @@ MAX_EPISODES = 500
 DISPLAY_EPISODES = 50
 CATEGORIES = frozenset({"router_query", "component_offline", "fdb_query",
                         "weak_wifi", "port_health", "freshness",
-                        "link_stability", "topology_conflicts", "rmon_utilization"})
+                        "link_stability", "topology_conflicts", "rmon_utilization", "dns_query"})
 STATES = {"active", "unconfirmed", "resolved"}
 WLAN_END_REASONS = {"device_offline", "signal_recovered"}
 DETAIL_FIELDS = frozenset({"result", "value", "unit", "source", "last_success",
@@ -126,6 +126,14 @@ def collect_observations(health, signals, *, hosts=None):
             add(category, row.get("mac"), row.get("status"), qualifier=str(index),
                 name=row.get("name"), interface=row.get("interface") or f"ifIndex {index}",
                 details=details)
+    for row in (health.get("dns") or {}).get("items", ()):
+        # Only a tested failed resolution is warning evidence. An absent,
+        # removed or temporarily unobservable endpoint is not a recovery.
+        status = row.get("status")
+        add("dns_query", row.get("id"), "warning" if status == "failed"
+            else "ok" if status == "success" else None,
+            name=row.get("name"), interface=row.get("address"),
+            details={"result": row.get("result")})
     topology = health.get("topology_conflicts", {})
     # This is an aggregate warning about currently reported mesh conflicts,
     # not a claim that a particular disconnected client recovered.
