@@ -1,0 +1,255 @@
+"""Read-only monitoring of explicitly configured HA DNS resolver endpoints.
+
+This is a service observation, not a discovery adapter or a device classifier.
+No DNS result changes a host's identity, presence, topology, or registry entry.
+"""
+from __future__ import annotations
+
+import ipaddress
+import secrets
+import socket
+import struct
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
+from time import monotonic
+from urllib.parse import urlsplit
+
+from .dns import dns_address_owners
+
+DNS_INTERVAL = timedelta(minutes=5)
+DNS_TIMEOUT = 3.0
+PROBE_NAME = "example.com"
+MAX_TARGETS = 32
+_QUERY_NAME = b"\x07example\x03com\x00"
+_QUESTION = _QUERY_NAME + b"\x00\x01\x00\x01"
+
+
+def configured_targets(info):
+    """Only Supervisor's explicit upstream lists, not detected DNS services.
+
+    TLS endpoints are retained as configured but are not tested using plaintext.
+    No lookups of hostnames, internal Docker proxy, or inferred router addresses.
+    """
+    if not isinstance(info, Mapping):
+        raise ValueError("Invalid DNS configuration")
+    if not all(isinstance(info.get(key), list) for key in ("locals", "servers")):
+        raise ValueError("Incomplete DNS configuration")
+    targets = {}
+    for key in ("locals", "servers"):
+        for value in info[key]:
+            if not isinstance(value, str) or len(value) > 256:
+                continue
+            try:
+                # The Supervisor reports DNS URI strings. Accept numeric raw
+                # IPv6 too, including the unbracketed form from older releases.
+                scheme, sep, address = value.strip().partition("://")
+                if not sep or scheme not in {"dns", "tls"}:
+                    continue
+                try:
+                    ip = ipaddress.ip_address(address)
+                    port = 53 if scheme == "dns" else 853
+                except ValueError:
+                    url = urlsplit(value.strip())
+                    if url.username or url.password or url.path or url.query or url.fragment:
+                        continue
+                    ip = ipaddress.ip_address(url.hostname or "")
+                    port = url.port if url.port is not None else (53 if scheme == "dns" else 853)
+                if ip.is_unspecified or ip.is_multicast or ip.is_loopback or not 1 <= port <= 65535:
+                    continue
+            except ValueError:
+                continue
+            host = str(ip)
+            endpoint = f"[{host}]" if ip.version == 6 else host
+            identity = f"{scheme}://{endpoint}:{port}"
+            row = targets.setdefault(identity, {
+                "id": identity, "address": host, "port": port, "protocol": scheme,
+                "sources": [],
+                "can_probe": scheme == "dns" and not (ip.version == 6 and ip.is_link_local
+                                                       and not ip.scope_id),
+            })
+            if key not in row["sources"]:
+                row["sources"].append(key)
+    if len(targets) > MAX_TARGETS:
+        raise ValueError("Too many configured DNS endpoints")
+    return list(targets.values())
+
+
+def _name(packet, offset):
+    """Read a possibly compressed DNS name, rejecting invalid pointers."""
+    labels = []
+    end = None
+    visited = set()
+    length = 0
+    while True:
+        if offset >= len(packet) or offset in visited:
+            raise ValueError("Invalid DNS name")
+        visited.add(offset)
+        size = packet[offset]
+        offset += 1
+        if size == 0:
+            return tuple(labels), end if end is not None else offset
+        if size & 0xC0 == 0xC0:
+            if offset >= len(packet):
+                raise ValueError("Invalid DNS pointer")
+            if end is None:
+                end = offset + 1
+            pointer = ((size & 0x3F) << 8) | packet[offset]
+            if pointer >= offset - 1:
+                raise ValueError("Invalid DNS pointer")
+            offset = pointer
+            continue
+        if size > 63 or offset + size > len(packet):
+            raise ValueError("Invalid DNS label")
+        length += size + 1
+        if length > 254:
+            raise ValueError("Invalid DNS name length")
+        labels.append(packet[offset:offset+size].lower())
+        offset += size
+
+
+def _response_result(packet, transaction):
+    """Validate the transaction, question and actual A answer/CNAME chain."""
+    if len(packet) < 12:
+        raise ValueError("Short DNS response")
+    ident, flags, questions, answers, _, _ = struct.unpack_from("!6H", packet)
+    if ident != transaction or not flags & 0x8000 or flags & 0x7800 or questions != 1:
+        raise ValueError("Unmatched DNS response")
+    qname, pos = _name(packet, 12)
+    if qname != (b"example", b"com") or packet[pos:pos+4] != b"\x00\x01\x00\x01":
+        raise ValueError("Unmatched DNS question")
+    if flags & 0x0200:
+        return "truncated"
+    if flags & 15:
+        return "dns_error"
+    pos += 4
+    addresses, aliases = set(), {}
+    for _ in range(answers):
+        owner, pos = _name(packet, pos)
+        if pos + 10 > len(packet):
+            raise ValueError("Short DNS record")
+        kind, cls, _, size = struct.unpack_from("!HHIH", packet, pos)
+        pos += 10
+        end = pos + size
+        if end > len(packet):
+            raise ValueError("Short DNS data")
+        if cls == 1 and kind == 1 and size == 4:
+            addresses.add(owner)
+        elif cls == 1 and kind == 5:
+            alias, next_pos = _name(packet, pos)
+            if next_pos != end:
+                raise ValueError("Invalid CNAME")
+            aliases[owner] = alias
+        pos = end
+    seen = set()
+    while qname not in seen:
+        if qname in addresses:
+            return "success"
+        seen.add(qname)
+        if qname not in aliases:
+            break
+        qname = aliases[qname]
+    return "no_answer"
+
+
+def _read_exact(sock, size, deadline):
+    parts = bytearray()
+    while len(parts) < size:
+        sock.settimeout(max(0.001, deadline - monotonic()))
+        chunk = sock.recv(size - len(parts))
+        if not chunk:
+            raise OSError("Incomplete TCP DNS response")
+        parts.extend(chunk)
+        if monotonic() >= deadline:
+            raise TimeoutError
+    return bytes(parts)
+
+
+def probe_dns(target):
+    """Test one configured endpoint directly, with one bounded TCP fallback."""
+    started = monotonic()
+    deadline = started + DNS_TIMEOUT
+    transaction = secrets.randbits(16)
+    query = struct.pack("!6H", transaction, 0x0100, 1, 0, 0, 0) + _QUESTION
+    response_ms = None
+    try:
+        # AI_NUMERICHOST prevents inadvertently resolving the test target
+        # through some other DNS server. Connected UDP checks the source.
+        addresses = socket.getaddrinfo(target["address"], target["port"],
+            type=socket.SOCK_DGRAM, flags=socket.AI_NUMERICHOST)
+        family, _, _, _, address = addresses[0]
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(max(0.001, deadline - monotonic()))
+            sock.connect(address)
+            sock.send(query)
+            result = _response_result(sock.recv(65535), transaction)
+        if result == "truncated":
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
+                sock.settimeout(max(0.001, deadline - monotonic()))
+                sock.connect(address)
+                sock.settimeout(max(0.001, deadline - monotonic()))
+                sock.sendall(struct.pack("!H", len(query)) + query)
+                length = struct.unpack("!H", _read_exact(sock, 2, deadline))[0]
+                result = _response_result(_read_exact(sock, length, deadline), transaction)
+                if result == "truncated":
+                    result = "invalid_response"
+        if result == "success":
+            response_ms = round((monotonic() - started) * 1000, 1)
+    except TimeoutError:
+        result = "no_response"
+    except OSError:
+        result = "transport_error"
+    except (ValueError, struct.error):
+        result = "invalid_response"
+    return {
+        "status": "success" if result == "success" else "failed",
+        "result": result,
+        "response_ms": response_ms,
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def unknown_observation(target, reason):
+    return {**target, "status": "unknown", "result": reason,
+            "response_ms": None, "observed_at": None}
+
+
+def build_dns_view(data, hosts, now, scan_ok):
+    """Project fresh service evidence and unambiguous current host identity."""
+    data = data if isinstance(data, dict) else {}
+    owners = dns_address_owners(hosts) if scan_ok else {}
+    rows = []
+    for observation in data.get("items", ()):
+        row = dict(observation)
+        stamp = row.get("observed_at")
+        try:
+            age = now - datetime.fromisoformat(stamp)
+            fresh = timedelta(0) <= age <= 2 * DNS_INTERVAL
+        except (ValueError, TypeError):
+            fresh = False
+        if row["status"] != "unknown" and not fresh:
+            row.update(status="unknown", result="stale", response_ms=None)
+        mac = owners.get(row["address"])
+        host = hosts.get(mac, {})
+        row["mac"] = mac
+        row["name"] = host.get("display_name") or host.get("name") or row["address"]
+        # These are service IDs; never insert them into the topology graph.
+        row.pop("can_probe", None)
+        rows.append(row)
+    successful = sum(row["status"] == "success" for row in rows)
+    failed = sum(row["status"] == "failed" for row in rows)
+    return {"configuration": data.get("configuration", "unknown"), "items": rows,
+            "total": len(rows), "successful": successful, "failed": failed,
+            "unknown": len(rows) - successful - failed, "probe_name": PROBE_NAME}
+
+
+def read_dns_view(coordinator):
+    monitor = getattr(coordinator, "dns_monitoring", None)
+    if monitor is None:
+        return None
+    data = monitor.data
+    if monitor.last_update_success is False:
+        data = {"configuration": "unknown", "items": [
+            unknown_observation(row, "unknown") for row in (data or {}).get("items", ())
+        ]}
+    return build_dns_view(data, coordinator.data or {}, datetime.now(timezone.utc),
+                          coordinator.last_update_success is True)

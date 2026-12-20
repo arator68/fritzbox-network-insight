@@ -2,6 +2,7 @@
   "domain": "fritzbox_network_insight",
   "name": "FRITZ!Box Network Insight",
   "after_dependencies": [
+    "hassio",
     "lovelace"
   ],
   "categories": [
