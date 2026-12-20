@@ -61,6 +61,53 @@ class DnsMonitorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.configured_targets({"locals": ["dns://192.0.2.2"], "servers": None})
 
+    def test_runtime_resolvers_preserve_local_proxy_and_numeric_addresses(self):
+        rows = monitor.resolv_conf_targets("""
+# Docker's resolver
+nameserver 127.0.0.11
+nameserver 127.0.0.53 ; systemd-resolved
+nameserver ::1
+nameserver ::ffff:127.0.0.1
+nameserver 192.0.2.2 # explicit DNS
+nameserver 192.0.2.2
+nameserver 2001:0db8::1
+nameserver fe80::1
+nameserver fe80::1%eth0
+nameserver 0.0.0.0
+nameserver ::
+nameserver 224.0.0.1
+nameserver ff02::1
+nameserver ::ffff:0.0.0.0
+nameserver ::ffff:224.0.0.1
+nameserver example.com
+nameserver 192.0.2.3 garbage
+search example.local
+options ndots:0
+""")
+        self.assertEqual([x["address"] for x in rows], [
+            "127.0.0.11", "127.0.0.53", "::1", str(monitor.ipaddress.ip_address("::ffff:127.0.0.1")),
+            "192.0.2.2", "2001:db8::1", "fe80::1", "fe80::1%eth0"])
+        self.assertEqual([x["local_resolver"] for x in rows], [True]*4 + [False]*4)
+        self.assertEqual([x["can_probe"] for x in rows], [True]*6 + [False, True])
+        self.assertTrue(all(x["sources"] == ["resolv_conf"] for x in rows))
+        self.assertEqual(rows[0]["id"], "dns://127.0.0.11:53")
+        self.assertEqual(rows[2]["id"], "dns://[::1]:53")
+        self.assertEqual(rows[0]["probe_name"], "11.0.0.127.in-addr.arpa")
+        self.assertEqual(monitor.resolv_conf_targets("search example.local"), [])
+
+    def test_local_resolver_is_not_identified_with_a_lan_host(self):
+        now = datetime.now(timezone.utc)
+        target = monitor.resolv_conf_targets("nameserver 127.0.0.11")[0]
+        record = {**target, "status": "success", "result": "success",
+                  "observed_at": now.isoformat(), "response_ms": 1}
+        mac = "00:11:22:33:44:55"
+        hosts = {mac: {"mac": mac, "ip_address": "127.0.0.11",
+                       "active": True, "display_name": "Not the proxy"}}
+        row = monitor.build_dns_view({"items": [record]}, hosts, now, True)["items"][0]
+        self.assertTrue(row["local_resolver"])
+        self.assertIsNone(row["mac"])
+        self.assertEqual(row["name"], "127.0.0.11")
+
     def packet(self, flags=0x8080, answer=True, transaction=123, address="192.0.2.2"):
         ptr = b"\x06server\x04test\x00"
         return (struct.pack("!6H", transaction, flags, 1, int(answer), 0, 0)
@@ -215,13 +262,16 @@ class DnsMonitorCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         tree=ast.parse((COMP/"dns_monitor_coordinator.py").read_text())
         cls=next(node for node in tree.body if isinstance(node,ast.ClassDef))
         self.info=AsyncMock(return_value={"locals":["dns://192.0.2.2"],"servers":["tls://192.0.2.3"]})
+        self.read_resolv=Mock(return_value=monitor.resolv_conf_targets(
+            "nameserver 127.0.0.11\nnameserver 192.0.2.2"))
         self.probe=Mock(return_value={"status":"success","result":"success","response_ms":1,
                                     "observed_at":datetime.now(timezone.utc).isoformat()})
         async def executor(fn,*args):
             return fn(*args)
         ns={"DataUpdateCoordinator":object,"asyncio":asyncio,"_LOGGER":Mock(),
             "async_supervisor_dns_info":self.info,"configured_targets":monitor.configured_targets,
-            "probe_dns":self.probe,"unknown_observation":monitor.unknown_observation}
+            "probe_dns":self.probe,"unknown_observation":monitor.unknown_observation,
+            "read_resolv_conf_targets":self.read_resolv}
         exec(compile(ast.Module(body=[cls],type_ignores=[]),"<dns coordinator>","exec"),ns)
         self.obj=ns[cls.name].__new__(ns[cls.name])
         self.obj.hass=SimpleNamespace(async_add_executor_job=executor)
@@ -237,6 +287,36 @@ class DnsMonitorCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.obj._async_update_data())["items"],[])
         self.probe.assert_called_once()
 
+    async def test_without_supervisor_reads_runtime_resolvers(self):
+        self.info.return_value = None
+        current = await self.obj._async_update_data()
+        self.assertEqual(current["configuration"], "success")
+        self.read_resolv.assert_called_once_with()
+        self.assertEqual(self.probe.call_count, 2)
+        self.assertEqual([x["local_resolver"] for x in current["items"]], [True, False])
+        self.assertTrue(all(x["status"] == "success" for x in current["items"]))
+
+    async def test_unavailable_runtime_configuration_is_not_guessed(self):
+        self.info.return_value = None
+        self.read_resolv.return_value = []
+        self.assertEqual(await self.obj._async_update_data(),
+                         {"configuration": "unavailable", "items": []})
+        self.probe.assert_not_called()
+        self.read_resolv.side_effect = OSError()
+        current = await self.obj._async_update_data()
+        self.assertEqual(current, {"configuration": "unknown", "items": []})
+        self.probe.assert_not_called()
+
+    async def test_runtime_configuration_failure_invalidates_prior_success(self):
+        self.info.return_value = None
+        self.obj.data = await self.obj._async_update_data()
+        self.read_resolv.side_effect = OSError()
+        current = await self.obj._async_update_data()
+        self.assertEqual(current["configuration"], "unknown")
+        self.assertTrue(all(x["status"] == "unknown" and x["response_ms"] is None
+                            for x in current["items"]))
+        self.assertEqual(self.probe.call_count, 2)
+
     async def test_failure_retains_unknown_not_old_success(self):
         self.obj.data=await self.obj._async_update_data()
         self.info.side_effect=OSError()
@@ -244,6 +324,7 @@ class DnsMonitorCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current["configuration"],"unknown")
         self.assertTrue(all(x["status"]=="unknown" and x["response_ms"] is None for x in current["items"]))
         self.probe.assert_called_once()
+        self.read_resolv.assert_not_called()
 
 
 class DnsMapTests(unittest.TestCase):
@@ -294,6 +375,13 @@ assert(card._mapHtml(card._view()).includes('data-dns-state="online"'));
 card._selectedDns=data.network_center.dns.items[0].id;
 const negative=card._mapHtml(card._view());
 assert(negative.includes("DNS service reachable"));assert(negative.includes("NXDOMAIN"));
+card._selectedDns=null;
+Object.assign(data.network_center.dns.items[0],{id:"dns://127.0.0.11:53",address:"127.0.0.11",name:"127.0.0.11",local_resolver:true,sources:["resolv_conf"]});
+assert(card._mapHtml(card._view()).includes("Local DNS resolver/proxy"));
+card._selectedDns=data.network_center.dns.items[0].id;
+const local=card._mapHtml(card._view());
+assert(local.includes("Actual upstream DNS servers"));
+assert(local.includes("HA runtime resolver configuration"));
 card._selectedDns=null;
 delete data.network_center.dns;
 assert(!card._mapHtml(card._view()).includes("data-dns-node="));

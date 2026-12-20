@@ -1,5 +1,5 @@
-import networkCenterDe from "./translations/de.js?v=122-dns3";
-import networkCenterEn from "./translations/en.js?v=122-dns3";
+import networkCenterDe from "./translations/de.js?v=122-dns4";
+import networkCenterEn from "./translations/en.js?v=122-dns4";
 
 function networkCenterLanguage(hass){
   return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -732,7 +732,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   _dnsInfoHtml(view){
     const esc=v=>this._esc(v),t=k=>esc(this._t(k));
     const r=(view.dns?.items||[]).find(row=>row.id===this._selectedDns);
-    const back='<div class="fnc-map-tools"><button type="button" class="fnc-map-back" data-dns-back>'+t("back_map")+'</button><h3>'+t("dns_server")+'</h3></div>';
+    const back='<div class="fnc-map-tools"><button type="button" class="fnc-map-back" data-dns-back>'+t("back_map")+'</button><h3>'+t(r?.local_resolver?"dns_local_resolver":"dns_server")+'</h3></div>';
     if(!r)return '<div class="fnc-map-page">'+back+'<p>'+t("missing_details")+'</p></div>';
     const row=(key,value)=>'<div class="fnc-info-row"><dt>'+t(key)+'</dt><dd>'+esc(value??"—")+'</dd></div>';
     const stamp=r.observed_at?new Date(r.observed_at).toLocaleString(this.hass?.locale?.language||this.hass?.language||undefined):"—";
@@ -740,7 +740,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     return '<div class="fnc-map-page fnc-device-info">'+back+'<div class="fnc-info-body"><div class="fnc-info-title"><h2>'+esc(r.name)+'</h2></div><section class="fnc-info-section"><dl>'+
       row("status",this._dnsStatusLabel(r))+row("ip",r.address)+row("mac",r.mac)+row("dns_endpoint",r.id)+
       row("dns_latency",this._dnsRate(r))+row("dns_probe",r.probe_name||view.dns.probe_name)+row("dns_result",this._t("dns_result_"+r.result))+(r.rcode!=null?row("dns_rcode",r.rcode):"")+
-      row("dns_source",source)+row("dns_observed",stamp)+'</dl><small>'+t("dns_scope")+'</small></section></div></div>';
+      row("dns_source",source)+row("dns_observed",stamp)+'</dl><small>'+t("dns_scope")+'</small>'+(r.local_resolver?'<small>'+t("dns_local_scope")+'</small>':"")+'</section></div></div>';
   }
   _dnsMapNode(row,geometry,holographic){
     const esc=v=>this._esc(v),p=geometry.positions.get("dns-service:"+row.id);
@@ -748,11 +748,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const {cardWidth,cardHeight,fontSize}=geometry;
     const state=({success:"online",failed:"offline",unknown:"unknown"})[row.status]||"unknown";
     const status=esc(this._dnsStatusLabel(row));
+    const kind=this._t(row.local_resolver?"dns_local_resolver":"dns_server");
     const icon=holographic?this._holographicIcon("server"):this._classicMapIcon("server");
     return '<button type="button" class="fnc-map-node fnc-dns-node" data-dns-node="'+esc(row.id)+'" data-dns-state="'+state+'"'+
-      (holographic?' data-holo-status="'+state+'"':"")+' title="'+esc(row.name+" · "+this._dnsStatusLabel(row))+'" aria-label="'+esc(row.name+" · "+this._t("dns_server"))+
+      (holographic?' data-holo-status="'+state+'"':"")+' title="'+esc(row.name+" · "+this._dnsStatusLabel(row))+'" aria-label="'+esc(row.name+" · "+kind)+
       '" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+icon+
-      '</span><span><strong>'+esc(row.name)+'</strong><small>'+esc(this._t("dns_server"))+' · '+esc(row.address)+'</small><small>'+status+' · '+esc(this._dnsRate(row))+'</small></span><b>›</b></button>';
+      '</span><span><strong>'+esc(row.name)+'</strong><small>'+esc(kind)+' · '+esc(row.address)+'</small><small>'+status+' · '+esc(this._dnsRate(row))+'</small></span><b>›</b></button>';
   }
   _mapHtml(view){
     if(this._selectedDns)return this._dnsInfoHtml(view);

@@ -1,4 +1,4 @@
-"""Independent, entry-owned DNS monitoring using Supervisor configuration."""
+"""Independent, entry-owned DNS monitoring using HA resolver configuration."""
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +7,13 @@ import logging
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
-from .dns_monitor import DNS_INTERVAL, configured_targets, probe_dns, unknown_observation
+from .dns_monitor import (
+    DNS_INTERVAL,
+    configured_targets,
+    probe_dns,
+    read_resolv_conf_targets,
+    unknown_observation,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -16,7 +22,7 @@ async def async_supervisor_dns_info(hass):
     """Read the same Supervisor DNS info as 'ha dns info', without credentials.
 
     Core-only installations have no authoritative upstream configuration here.
-    Do not guess from the router IP, Docker DNS proxy or /etc/resolv.conf.
+    The caller may inspect HA's effective resolver configuration instead.
     """
     if "hassio" not in hass.config.components:
         return None
@@ -45,10 +51,13 @@ class DnsMonitoringCoordinator(DataUpdateCoordinator):
         try:
             info = await async_supervisor_dns_info(self.hass)
             if info is None:
-                return {"configuration": "unavailable", "items": []}
-            targets = configured_targets(info)
+                targets = await self.hass.async_add_executor_job(read_resolv_conf_targets)
+                if not targets:
+                    return {"configuration": "unavailable", "items": []}
+            else:
+                targets = configured_targets(info)
         except Exception:
-            _LOGGER.debug("Could not read Supervisor DNS configuration", exc_info=True)
+            _LOGGER.debug("Could not read HA DNS configuration", exc_info=True)
             return {"configuration": "unknown", "items": [
                 unknown_observation(row, "configuration_unknown")
                 for row in (self.data or {}).get("items", ())

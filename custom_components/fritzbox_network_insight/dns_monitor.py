@@ -11,6 +11,7 @@ import socket
 import struct
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from time import monotonic
 from urllib.parse import urlsplit
 
@@ -84,6 +85,48 @@ def configured_targets(info):
     if len(targets) > MAX_TARGETS:
         raise ValueError("Too many configured DNS endpoints")
     return list(targets.values())
+
+
+def resolv_conf_targets(content):
+    """Read effective nameserver addresses in HA's own network namespace.
+
+    Loopback entries are local resolver endpoints, not evidence of an upstream
+    server. Do not query host files, Docker APIs or guess behind a local stub.
+    """
+    targets = {}
+    for line in content.splitlines():
+        # Both '#' and ';' are comments in resolver configuration.
+        parts = line.split("#", 1)[0].split(";", 1)[0].split()
+        if len(parts) != 2 or parts[0] != "nameserver":
+            continue
+        try:
+            ip = ipaddress.ip_address(parts[1])
+        except ValueError:
+            continue
+        mapped = ip.ipv4_mapped if ip.version == 6 else None
+        if ip.is_unspecified or ip.is_multicast or (mapped and (mapped.is_unspecified or mapped.is_multicast)):
+            continue
+        address = str(ip)
+        endpoint = f"[{address}]" if ip.version == 6 else address
+        identity = f"dns://{endpoint}:53"
+        targets[identity] = {
+            "id": identity, "address": address, "port": 53, "protocol": "dns",
+            "sources": ["resolv_conf"], "probe_name": probe_name(address),
+            "local_resolver": ip.is_loopback or bool(mapped and mapped.is_loopback),
+            "can_probe": not (ip.version == 6 and ip.is_link_local and not ip.scope_id),
+        }
+        if len(targets) > MAX_TARGETS:
+            raise ValueError("Too many configured DNS endpoints")
+    return list(targets.values())
+
+
+def read_resolv_conf_targets():
+    """Read only HA's own resolver file; call from the executor."""
+    with Path("/etc/resolv.conf").open(encoding="utf-8", errors="replace") as file:
+        content = file.read(65537)
+    if len(content) > 65536:
+        raise ValueError("Resolver configuration too large")
+    return resolv_conf_targets(content)
 
 
 def _name(packet, offset):
@@ -249,7 +292,7 @@ def build_dns_view(data, hosts, now, scan_ok):
             fresh = False
         if row["status"] != "unknown" and not fresh:
             row.update(status="unknown", result="stale", rcode=None, response_ms=None)
-        mac = owners.get(row["address"])
+        mac = None if row.get("local_resolver") else owners.get(row["address"])
         host = hosts.get(mac, {})
         row["mac"] = mac
         row["name"] = host.get("display_name") or host.get("name") or row["address"]

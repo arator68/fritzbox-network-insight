@@ -1,6 +1,9 @@
 /* Frontend translations. */
 export default {
   "nc.dns_server": "DNS server",
+  "nc.dns_local_resolver": "Local DNS resolver/proxy",
+  "nc.dns_source_resolv_conf": "HA runtime resolver configuration (resolv.conf)",
+  "nc.dns_local_scope": "Actual upstream DNS servers behind this local endpoint cannot be determined automatically.",
   "nc.dns_success": "DNS service reachable",
   "nc.dns_failed": "No valid DNS reply",
   "nc.dns_latency": "Response time",
