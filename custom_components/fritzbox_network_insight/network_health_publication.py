@@ -10,7 +10,6 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
 from .const import DOMAIN
-from .dns_monitor import read_dns_view
 from .network_center_publication import NetworkCenterHub
 from .network_center_view import build_wlan_peer_sources, select_wlan_signal
 from .network_health_view import build_health_view, build_link_health
@@ -76,11 +75,6 @@ def build_snapshot(coordinator, topology_cache=None, history_store=None):
         health["rmon_utilization"] = build_rmon_health(
             hosts, {}, enabled, False, None, now_mono=0, now_ms=0,
             control_max_age=MAX_CACHE_AGE)
-    if getattr(coordinator, "dns_monitoring", None) is not None:
-        try:
-            health["dns"] = read_dns_view(coordinator)
-        except Exception:
-            _LOGGER.debug("DNS health projection unavailable", exc_info=True)
     if history_store is not None:
         try:
             health["history"] = history_store.observe(
@@ -142,10 +136,6 @@ class NetworkHealthHub(NetworkCenterHub):
         monitor = getattr(coordinator, "switch_monitoring_coordinator", None)
         if monitor is not None:
             unsubscribers.append(monitor.async_add_listener(publish))
-
-        dns_monitor = getattr(coordinator, "dns_monitoring", None)
-        if dns_monitor is not None:
-            unsubscribers.append(dns_monitor.async_add_listener(publish))
 
         def unsubscribe():
             for remove in unsubscribers:

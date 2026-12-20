@@ -146,8 +146,6 @@ Die Optionsdialoge enthalten deutsch- und englischsprachige Erklärungen und Kap
 
 ## Network Center und Netzwerk-Map einrichten
 
-**DNS-Überwachung:** Bei Installationen mit Supervisor werden die für HA konfigurierten DNS-Endpunkte als freistehende Dienstsymbole in der Map dargestellt, ohne Topologieverbindung. Das Backend prüft unverschlüsseltes IPv4-/IPv6-DNS alle fünf Minuten und stellt gemessene Antwortzeit und Abfragestatus für die Map und Netzwerkgesundheit bereit. Die Anzeige beschreibt die HA-Konfiguration, nicht die DNS-Nutzung anderer Geräte. Nicht unterstützte Transporte werden nicht geprüft.
-
 Die Lovelace-Karte wird mitgeliefert. Falls noch nicht registriert, füge nach der Installation und dem Neustart unter **Einstellungen → Dashboards → Ressourcen** folgendes JavaScript-Modul hinzu:
 
 ```text
