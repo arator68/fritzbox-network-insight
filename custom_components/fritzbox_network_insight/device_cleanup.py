@@ -11,7 +11,7 @@ import logging
 import re
 
 from .const import DOMAIN
-from .discovery.ha_registry import device_entry_ids
+from .discovery.ha_registry import device_entry_ids, registry_pair
 from .device import normalize_mac
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,9 +65,19 @@ def entity_mac(entity):
     return normalize_mac(match.group(1)) if match else None
 
 
+def _device_identifiers(device):
+    return getattr(device, "identifiers", ()) or ()
+
+
+def _has_malformed_identifiers(device):
+    return any(registry_pair(identifier) is None
+               for identifier in _device_identifiers(device))
+
+
 def device_mac(device):
-    macs = {value for domain, value in device.identifiers
-            if domain == DOMAIN and normalize_mac(value) == value}
+    macs = {pair[1] for identifier in _device_identifiers(device)
+            if (pair := registry_pair(identifier)) is not None
+            and pair[0] == DOMAIN and normalize_mac(pair[1]) == pair[1]}
     return next(iter(macs)) if len(macs) == 1 else None
 
 
@@ -75,14 +85,23 @@ def registry_inventory(entities, devices, entry_id):
     """Inventory even registry-only devices left behind across HA restarts."""
     owned = [entity for entity in entities
              if entity.config_entry_id == entry_id and entity.platform == DOMAIN]
-    device_macs = {device.id: device_mac(device) for device in devices}
+    device_macs = {}
+    unsafe_ids = set()
+    for device in devices:
+        device_macs[device.id] = device_mac(device)
+        if _has_malformed_identifiers(device):
+            unsafe_ids.add(device.id)
     known = {mac for mac in device_macs.values() if mac}
-    protected = set()
+    # Unexpected identifiers are not proof of ownership or safe removal.
+    protected = {mac for device_id, mac in device_macs.items()
+                 if mac and device_id in unsafe_ids}
     for entity in owned:
         mac = entity_mac(entity)
         parent_mac = device_macs.get(entity.device_id)
         if mac:
             known.add(mac)
+            if entity.device_id in unsafe_ids:
+                protected.add(mac)
         # Central router/global sensors or inconsistent registry mappings must
         # never be removed through a host cleanup.
         if parent_mac and parent_mac != mac:
@@ -195,7 +214,8 @@ def remove_owned_registry_entries(hass, entry_id, macs):
         # New HA versions return entry-specific devices. Older versions can
         # share devices; detach only our own config entry in that case.
         current = devices.async_get(device.id)
-        if current is None:
+        if (current is None or device_mac(current) != mac
+                or _has_malformed_identifiers(current)):
             continue
         owners = device_entry_ids(current)
         owner = getattr(current, "config_entry_id", None)
@@ -209,7 +229,8 @@ def remove_owned_registry_entries(hass, entry_id, macs):
         children = getattr(dr, "async_entries_for_parent_device", None)
         if remaining or (children is not None and children(devices, current.id)):
             continue
-        if any(domain != DOMAIN for domain, _ in current.identifiers):
+        if any((pair := registry_pair(identifier)) is None or pair[0] != DOMAIN
+               for identifier in _device_identifiers(current)):
             continue
         devices.async_remove_device(current.id)
     return macs

@@ -5,6 +5,14 @@ DOMAIN = "fritzbox_network_insight"
 FIELDS = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
 
 
+def registry_pair(item):
+    """Only documented name/value pairs qualify as identity evidence."""
+    if (isinstance(item, (tuple, list)) and len(item) == 2
+            and all(isinstance(part, str) for part in item)):
+        return tuple(item)
+    return None
+
+
 def device_entry_ids(device):
     """Use the current single-owner API; fall back only on older HA."""
     if getattr(device, "is_composite_device", False) is True:
@@ -109,8 +117,17 @@ def registry_observations(devices, entry_domains, entities_for_device=None):
     for device in devices:
         domains = {entry_domains.get(entry) for entry in device_entry_ids(device)}
         external = sorted(d for d in domains if d and d != DOMAIN)
-        own = DOMAIN in domains or any(domain == DOMAIN for domain, _ in device.identifiers)
-        for kind, value in device.connections:
+        # A nonstandard own identifier must not turn a shared record into
+        # independent evidence. Do not interpret additional identifier fields.
+        own = DOMAIN in domains or any(
+            isinstance(identifier, (tuple, list)) and identifier
+            and identifier[0] == DOMAIN
+            for identifier in (getattr(device, "identifiers", ()) or ()))
+        for connection in (getattr(device, "connections", ()) or ()):
+            pair = registry_pair(connection)
+            if pair is None:
+                continue
+            kind, value = pair
             mac = normalize_mac(value) if kind == "mac" else None
             if mac:
                 matches.setdefault(mac, []).append((device, external, own))
