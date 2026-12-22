@@ -27,6 +27,38 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result["aabbccddeeff"]["candidates"][0]["integrations"], ["brother"])
 
 
+    def test_issue_139_three_part_identifier_does_not_abort_scan(self):
+        reported = self.device({"a"})
+        reported.identifiers = {("foreign", "device", "extra")}
+        other = self.device({"a"})
+        other.connections = {("mac", "11:22:33:44:55:66")}
+        observations = module.registry_observations([reported, other], {"a": "brother"})
+        self.assertEqual(set(observations), {"aabbccddeeff", "112233445566"})
+        self.assertEqual(observations["aabbccddeeff"]["status"], "external_registry")
+
+    def test_nonstandard_own_identifier_still_blocks_independent_evidence(self):
+        device = self.device({"a"})
+        device.identifiers = {(module.DOMAIN, "device", "extra")}
+        result = module.registry_observations([device], {"a": "brother"})
+        self.assertEqual(result["aabbccddeeff"]["status"], "shared_registry")
+        self.assertEqual(module.resolve_registry_identity(result["aabbccddeeff"], {}), ({}, {}))
+
+    def test_nonstandard_connections_are_not_mac_evidence(self):
+        device = self.device({"a"})
+        device.connections.update({
+            ("mac", "11:22:33:44:55:66", "extra"),
+            ("mac",), "xx", ("mac", None), ("mac", 123456789012),
+        })
+        result = module.registry_observations([device], {"a": "brother"})
+        self.assertEqual(set(result), {"aabbccddeeff"})
+
+    def test_child_without_connections_does_not_abort_scan(self):
+        child = SimpleNamespace(config_entry_id="a", identifiers={("brother", "child")},
+                                parent_device_id="parent")
+        result = module.registry_observations([child, self.device({"a"})], {"a": "brother"})
+        self.assertEqual(set(result), {"aabbccddeeff"})
+
+
 class RegistrySoftwareTests(unittest.TestCase):
     identity = {"device_manufacturer": "Brother", "device_model": "HL-3040CN series",
                 "device_serial_number": "TEST-SERIAL-001"}
