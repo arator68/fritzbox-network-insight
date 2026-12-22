@@ -352,6 +352,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     def _refresh_registry_identity(self, mac, host, observation) -> bool:
         """Read-only enrichment, with explicit projection into our own record."""
+        host.pop("registry_entity_roles", None)
         values, sources = resolve_registry_identity(observation, host)
         registry = dr.async_get(self.hass)
         device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))

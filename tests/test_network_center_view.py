@@ -112,6 +112,37 @@ class NetworkCenterTests(unittest.TestCase):
                       "offline_ids", "unassigned_ids", "detail_views", "stats"):
             self.assertEqual(before[field], after[field], field)
 
+    def test_camera_entity_evidence_changes_only_the_backend_map_symbol(self):
+        registry = importlib.import_module(PKG + ".discovery.ha_registry")
+        camera = types.SimpleNamespace(
+            id="camera-device", config_entry_id="reolink-entry", identifiers=set(),
+            connections={("mac", W)}, manufacturer="Reolink", model="Reolink Altas PT Ultra",
+        )
+        stream = types.SimpleNamespace(
+            device_id=camera.id, config_entry_id=camera.config_entry_id,
+            platform="reolink", domain="camera", disabled_by=None, entity_category=None,
+        )
+        observations = registry.registry_observations(
+            [camera], {camera.config_entry_id: "reolink"}, lambda device_id: [stream],
+        )
+        values, sources = registry.resolve_registry_identity(
+            observations[registry.normalize_mac(W)], {},
+        )
+        evidence = values.pop("registry_entity_roles")
+        self.hosts[W].update(values, registry_identity_sources=sources)
+        before = self.view()
+        self.hosts[W]["registry_entity_roles"] = evidence
+        after = self.view()
+        before_node = next(n for n in before["nodes"] if n["id"] == W)
+        after_node = next(n for n in after["nodes"] if n["id"] == W)
+        self.assertEqual(before_node["map_icon"], "unknown")
+        self.assertEqual(after_node["map_icon"], "camera")
+        self.assertEqual(after_node["map_icon_source"], "ha_registry_entities")
+        self.assertIsNone(after_node["device_type"])
+        for field in ("component_ids", "component_edges", "groups", "layout_rows",
+                      "offline_ids", "unassigned_ids", "detail_views", "stats"):
+            self.assertEqual(before[field], after[field], field)
+
     def test_raspberry_pi_vendor_symbol_does_not_change_device_or_topology(self):
         before = self.view()
         for mac in (E, O):

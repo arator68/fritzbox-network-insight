@@ -1013,3 +1013,122 @@ class RegistryIterationTests(unittest.TestCase):
         registry.devices = {"removed": self.device}
         self.assertEqual(list(module.registry_devices(registry)), [])
         registry.async_get.assert_called_once_with("removed")
+
+
+class RegistryEntityRoleTests(unittest.TestCase):
+    mac = "00:11:22:33:44:55"
+    domains = {"camera-entry": "reolink", "hub-entry": "reolink",
+               "own-entry": module.DOMAIN, "other-entry": "fritz",
+               "shelly-entry": "shelly", "hue-entry": "hue"}
+
+    def device(self, **overrides):
+        return SimpleNamespace(**{
+            "id": "camera-device", "config_entry_id": "camera-entry",
+            "identifiers": {("reolink", "camera-id")},
+            "connections": {("mac", self.mac)}, "manufacturer": "Reolink",
+            "model": "Reolink Altas PT Ultra", **overrides,
+        })
+
+    def entity(self, **overrides):
+        return SimpleNamespace(**{
+            "device_id": "camera-device", "config_entry_id": "camera-entry",
+            "platform": "reolink", "domain": "camera", "disabled_by": None,
+            "entity_category": None, "original_device_class": None, **overrides,
+        })
+
+    def observation(self, devices, entries):
+        return module.registry_observations(devices, self.domains,
+                                           lambda device_id: entries.get(device_id, []))
+
+    def resolve(self, devices, entries, authoritative=None):
+        observation = self.observation(devices, entries).get(module.normalize_mac(self.mac))
+        return module.resolve_registry_identity(observation, authoritative or {})[0]
+
+    def test_altas_and_future_models_with_mac_matched_camera_entity(self):
+        for name in ("Reolink Altas PT Ultra", "Future model without rule"):
+            device = self.device(model=name, via_device_id="home-hub")
+            values = self.resolve([device], {"camera-device": [
+                self.entity(), self.entity(domain="light"), self.entity(domain="sensor"),
+                self.entity(domain="switch", original_device_class="outlet"),
+            ]})
+            self.assertEqual(values["device_model"], name)
+            self.assertEqual(values["registry_entity_roles"], {
+                "source": "ha_registry_entities", "roles": {"camera": ["reolink"]},
+            })
+            self.assertNotIn("detected_device_type", values)
+
+    def test_not_from_wrong_device_config_entry_platform_or_diagnostic(self):
+        for invalid in (
+            self.entity(device_id="home-hub"),
+            self.entity(config_entry_id="hub-entry"),
+            self.entity(platform="generic"),
+            self.entity(disabled_by="config_entry"),
+            self.entity(entity_category="diagnostic"),
+            self.entity(domain="sensor"), self.entity(domain="binary_sensor"),
+            self.entity(domain="light"),
+        ):
+            with self.subTest(entity=invalid):
+                values = self.resolve([self.device()], {"camera-device": [invalid]})
+                self.assertNotIn("registry_entity_roles", values)
+
+    def test_no_mac_no_role_and_no_child_entity_leakage_to_hub(self):
+        hub = self.device(id="hub-device", config_entry_id="hub-entry",
+                          model="Reolink Home Hub")
+        child = self.device(connections=set())
+        values = self.resolve([hub, child], {"hub-device": [self.entity()],
+                                             "camera-device": [self.entity()]})
+        self.assertEqual(values["device_model"], "Reolink Home Hub")
+        self.assertNotIn("registry_entity_roles", values)
+        self.assertEqual(self.resolve([child], {"camera-device": [self.entity()]}), {})
+
+    def test_own_shared_composite_and_conflicting_models_not_trusted(self):
+        for device in (
+            self.device(config_entry_id="own-entry"),
+            self.device(identifiers={(module.DOMAIN, "own")}),
+            self.device(is_composite_device=True),
+            self.device(config_entry_id=None, config_entries={"camera-entry", "other-entry"}),
+            self.device(config_entry_id="other-entry"),
+            self.device(manufacturer=None),
+        ):
+            with self.subTest(device=device):
+                values = self.resolve([device], {"camera-device": [self.entity()]})
+                self.assertNotIn("registry_entity_roles", values)
+        one = self.device()
+        two = self.device(id="second-device", model="Different model")
+        self.assertEqual(self.resolve([one, two], {"camera-device": [self.entity()]}), {})
+        self.assertEqual(self.resolve([one], {"camera-device": [self.entity()]},
+                                       {"device_model": "different"}), {})
+
+    def test_role_withdrawn_when_entity_removed_and_unknown_class_not_guessed(self):
+        dev = self.device()
+        self.assertIn("registry_entity_roles", self.resolve([dev],
+                      {"camera-device": [self.entity()]}))
+        self.assertNotIn("registry_entity_roles", self.resolve([dev], {}))
+        self.assertNotIn("registry_entity_roles", self.resolve([dev], {"camera-device": [
+            self.entity(domain="switch", device_class="outlet", original_device_class=None),
+            self.entity(domain="media_player", original_device_class=None),
+        ]}))
+
+    def test_repeated_outlets_do_not_imply_power_strip_and_hue_light(self):
+        for count in (1, 2):
+            dev = self.device(config_entry_id="shelly-entry", manufacturer="Shelly",
+                              model="Future model")
+            entities = [self.entity(config_entry_id="shelly-entry", platform="shelly",
+                         domain="switch", original_device_class="outlet") for _ in range(count)]
+            values = self.resolve([dev], {"camera-device": entities})
+            if count == 1:
+                self.assertEqual(values["registry_entity_roles"]["roles"],
+                                 {"smart_plug": ["shelly"]})
+            else:
+                self.assertNotIn("registry_entity_roles", values)
+        dev = self.device(config_entry_id="hue-entry", manufacturer="Philips",
+                          model="Future model")
+        values = self.resolve([dev], {"camera-device": [
+            self.entity(config_entry_id="hue-entry", platform="hue", domain="light")]})
+        self.assertEqual(values["registry_entity_roles"]["roles"], {"light": ["hue"]})
+
+    def test_distinct_primary_roles_are_preserved_as_conflict(self):
+        values = self.resolve([self.device()], {"camera-device": [
+            self.entity(), self.entity(domain="vacuum")]})
+        self.assertEqual(values["registry_entity_roles"]["roles"],
+                         {"camera": ["reolink"], "robot_vacuum": ["reolink"]})
