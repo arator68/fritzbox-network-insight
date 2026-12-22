@@ -1,10 +1,10 @@
 # Release checklist – 0.8.0
 
-Status: **Stable candidate prepared; publication pending validation and maintainer approval** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
+Status: **Stable candidate validated and practically tested; approved for main merge, publication pending** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
-- Stable baseline: 0.7.1, current main `f4a4ba7d62c42921b0133726626abe2d69be0293`. Candidate based on develop `d377b30996bfce818ee6fe341ccedb2f8c7d10f1` (merged PRs #136 and #137); main-only README changes already present in develop. Preserve both histories.
+- Stable baseline: 0.7.1, pre-release main `f4a4ba7d62c42921b0133726626abe2d69be0293`. Candidate based on develop `d377b30996bfce818ee6fe341ccedb2f8c7d10f1` (merged PRs #136 and #137); main-only README changes already present in develop. Preserve both histories.
 - DNS resolver monitoring, independent map service symbols, Network Health/history, TP-Link Easy Smart discovery corrections and backend functional entity role evidence for map icons. Set stable manifest and help links; update changelog and bilingual README. No additional feature edits after freezing develop.
 - Development merge validation: Validate 51081371665 and HACS Validation 51081371380 succeeded; published development pre-release 0.8.0-dev.2556 on the frozen commit.
 
@@ -17,10 +17,11 @@ Status: **Stable candidate prepared; publication pending validation and maintain
 
 ## Stable candidate gates
 
-- [ ] Exact candidate Validate and HACS Validation pass; candidate artifact belongs to the validated commit.
-- [ ] Back up existing installation, manually install candidate ZIP over existing component, confirm manifest 0.8.0 and restart Home Assistant. Do not remove the integration or its existing devices/entities.
-- [ ] Verify map overview/detail, DNS display and health, expected switches, camera symbol, existing Switch Monitor and health views, and filtered core logs after restart.
-- [ ] Maintainer explicitly approves candidate; record actual evidence and compare package files with the validated candidate.
+- [x] Exact candidate `2ad4fef108585a151f780c2785bf6d086475f6e3`: Validate 51084555756 and HACS Validation 51084555634 passed; PR Validate 51084600166 and HACS Validation 51084600080 passed. Candidate artifact 17556149583 belongs to the exact candidate (verified artifact metadata; outer ZIP SHA-256 `ca2853d0bedb50e36f2affd7b62bdae0e159df56d71ba248dc5a8f377d9c6efb`; ZIP bytes not independently downloaded).
+- [x] Maintainer reported restart and supplied on-disk manifest output confirming 0.8.0 on 2026-12-22. Backup completion and exhaustive entity-ID comparison were not independently confirmed.
+- [x] Candidate map screenshots after restart: 7 infrastructure components, 66 end devices, 67 online, 6 offline, 0 unassigned; 1/1 router, 3/3 repeaters/AP, 3/3 switches, WAN connected. DNS service reachable (15.9 ms), separate service symbol, correct camera and other supported endpoint symbols; TL-SG1024DE correctly shown under SG3428. SNMP 3/4: printer and both managed switches answered, Brother scanner showed no response. Maintainer supplied empty integration-filtered core logs twice. This is not a full HA log audit.
+- Switch Monitor and Network Health: maintainer acknowledged the requested final checks and release step with “ok”; no separate screenshots or measurements of those views were supplied for the candidate. Their automated checks passed.
+- [x] Maintainer acknowledged proceeding with the main merge after the candidate test. This checklist is an evidence-only update; no integration files are changed from the validated candidate.
 - [ ] Merge approved release into main; confirm main checks and unchanged tested package.
 - [ ] Manually dispatch Validate on main with stable_version = 0.8.0; verify draft/tag/asset and review before publication.
 - [ ] Confirm latest regular release and stable Marketplace update; restart and inspect logs.
