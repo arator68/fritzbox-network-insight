@@ -352,6 +352,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
 
     def _refresh_registry_identity(self, mac, host, observation) -> bool:
         """Read-only enrichment, with explicit projection into our own record."""
+        host.pop("registry_entity_roles", None)
         values, sources = resolve_registry_identity(observation, host)
         registry = dr.async_get(self.hass)
         device = own_device(registry, self.entry.entry_id, identifier=(DOMAIN, mac))
@@ -1304,7 +1305,13 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["ha_registry"] = observation
             identity = self._tplink_identities.get(mac.upper())
             identification = self.device_identifications.get(mac)
-            enrich_tplink_host(host, identity, identification)
+            observed_identity = enrich_tplink_host(host, identity, identification)
+            if observed_identity is not None and observed_identity != identification:
+                # Restore the same verified MAC-keyed classification on startup,
+                # before Easy Smart background discovery has completed.
+                self.device_identifications[mac] = observed_identity
+                identification = observed_identity
+                registry_projection_changed = True
             if host.get("detected_device_type_source") == "tplink_easy_smart_discovery":
                 self._update_identified_device_registry(mac, host)
             if identification:

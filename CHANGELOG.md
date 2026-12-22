@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 – DNS monitoring and automatic device symbols
+
+- Discover Home Assistant's configured DNS resolver endpoints from Supervisor DNS configuration or, without Supervisor, its own resolver configuration. Monitor supported plain IPv4/IPv6 DNS endpoints independently every five minutes, displaying response time and reachability in the Network Map and Network Health, including health history. Resolver symbols are separate from physical topology; hidden upstream resolvers and DNS usage by other clients are not inferred. A valid DNS response demonstrates endpoint responsiveness, not recursive resolution or internet access.
+- Extend backend symbol selection with functional Home Assistant entity registry evidence from supported integrations and the same MAC-matched device. Recognize supported camera, vacuum, humidifier, explicitly typed media player, single-outlet and light roles without requiring a new model rule for every device. Keep explicit types and established model evidence ahead of this fallback; ambiguous or unsupported devices retain neutral symbols. The frontend consumes backend icon metadata and does not infer device categories.
+- Improve TP-Link Easy Smart switch discovery and restoration of verified identity while background discovery completes; refresh Easy Smart-owned identity fields without overwriting stronger evidence. No manually defined topology links or local device addresses.
+- Preserve existing devices, entity identifiers and topology evidence rules. DNS monitoring runs independently of the existing discovery and polling cadence. Add DNS, switch discovery, identity, map and health regression coverage; refresh English and German documentation.
+- Restart Home Assistant after updating. See the [release checklist](docs/RELEASE_CHECKLIST.md) for validation and practical test scope.
+
 ## 0.7.1 – SNMP switch identification fallback
 
 - Recognize otherwise unclassified switches using successful LLDP observations with multiple local ports and verified dynamic FDB learning across distinct active bridge ports and IF-MIB interfaces. Known conflicting roles block the fallback; the existing explicit switch-description path and its confidence remain unchanged.

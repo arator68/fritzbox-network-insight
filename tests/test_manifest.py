@@ -35,5 +35,13 @@ class TestManifest(unittest.TestCase):
         self.assertTrue(manifest["version"])
 
 
+    def test_supervisor_is_optional_for_dns_monitoring(self) -> None:
+        with MANIFEST_PATH.open(encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+
+        self.assertIn("hassio", manifest["after_dependencies"])
+        self.assertNotIn("hassio", manifest["dependencies"])
+
+
 if __name__ == "__main__":
     unittest.main()

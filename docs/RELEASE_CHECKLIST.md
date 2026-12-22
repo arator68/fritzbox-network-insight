@@ -1,28 +1,30 @@
-# Release checklist – 0.7.1
+# Release checklist – 0.8.0
 
-Status: **candidate validated and practically tested; approved for main merge, not yet published** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
+Status: **Stable candidate validated and practically tested; approved for main merge, publication pending** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
-- Stable baseline: 0.7.0 at 127a68cadbe12feab0ec26d0ac5843681ef45048.
-- Backport only the three changed files from develop 4024fdef93bd32ff58ba839cdc35c9fe772a9b47 (PR #132): coordinator, SNMP classifier and classifier regression tests. Keep stable help/documentation URLs. Set manifest to 0.7.1 and document the fix; no unrelated runtime changes.
-- Tested pre-release 0.8.0-dev.2524, commit 2ee6f83f6d72bbfe29f9d17e9cdf1a98204c5ff6, Validate 50454018564. PR checks Validate 50453783103 and HACS Validation 50453783068 succeeded. The subsequent develop merge passed Validate 50457838409 and HACS Validation 50457838547 and was published as 0.8.0-dev.2525.
+- Stable baseline: 0.7.1, pre-release main `f4a4ba7d62c42921b0133726626abe2d69be0293`. Candidate based on develop `d377b30996bfce818ee6fe341ccedb2f8c7d10f1` (merged PRs #136 and #137); main-only README changes already present in develop. Preserve both histories.
+- DNS resolver monitoring, independent map service symbols, Network Health/history, TP-Link Easy Smart discovery corrections and backend functional entity role evidence for map icons. Set stable manifest and help links; update changelog and bilingual README. No additional feature edits after freezing develop.
+- Development merge validation: Validate 51081371665 and HACS Validation 51081371380 succeeded; published development pre-release 0.8.0-dev.2556 on the frozen commit.
 
-## Practical feature evidence
+## Practical feature evidence (development build)
 
-- [x] Maintainer installed and restarted after the fix pre-release. Network Map screenshot showed all three expected TP-Link switches online, no additional switches and plausible existing topology. SNMP 3/4 was displayed; the remaining target was not investigated as part of this fix.
-- [x] Switch Monitor screenshots showed SG3428 (9/28 active ports) and SG3210 (3/10 active ports), system resource measurements, port details and traffic rates. Filtered core logs contained no matching integration errors.
-- [x] Issue #131 reporter confirmed the Zyxel GS1900-8 works with 0.8.0-dev.2524. Full raw FDB/IF-MIB data and individual UI screenshots from the reporter were not supplied. Issue closed after #132 merged.
-- [x] Existing explicit classifier path tested locally (15 classifier tests) and by the full GitHub validation suite. Fallback does not prove a device is exclusively a physical switch; conflicting known roles prevent classification.
+- [x] Maintainer's screenshots after installing the development build show the configured DNS server separately in the map, DNS service reachable (32.6 ms observed), and the Reolink camera with its camera symbol after a network address/name change.
+- [x] Existing map topology and endpoint symbols checked visually: 7 infrastructure components, 66 end devices, 67 online and 6 offline, 0 unassigned, 1/1 router, 3/3 repeaters/AP, 3/3 switches, WAN connected, AVM current. SNMP 3/4 was displayed; the remaining target was not investigated.
+- [x] Filtered Home Assistant core logs supplied by the maintainer contained no matching integration errors or warnings.
+- Unsupported/unverified devices (including the tested washing machine, coffee machine and VeSync devices) may remain neutral. Runtime coverage is one HA OS installation; other HA installation modes, DNS failure/recovery, IPv6/transport variations and exhaustive device classification have not been independently practical-tested here.
 
 ## Stable candidate gates
 
-- [x] Exact candidate `b1b227345a950f97d20b5d9244dda5a9ddf4e5c4`: Validate 50458147844 and HACS Validation 50458147836 passed; PR checks 50458159361 and 50458159397 passed. Candidate artifact 17297028729 belongs to the exact candidate (verified artifact metadata; bundled ZIP bytes not independently downloaded).
-- [x] Maintainer reported copying the candidate over the existing installation and restarting. On-disk manifest confirmed 0.7.1. Network Map screenshot: 7 infrastructure components, 66 end devices, 3/3 expected switches online, no unassigned devices, WAN connected, AVM current, SNMP 3/4 (remaining target not investigated as part of this fix). SG3428 9/28 and SG3210 3/10 active ports, live rates, CPU/RAM, port details and 24-hour history visible. Filtered core logs contained no matching integration/card errors. Marketplace still reported 0.8.0-dev.2524 installed because the candidate was manually copied. Backup completion and exhaustive entity-ID comparison not independently confirmed.
-- [x] Maintainer requested 0.7.1 preparation and main merge after successful final validation; candidate screenshots and version/log output supplied 2026-12-19. Evidence-only checklist update; packaged integration files remain identical to the validated/practically tested candidate.
-- [ ] Main Validate and HACS Validation succeed on the exact merged commit.
-- [ ] Manually run Validate on main with stable_version = 0.7.1; review exact immutable tag, draft and ZIP asset.
-- [ ] Publish regular latest release after maintainer approval, verify Marketplace availability with pre-releases disabled, installation, restart and logs.
-- [ ] Back-merge stable changes into develop, retaining 0.8.0 development manifest/help URLs. Preserve all published rollback assets; never move a tag.
+- [x] Exact candidate `2ad4fef108585a151f780c2785bf6d086475f6e3`: Validate 51084555756 and HACS Validation 51084555634 passed; PR Validate 51084600166 and HACS Validation 51084600080 passed. Candidate artifact 17556149583 belongs to the exact candidate (verified artifact metadata; outer ZIP SHA-256 `ca2853d0bedb50e36f2affd7b62bdae0e159df56d71ba248dc5a8f377d9c6efb`; ZIP bytes not independently downloaded).
+- [x] Maintainer reported restart and supplied on-disk manifest output confirming 0.8.0 on 2026-12-22. Backup completion and exhaustive entity-ID comparison were not independently confirmed.
+- [x] Candidate map screenshots after restart: 7 infrastructure components, 66 end devices, 67 online, 6 offline, 0 unassigned; 1/1 router, 3/3 repeaters/AP, 3/3 switches, WAN connected. DNS service reachable (15.9 ms), separate service symbol, correct camera and other supported endpoint symbols; TL-SG1024DE correctly shown under SG3428. SNMP 3/4: printer and both managed switches answered, Brother scanner showed no response. Maintainer supplied empty integration-filtered core logs twice. This is not a full HA log audit.
+- Switch Monitor and Network Health: maintainer acknowledged the requested final checks and release step with “ok”; no separate screenshots or measurements of those views were supplied for the candidate. Their automated checks passed.
+- [x] Maintainer acknowledged proceeding with the main merge after the candidate test. This checklist is an evidence-only update; no integration files are changed from the validated candidate.
+- [ ] Merge approved release into main; confirm main checks and unchanged tested package.
+- [ ] Manually dispatch Validate on main with stable_version = 0.8.0; verify draft/tag/asset and review before publication.
+- [ ] Confirm latest regular release and stable Marketplace update; restart and inspect logs.
+- [ ] Back-merge stable history into develop and advance to next development base.
 
-Independent clean-install, long-duration monitoring and exhaustive entity-ID comparison are not part of this targeted bugfix test.
+Independent clean-install, exhaustive entity-ID comparison and long-duration monitoring remain outside this targeted test unless separately recorded.

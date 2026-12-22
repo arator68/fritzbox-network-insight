@@ -84,6 +84,15 @@ def extract_standard_identity(values):
 def merge_snmp_identity(previous, observed):
     """Merge verified metadata; retract a matching, unlabelled legacy version."""
     merged = {**previous, **observed}
+    # A partial SNMP identification can refine metadata without declaring a
+    # new device type. Preserve only those stronger fields on Easy Smart refresh.
+    if previous.get("detected_device_type_source") == "tplink_easy_smart_discovery":
+        fields = set(previous.get("tplink_snmp_fields", "").split(",")) - {""}
+        fields.update(key for key in ("device_manufacturer", "device_model",
+                                     "device_hardware_version", "device_firmware_version")
+                      if observed.get(key))
+        if fields:
+            merged["tplink_snmp_fields"] = ",".join(sorted(fields))
     system_version = observed.get("snmp_system_firmware_version")
     if observed.get("device_firmware_version"):
         merged["device_firmware_source"] = "entity_mib"

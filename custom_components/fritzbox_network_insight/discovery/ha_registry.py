@@ -42,7 +42,69 @@ def _proxy_marker(device, domains):
     return {}
 
 
-def registry_observations(devices, entry_domains):
+# Only functional entities with a clear semantic meaning can provide a role.
+# Sensor/number/button/binary_sensor domains are deliberately not device types.
+# The same device can expose auxiliary lights or outlets, so those are weaker
+# than a camera, vacuum, humidifier or explicitly typed media player.
+_PRIMARY_ENTITY_ROLES = {
+    "camera": "camera",
+    "vacuum": "robot_vacuum",
+    "humidifier": "humidifier",
+}
+_MEDIA_ENTITY_ROLES = {
+    "tv": "television", "speaker": "speaker", "receiver": "media_player",
+}
+
+
+def _entity_roles(device, domains, entry_domains, entities_for_device):
+    """Read functional roles only from the actual device's own entity entries."""
+    device_id = getattr(device, "id", None)
+    owners = device_entry_ids(device)
+    if (entities_for_device is None or not device_id or len(owners) != 1
+            or len(domains) != 1 or domains[0] not in DEVICE_IDENTITY_DOMAINS):
+        return []
+    owner = next(iter(owners))
+    if entry_domains.get(owner) != domains[0]:
+        return []
+    strong, weak = set(), set()
+    outlets = 0
+    for entity in entities_for_device(device_id):
+        if (getattr(entity, "device_id", None) != device_id
+                or getattr(entity, "config_entry_id", None) != owner
+                or getattr(entity, "platform", None) != domains[0]
+                or getattr(entity, "disabled_by", None) is not None
+                or getattr(entity, "entity_category", None) is not None):
+            continue
+        domain = getattr(entity, "domain", None)
+        original_class = getattr(entity, "original_device_class", None)
+        if domain in _PRIMARY_ENTITY_ROLES:
+            strong.add(_PRIMARY_ENTITY_ROLES[domain])
+        elif domain == "media_player" and original_class in _MEDIA_ENTITY_ROLES:
+            strong.add(_MEDIA_ENTITY_ROLES[original_class])
+        elif domain == "switch" and original_class == "outlet":
+            outlets += 1
+        elif domain == "light" and domains[0] in {"hue", "wled"}:
+            # Lights on other devices (camera floodlights, status LEDs, etc.)
+            # are not sufficient evidence for a light device.
+            weak.add("light")
+    if outlets == 1:
+        weak.add("smart_plug")
+    elif outlets > 1:
+        # Multiple outlets alone cannot distinguish a power strip from a
+        # multi-channel relay. Do not select any weaker role in that case.
+        weak.clear()
+    return sorted(strong or weak)
+
+
+def _entity_observation(device, domains, own, entry_domains, entities_for_device):
+    """Collect presentation evidence without touching or polling HA entities."""
+    if own or _proxy_marker(device, domains):
+        return {}
+    roles = _entity_roles(device, domains, entry_domains, entities_for_device)
+    return {"entity_roles": roles} if roles else {}
+
+
+def registry_observations(devices, entry_domains, entities_for_device=None):
     matches = {}
     for device in devices:
         domains = {entry_domains.get(entry) for entry in device_entry_ids(device)}
@@ -61,6 +123,7 @@ def registry_observations(devices, entry_domains):
             result[mac] = {"status": "ambiguous", "candidates": [
                 {"integrations": domains, "own_registry": own,
                  **_proxy_marker(device, domains),
+                 **_entity_observation(device, domains, own, entry_domains, entities_for_device),
                  "metadata": {field: value for field in FIELDS
                               if isinstance(value := getattr(device, field, None), str) and value.strip()}}
                 for device, domains, own in candidates
@@ -71,6 +134,7 @@ def registry_observations(devices, entry_domains):
             "status": "shared_registry" if own else "external_registry",
             "integrations": domains,
             **_proxy_marker(device, domains),
+            **_entity_observation(device, domains, own, entry_domains, entities_for_device),
             "metadata": {field: value for field in FIELDS
                          if isinstance(value := getattr(device, field, None), str) and value.strip()},
         }
@@ -88,9 +152,13 @@ def registry_devices(registry):
 
 
 def read_registry(hass):
-    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
     domains = {entry.entry_id: entry.domain for entry in hass.config_entries.async_entries()}
-    return registry_observations(registry_devices(dr.async_get(hass)), domains)
+    entities = er.async_get(hass)
+    return registry_observations(
+        registry_devices(dr.async_get(hass)), domains,
+        lambda device_id: er.async_entries_for_device(entities, device_id),
+    )
 
 
 def _normalized_identity(value):
@@ -221,6 +289,7 @@ def resolve_registry_identity(observation, authoritative):
     else:
         return {}, {}
     trusted = []
+    entity_roles = {}
     for candidate in candidates:
         domains = candidate.get("integrations", [])
         if (candidate.get("own_registry") or candidate.get("proxied")
@@ -232,6 +301,11 @@ def resolve_registry_identity(observation, authoritative):
         ):
             continue
         trusted.append((domains[0], metadata))
+        roles = candidate.get("entity_roles", [])
+        if isinstance(roles, list):
+            for role in roles:
+                if isinstance(role, str):
+                    entity_roles.setdefault(role, set()).add(domains[0])
     if not trusted:
         return {}, {}
     # A conflicting core identity invalidates the entire candidate set.
@@ -276,6 +350,13 @@ def resolve_registry_identity(observation, authoritative):
             value, domains = next(iter(observations.items()))
             values[field] = value
             sources[field] = {"source": "ha_registry", "integrations": sorted(domains)}
+    if entity_roles:
+        # Presentation evidence follows the same conflict checks as identity.
+        # It is transient data, not a persisted or declared device type.
+        values["registry_entity_roles"] = {
+            "source": "ha_registry_entities",
+            "roles": {role: sorted(domains) for role, domains in sorted(entity_roles.items())},
+        }
     return values, sources
 
 

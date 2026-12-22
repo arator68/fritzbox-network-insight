@@ -121,6 +121,28 @@ def _registry_icons(host: Mapping[str, Any]) -> set[str] | None:
     return icons
 
 
+# These are semantic entity roles resolved by the backend registry reader;
+# never inspect raw HA candidates, entity IDs, states or names here.
+_ENTITY_ROLE_ICONS = frozenset({
+    "camera", "robot_vacuum", "humidifier", "television", "speaker",
+    "media_player", "smart_plug", "light",
+})
+
+
+def _entity_role_icons(host: Mapping[str, Any]) -> set[str] | None:
+    evidence = host.get("registry_entity_roles")
+    if not isinstance(evidence, Mapping) or evidence.get("source") != "ha_registry_entities":
+        return set()
+    roles = evidence.get("roles")
+    if not isinstance(roles, Mapping):
+        return None
+    if any(role not in _ENTITY_ROLE_ICONS or not isinstance(domains, list)
+           or not domains or any(not isinstance(domain, str) or not domain for domain in domains)
+           for role, domains in roles.items()):
+        return None
+    return set(roles)
+
+
 # Exact registered owner names present in the bundled IEEE database. Use the
 # lookup result, not a local list of MAC prefixes or inferred model names.
 _RASPBERRY_PI_VENDORS = frozenset({
@@ -160,6 +182,13 @@ def select_map_icon(kind: str, device_type: Any, host: Mapping[str, Any]) -> tup
         registry = _registry_icons(host)
         if registry and len(registry) == 1:
             return next(iter(registry)), "ha_registry"
+        if registry is not None and not registry:
+            roles = _entity_role_icons(host)
+            if roles is not None and len(roles) == 1:
+                return next(iter(roles)), "ha_registry_entities"
+            # Conflicting entity roles are not evidence for a different icon.
+            if roles is None or roles:
+                return ("smart_home", "device_type") if declared == "smart_home" else ("unknown", "unknown")
         if (declared == "" and registry is not None and not registry
                 and _raspberry_pi_vendor_icon(host)):
             return "raspberry_pi", "ieee_prefix"

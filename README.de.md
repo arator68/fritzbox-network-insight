@@ -15,7 +15,7 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.7.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.8.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -29,7 +29,7 @@ Das mitgelieferte Network Center ist eine eigene Lovelace-Karte für dein Dashbo
 
 Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Automatische Einpassung, optionale Leuchteffekte, dekorative Verbindungsanimationen und vier konfigurierbare Informationsfelder stehen zur Verfügung. Der Netzwerkstatus zeigt Erreichbarkeit, SNMP-Ergebnisse, AVM-Aktualität und WAN-Verbindungsstatus; der WAN-Durchsatz ist ein gemittelter Messwert, keine Echtzeitanzeige. Siehe [Einrichtungsanleitung](docs/NETWORK_MAP_CARD_SETUP.md).
 
-**Individuelle Gerätesymbole (0.7.0):** Beide Kartenlayouts zeigen Symbole für unterstützte Gerätearten wie Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Ein verifizierter Raspberry-Pi-MAC-Hersteller kann ein einfaches π-Symbol auswählen, sofern keine spezifischere oder widersprüchliche Identität vorliegt. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol.
+**Individuelle Gerätesymbole:** Beide Kartenlayouts zeigen Symbole für unterstützte Gerätearten wie Saugroboter, Steckdosenleisten, Kameras und intelligente Steckdosen. Ein verifizierter Raspberry-Pi-MAC-Hersteller kann ein einfaches π-Symbol auswählen, sofern keine spezifischere oder widersprüchliche Identität vorliegt. Geräte ohne zuverlässige Zuordnung behalten ein neutrales Symbol. Seit 0.8.0 kann das Backend Symbole auch aus unterstützten funktionalen Home-Assistant-Entitätstypen (z. B. Kamera, Saugroboter und Luftbefeuchter) auswählen, wenn sie zum gleichen per MAC zugeordneten Gerät und einer vertrauenswürdigen Integration gehören. Explizite Gerätearten und etablierte Modellnachweise haben Vorrang; mehrdeutige Nachweise bleiben neutral. Lokale Gerätenamen oder IP-Adressen müssen nicht fest im Code hinterlegt werden.
 
 ![Verschiedene Endgerätesymbole in der holografischen Netzwerk-Map (anonymisiert)](docs/images/network-map-device-icons.webp)
 
@@ -146,6 +146,8 @@ Vor einem Wechsel von einer Entwicklungsversion ein Backup erstellen, den besteh
 Die Optionsdialoge enthalten deutsch- und englischsprachige Erklärungen und Kapitelverweise. Das Fragezeichen im Dialogkopf öffnet die [zweisprachige Hilfeseite](docs/HELP.md). Die Anleitungen beschreiben Repeater, SNMP, Statusprüfungen, Topologiequellen und Fehlerbehebung: [Deutsch](docs/CONFIGURATION.de.md) · [English](docs/CONFIGURATION.md).
 
 ## Network Center und Netzwerk-Map einrichten
+
+**DNS-Überwachung:** Die für HA konfigurierten DNS-Endpunkte werden als freistehende Dienstsymbole in der Map dargestellt, ohne Topologieverbindung. Das Backend prüft unverschlüsseltes IPv4-/IPv6-DNS alle fünf Minuten und stellt gemessene Antwortzeit und Abfragestatus für die Map und Netzwerkgesundheit bereit. Die Anzeige beschreibt die HA-Konfiguration, nicht die DNS-Nutzung anderer Geräte. Installationen mit Supervisor verwenden dessen DNS-Konfiguration, Installationen ohne Supervisor die Nameserver aus ihrer eigenen `/etc/resolv.conf`. Loopback-Resolver/Proxys werden separat gekennzeichnet; verborgene vorgeschaltete DNS-Server werden nicht geraten. Nicht unterstützte Transporte werden nicht geprüft. Die Erreichbarkeit wird mit einer PTR-Abfrage der eigenen Resolver-Adresse ohne angeforderte Rekursion geprüft; auch eine gültige negative Antwort belegt die Erreichbarkeit. Die Prüfung ist kein Nachweis funktionierender rekursiver Namensauflösung oder einer Internetverbindung.
 
 Die Lovelace-Karte wird mitgeliefert. Falls noch nicht registriert, füge nach der Installation und dem Neustart unter **Einstellungen → Dashboards → Ressourcen** folgendes JavaScript-Modul hinzu:
 

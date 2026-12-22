@@ -3,8 +3,8 @@
   "use strict";
   const TAG="fritz-network-insight-health-card";
   const EDITOR=TAG+"-editor";
-  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile","show_rmon_utilization_tile","show_history_tile"];
-  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details","show_rmon_utilization_details","show_history_details"];
+  const TILE_OPTIONS=["show_router_tile","show_components_tile","show_fdb_tile","show_wlan_tile","show_port_errors_tile","show_freshness_tile","show_link_stability_tile","show_topology_conflicts_tile","show_rmon_utilization_tile","show_dns_tile","show_history_tile"];
+  const DETAIL_OPTIONS=["show_components_details","show_fdb_details","show_wlan_details","show_source_details","show_status_hints","show_port_errors_details","show_freshness_details","show_link_stability_details","show_topology_conflicts_details","show_rmon_utilization_details","show_dns_details","show_history_details"];
   const DISPLAY_OPTIONS=[...TILE_OPTIONS,...DETAIL_OPTIONS];
   const visible=(config,key)=>config[key]!==false;
   const TEXT={
@@ -69,6 +69,14 @@
     EDITOR_TEXT[l].show_history_tile=HISTORY_TEXT[l].title;
     EDITOR_TEXT[l].show_history_details=HISTORY_TEXT[l].title;
     TEXT[l].history=HISTORY_TEXT[l].title;
+  }
+  for(const l of ["de","en"]){
+    const labels=l==="de"?{dns:"DNS-Server (HA)",dns_local_resolver:"Lokaler DNS-Resolver/Proxy",dns_local_scope:"Vorgeschaltete Server nicht ermittelbar",dns_scope:"PTR-Test ohne angeforderte Rekursion · Erreichbarkeit, keine Prüfung der Internet-Namensauflösung",dns_query:"DNS-Test fehlgeschlagen",transport_error:"Verbindungsfehler",dns_error:"DNS-Fehlerantwort",dns_ptr_success:"PTR-Antwort vorhanden",nxdomain:"Name nicht vorhanden (NXDOMAIN)",servfail:"Serverfehler (SERVFAIL)",refused:"Abfrage abgelehnt (REFUSED)",truncated:"Gekürzte DNS-Antwort",no_answer:"Keine passende Antwort",invalid_response:"Ungültige Antwort",unsupported:"Transport nicht geprüft",configuration_unknown:"DNS-Konfiguration nicht verfügbar",stale:"Messung veraltet"}:
+      {dns:"DNS servers (HA)",dns_local_resolver:"Local DNS resolver/proxy",dns_local_scope:"Upstream servers not discoverable",dns_scope:"PTR test without requested recursion · reachability, not internet name resolution",dns_query:"DNS test failed",transport_error:"Transport error",dns_error:"DNS error response",dns_ptr_success:"PTR answer received",nxdomain:"Name does not exist (NXDOMAIN)",servfail:"Server failure (SERVFAIL)",refused:"Query refused (REFUSED)",truncated:"Truncated DNS reply",no_answer:"No matching answer",invalid_response:"Invalid response",unsupported:"Transport not tested",configuration_unknown:"DNS configuration unavailable",stale:"Stale measurement"};
+    Object.assign(TEXT[l],labels);
+    HISTORY_TEXT[l].dns_query=labels.dns_query;
+    EDITOR_TEXT[l].show_dns_tile=labels.dns;
+    EDITOR_TEXT[l].show_dns_details=labels.dns;
   }
   const esc=v=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const language=h=>String(h?.language||h?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
@@ -169,7 +177,7 @@
       const row=(name,value,note="")=>'<div class="item"><div>'+name+(note?'<small>'+note+'</small>':"")+'</div><div>'+value+'</div></div>';
       let body='<p class="muted">'+t(this._error||"waiting")+'</p>';
       if(d){
-        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts,rh=d.rmon_utilization,hh=d.history;
+        const c=d.components,f=d.fdb,w=d.wlan,r=d.router,p=d.port_health,fr=d.freshness,ls=d.link_stability,tc=d.topology_conflicts,rh=d.rmon_utilization,dd=d.dns,hh=d.history;
         const ht=key=>esc(HISTORY_TEXT[l][key]||HISTORY_TEXT[l].unknown);
         const rt=key=>esc(RMON_HEALTH_TEXT[l][key]||RMON_HEALTH_TEXT[l].unknown);
         const tt=key=>esc(TOPO_TEXT[l][key]||TOPO_TEXT[l].unknown);
@@ -188,6 +196,7 @@
         if(show("show_link_stability_tile"))tiles.push(tile("link_stability",ls?ratio(ls.warning,ls.total):"—",ls?lt("warning")+" · "+lt("observing")+": "+esc(ls.observing)+" · "+lt("unknown")+": "+esc(ls.unknown)+" · "+lt("switches")+": "+esc(ls.unknown_switches):lt("unknown")));
         if(show("show_topology_conflicts_tile"))tiles.push(tile("topology_conflicts",tc?.status==="unknown"||!tc?"—":'<span class="result '+(tc.status==="warning"?"warn":tc.status==="ok"?"ok":"neutral")+'">'+esc(tc.warning)+'</span>',tc?tt(tc.status)+" · "+tt("info")+": "+esc(tc.info)+" · "+tt("unresolved")+": "+esc(tc.unresolved):tt("unknown")));
         if(show("show_rmon_utilization_tile"))tiles.push(tile("rmon_utilization",rh&&rh.total?'<span class="result '+(rh.status==="warning"?"warn":rh.status==="ok"?"ok":"neutral")+'">'+ratio(rh.warning,rh.total)+'</span>':"—",rh?rt("warning")+" · "+rt("unknown")+": "+esc(rh.unknown)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches):rt("unknown")));
+        if(show("show_dns_tile"))tiles.push(tile("dns",dd?.total?'<span class="result '+(dd.failed?"warn":dd.unknown?"neutral":"ok")+'">'+ratio(dd.successful,dd.total)+'</span>':"—",dd?.total?t("failed")+": "+esc(dd.failed)+" · "+t("unknown")+": "+esc(dd.unknown):t("unknown")));
         if(show("show_history_tile"))tiles.push(tile("history",hh?'<span class="result '+(hh.active?"warn":hh.unconfirmed?"neutral":"ok")+'">'+esc(hh.active)+'</span>':"—",hh?ht("active")+" · "+ht("unconfirmed")+": "+esc(hh.unconfirmed)+" · "+ht("resolved")+": "+esc(hh.resolved):ht("unknown")));
         body="";
         if(show("show_status_hints")&&!d.host_scan_ok)body+='<p class="notice">'+t("host_failed")+'</p>';
@@ -250,6 +259,11 @@
           body+='<section><h3>'+rt("title")+'</h3><small>'+rt("scope")+'</small>'+
             (rh?'<small>'+rt("threshold")+": "+esc(rh.threshold_percent)+" % · "+rt("window")+": "+esc(rh.window_seconds/60)+" min</small><small>"+rt("without_controls")+": "+esc(rh.without_controls)+" · "+rt("unknown_switches")+": "+esc(rh.unknown_switches)+"</small>":"")+
             (items||rt("none"))+'</section>';
+        }
+        if(show("show_dns_details")){
+          const items=(dd?.items||[]).map(x=>row(esc(x.local_resolver?t("dns_local_resolver"):x.name)+" · "+esc(x.address),status(x.status),
+            t(x.result==="success"?"dns_ptr_success":x.result)+(x.local_resolver?" · "+t("dns_local_scope"):"")+(x.response_ms!=null?" · "+esc(new Intl.NumberFormat(l,{maximumFractionDigits:1}).format(x.response_ms))+" ms":"")+" · "+t("observed")+": "+esc(this._date(x.observed_at)))).join("");
+          body+='<section><h3>'+t("dns")+'</h3><small>'+t("dns_scope")+'</small>'+(items||t("none"))+'</section>';
         }
         if(show("show_history_details")){
           const items=(hh?.items||[]).map(x=>{

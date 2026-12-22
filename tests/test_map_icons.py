@@ -229,3 +229,44 @@ class MapIconTests(unittest.TestCase):
         host = registry("Plug S", "shelly")
         host["registry_identity_sources"]["device_model"]["source"] = "unverified"
         self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+
+
+class EntityRoleIconTests(unittest.TestCase):
+    @staticmethod
+    def roles(*roles, source="ha_registry_entities"):
+        return {"registry_entity_roles": {
+            "source": source, "roles": {role: ["reolink"] for role in roles},
+        }}
+
+    def test_altas_pt_ultra_without_explicit_model_rule(self):
+        host = registry("Reolink Altas PT Ultra", "reolink")
+        self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+        host.update(self.roles("camera"))
+        self.assertEqual(select("device", None, host), ("camera", "ha_registry_entities"))
+
+    def test_supported_roles_and_conflict(self):
+        for role in ("camera", "robot_vacuum", "humidifier", "television", "speaker",
+                     "media_player", "smart_plug", "light"):
+            with self.subTest(role=role):
+                self.assertEqual(select("device", None, self.roles(role)),
+                                 (role, "ha_registry_entities"))
+        for host in (self.roles("camera", "robot_vacuum"),
+                     self.roles("unknown"), self.roles("camera", source="unverified"),
+                     {"ha_registry": {"entity_roles": ["camera"]}}):
+            self.assertEqual(select("device", None, host), ("unknown", "unknown"))
+
+    def test_existing_model_hub_and_explicit_types_have_precedence(self):
+        hub = {**registry("Reolink Home Hub", "reolink"), **self.roles("camera")}
+        self.assertEqual(select("device", None, hub), ("camera_hub", "ha_registry"))
+        strip = {**registry("Shelly Power Strip 4 Gen4", "shelly"), **self.roles("smart_plug")}
+        self.assertEqual(select("device", None, strip), ("power_strip", "ha_registry"))
+        host = self.roles("camera")
+        self.assertEqual(select("router", None, host), ("router", "device_type"))
+        self.assertEqual(select("device", "printer", host), ("printer", "device_type"))
+        self.assertEqual(select("device", "other", host), ("unknown", "unknown"))
+
+    def test_entity_roles_must_not_override_conflicting_registry_models(self):
+        host = registry("Shelly Plus Plug S", "shelly")
+        host["registry_identity_sources"]["device_model"]["integrations"].append("reolink")
+        host.update(self.roles("camera"))
+        self.assertEqual(select("device", None, host), ("unknown", "unknown"))
