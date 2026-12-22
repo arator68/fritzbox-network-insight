@@ -150,6 +150,53 @@ class RegistryTests(unittest.TestCase):
         devices.async_update_device.assert_called_once_with(A, remove_config_entry_id=ENTRY)
 
 
+    def test_malformed_identifier_protects_device_and_its_entities(self):
+        owned = entity(A)
+        mixed = device(A)
+        mixed.identifiers.add(("foreign", "device", "extra"))
+        malformed = device(B)
+        malformed.identifiers = {(DOMAIN, B, "extra")}
+        second = entity(B)
+        known, protected = model.registry_inventory([owned, second], [mixed, malformed], ENTRY)
+        self.assertEqual(known, {A, B})
+        self.assertEqual(protected, {A, B})
+        registry = NS(async_remove=Mock())
+        devices = NS(async_get=Mock(), async_remove_device=Mock(), async_update_device=Mock())
+        er = NS(async_get=lambda hass: registry,
+                async_entries_for_config_entry=lambda reg, entry: [owned, second],
+                async_entries_for_device=lambda reg, id, **kw: [])
+        dr = NS(async_get=lambda hass: devices,
+                async_entries_for_config_entry=lambda reg, entry: [mixed, malformed])
+        helper = types.ModuleType("homeassistant.helpers")
+        helper.entity_registry, helper.device_registry = er, dr
+        with patch.dict(sys.modules, {"homeassistant": types.ModuleType("homeassistant"),
+                                      "homeassistant.helpers": helper}):
+            self.assertEqual(model.remove_owned_registry_entries(None, ENTRY, {A, B}), set())
+        registry.async_remove.assert_not_called()
+        devices.async_remove_device.assert_not_called()
+        devices.async_update_device.assert_not_called()
+
+    def test_nonstandard_identifier_on_current_record_blocks_removal(self):
+        candidate = device(A)
+        current = device(A)
+        current.identifiers.add(("foreign", "device", "extra"))
+        registry = NS(async_remove=Mock())
+        devices = NS(async_get=lambda id: current, async_remove_device=Mock(),
+                     async_update_device=Mock())
+        er = NS(async_get=lambda hass: registry,
+                async_entries_for_config_entry=lambda reg, entry: [],
+                async_entries_for_device=lambda reg, id, **kw: [])
+        dr = NS(async_get=lambda hass: devices,
+                async_entries_for_config_entry=lambda reg, entry: [candidate])
+        helper = types.ModuleType("homeassistant.helpers")
+        helper.entity_registry, helper.device_registry = er, dr
+        with patch.dict(sys.modules, {"homeassistant": types.ModuleType("homeassistant"),
+                                      "homeassistant.helpers": helper}):
+            model.remove_owned_registry_entries(None, ENTRY, {A})
+        devices.async_remove_device.assert_not_called()
+        devices.async_update_device.assert_not_called()
+
+
 class StorageTests(unittest.IsolatedAsyncioTestCase):
     def coordinator(self):
         def store():

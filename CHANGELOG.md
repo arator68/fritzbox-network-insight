@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 – Device registry compatibility hotfix
+
+- Fix the initial network scan failing with a ValueError when a Home Assistant device registry identifier contains more than two fields (issue #139). Continue processing valid registry evidence; only documented two-part MAC connections are accepted as identity evidence.
+- Tolerate registry children without connection metadata and prevent unexpected identifier formats from authorizing automatic device cleanup. Existing shared-registry safeguards remain in place.
+- No changes to authentication, entity IDs, topology, frontend cards, polling intervals or dependencies. Update and restart Home Assistant; no integration reinstallation is required.
+- See the [release checklist](docs/RELEASE_CHECKLIST.md) for validation and practical test status.
+
 ## 0.8.0 – DNS monitoring and automatic device symbols
 
 - Discover Home Assistant's configured DNS resolver endpoints from Supervisor DNS configuration or, without Supervisor, its own resolver configuration. Monitor supported plain IPv4/IPv6 DNS endpoints independently every five minutes, displaying response time and reachability in the Network Map and Network Health, including health history. Resolver symbols are separate from physical topology; hidden upstream resolvers and DNS usage by other clients are not inferred. A valid DNS response demonstrates endpoint responsiveness, not recursive resolution or internet access.
