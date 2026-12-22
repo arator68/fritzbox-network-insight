@@ -1,6 +1,6 @@
 # Release checklist – 0.8.0
 
-Status: **Stable candidate validated and practically tested; approved for main merge, publication pending** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
+Status: **0.8.0 published; Marketplace installation pending** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
@@ -22,9 +22,10 @@ Status: **Stable candidate validated and practically tested; approved for main m
 - [x] Candidate map screenshots after restart: 7 infrastructure components, 66 end devices, 67 online, 6 offline, 0 unassigned; 1/1 router, 3/3 repeaters/AP, 3/3 switches, WAN connected. DNS service reachable (15.9 ms), separate service symbol, correct camera and other supported endpoint symbols; TL-SG1024DE correctly shown under SG3428. SNMP 3/4: printer and both managed switches answered, Brother scanner showed no response. Maintainer supplied empty integration-filtered core logs twice. This is not a full HA log audit.
 - Switch Monitor and Network Health: maintainer acknowledged the requested final checks and release step with “ok”; no separate screenshots or measurements of those views were supplied for the candidate. Their automated checks passed.
 - [x] Maintainer acknowledged proceeding with the main merge after the candidate test. This checklist is an evidence-only update; no integration files are changed from the validated candidate.
-- [ ] Merge approved release into main; confirm main checks and unchanged tested package.
-- [ ] Manually dispatch Validate on main with stable_version = 0.8.0; verify draft/tag/asset and review before publication.
-- [ ] Confirm latest regular release and stable Marketplace update; restart and inspect logs.
-- [ ] Back-merge stable history into develop and advance to next development base.
+- [x] PR #138 merged into main at `4b0d3a266fe4bfcc50a323f5c0ea7a08d3f40d41`. Validate 51088594094 and HACS Validation 51088593977 succeeded. Final PR checks 51088346469 and 51088346481 and branch checks 51088328856 and 51088328729 succeeded. Compared complete file changes against the installed candidate: only this checklist changed.
+- [x] Manual stable Validate 51089079606 completed successfully on the exact main commit with stable_version = 0.8.0; job 157754746646 confirmed that the stable package and unpublished draft were prepared.
+- [x] Maintainer published 0.8.0 at 15:00:51 UTC (16:00:51 CET) on 2026-12-22. GitHub latest confirms a regular, non-draft, non-prerelease release; comparison confirms tag 0.8.0 and main point to the exact validated commit. Uploaded `fritzbox_network_insight.zip`: 938649 bytes; GitHub-reported SHA-256 `9da17b9fcb99ccedb616ebadc17d8d35d8d6fccfc93d4f203335222980e06c65`. Hosted ZIP bytes were not independently downloaded; the CI build verified its manifest and package.
+- [ ] Verify published package Marketplace discovery/installation, restart and inspect logs. The candidate was manually installed; this does not establish Marketplace installation.
+- [x] Return the full stable history to develop in one fast-forward ref update, setting `0.9.0-dev.1` and develop help URLs; no additional functional changes. Development validation pending.
 
 Independent clean-install, exhaustive entity-ID comparison and long-duration monitoring remain outside this targeted test unless separately recorded.
