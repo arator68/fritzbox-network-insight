@@ -23,6 +23,7 @@ from .discovery.switch_monitoring import async_switch_monitoring_diagnostics
 from .discovery.rmon import async_rmon_diagnostics
 from .discovery.resource_diagnostics import async_resource_diagnostics
 from .fritzbox_client import FritzBoxClient
+from .dns_monitor_coordinator import DnsMonitoringCoordinator
 from .mac_vendor import preload_mac_vendor_registry
 from .repeater_raw_diagnostics import repeater_client_raw_snapshot
 from .repeater_auth import RepeaterAuthGuard
@@ -376,9 +377,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrated = migrate_router_device(hass, coordinator, entry)
     if migrated:
         _LOGGER.info("Moved %d central router entities to physical FRITZ!Box device", migrated)
+    # Independent optional DNS checks; no network work during entry setup.
+    coordinator.dns_monitoring = DnsMonitoringCoordinator(hass, entry)
     async_register_network_center(hass, coordinator)
     async_register_rmon(hass, coordinator)
     await async_register_network_health(hass, coordinator)
+    entry.async_create_background_task(
+        hass, coordinator.dns_monitoring.async_refresh(), f"{DOMAIN}_dns_initial",
+        eager_start=False,
+    )
     previous_options = dict(entry.options)
     previous_data = dict(entry.data)
 

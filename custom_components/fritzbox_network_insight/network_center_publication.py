@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .dns_monitor import read_dns_view
 from .network_center_status import read_map_status
 from .network_center_view import build_network_center
 from .router_device import router_mac, router_display_name
@@ -38,6 +39,11 @@ def build_snapshot(hass, coordinator):
         view["network_status"] = read_map_status(coordinator)
     except Exception:
         _LOGGER.debug("Network Center status projection unavailable", exc_info=True)
+    if getattr(coordinator, "dns_monitoring", None) is not None:
+        try:
+            view["dns"] = read_dns_view(coordinator)
+        except Exception:
+            _LOGGER.debug("DNS service projection unavailable", exc_info=True)
     return {"network_center": view}
 
 
@@ -67,7 +73,16 @@ class NetworkCenterHub:
                 self.snapshots[entry_id] = snapshot
                 self._notify()
 
-        self._listeners[entry_id] = coordinator.async_add_listener(publish)
+        unsubscribers = [coordinator.async_add_listener(publish)]
+        monitor = getattr(coordinator, "dns_monitoring", None)
+        if monitor is not None:
+            unsubscribers.append(monitor.async_add_listener(publish))
+
+        def unsubscribe():
+            for remove in unsubscribers:
+                remove()
+
+        self._listeners[entry_id] = unsubscribe
         publish()
 
     def remove(self, entry_id, *, notify=True):

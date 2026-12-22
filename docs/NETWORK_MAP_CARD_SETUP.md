@@ -67,3 +67,22 @@ Meross MSH300HK-UN is recognised as a smart-home hub and MSS305-UN as a smart pl
 Die Symbolwahl erfolgt ausschließlich im Backend. Unbekannte Endgeräte erhalten ein neutrales Symbol, keine Darstellung als PC. Unterstützte Gerätearten werden in beiden Layouts angezeigt. Die bisherigen Entitäten und die Netzwerktopologie bleiben unverändert. Modelle ohne eindeutige Zuordnung bleiben bis zur Erweiterung der Modellregeln neutral. Das Meross-Gateway MSH300HK-UN und die Steckdose MSS305-UN werden nur anhand ihrer bestätigten Registry-Modelle `msh300hk-un` und `mss305-un` von `meross_lan` erkannt. Die Xiaomi-Heißluftfritteuse wird anhand des bestätigten Modells `xiaomi.fryer.maf65` von `xiaomi_miot` erkannt.
 
 Raspberry Pi erhält als reine Darstellung ein π-Symbol in beiden Layouts, wenn bereits ein passender IEEE-MAC-Hersteller verifiziert wurde. Ein expliziter Gerätetyp, ein bestätigtes Registry-Symbol oder widersprüchliche Identitätsdaten haben Vorrang. Der Präfixinhaber ist kein Nachweis eines konkreten Pi-Modells. Keine neuen Netzwerkabfragen, Entitäten oder Recorder-Attribute.
+
+### Configured DNS services
+
+On Supervisor-managed Home Assistant installations, the integration reads the
+Supervisor DNS upstream configuration (the same information as `ha dns info`).
+It displays only explicitly configured numeric resolver endpoints, separately
+from the physical topology. Without Supervisor, HA's own `/etc/resolv.conf` supplies the effective resolver addresses. A loopback address is monitored as a local resolver/proxy only; it is not evidence of its upstream servers. If no resolver can be read, no server is guessed. No fallback to a local proxy is made when a configured Supervisor is temporarily unavailable.
+
+A router capable of answering DNS is not
+automatically a displayed DNS server. Local and additionally configured
+upstreams are identified as configuration, not proof of actual client traffic.
+
+An independent backend monitor tests plain DNS endpoints every five minutes
+using a direct PTR query for the configured resolver's own IP address (recursion not requested; UDP with optional TCP completion). No external test domain is needed. A valid matching reply, including a negative response, demonstrates DNS service reachability and provides response time. PTR resolution and the DNS return code are reported separately; the test does not prove recursive internet name resolution or host online/offline state. TLS endpoints
+and unscoped link-local IPv6 endpoints are shown as untested; unsupported
+or unavailable configurations have no inferred resolver list. No port scanning,
+vendor API, additional dependency, device creation, or topology changes
+are performed. The map only renders backend data and keeps service icons
+unlinked. DNS observations also appear in Network Health and its warning history.

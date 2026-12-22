@@ -148,6 +148,8 @@ The options dialogs include localized explanations and direct chapter links in G
 
 ## Network Center and network map
 
+**DNS monitoring:** Configured HA DNS resolver endpoints are shown as separate service symbols in the map (no topology link). The backend tests plain IPv4/IPv6 DNS every five minutes and publishes measured response time and reachability (non-recursive PTR query of the resolver itself; no public test domain) to the map and Network Health. The display is about HA's configuration, not DNS usage by other devices. Supervisor-managed installations use Supervisor DNS configuration; installations without Supervisor use the nameservers from HA's own `/etc/resolv.conf`. Loopback resolver/proxy endpoints are labeled separately; hidden upstream servers are not inferred. Unsupported transports are not tested.
+
 The Lovelace card is included with the integration. After installation and restart, add this JavaScript module under **Settings → Dashboards → Resources**, if it is not already registered:
 
 ```text

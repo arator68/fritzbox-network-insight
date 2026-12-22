@@ -212,8 +212,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=121-traffic2'));
-assert(rawMapSource.includes('translations/en.js?v=121-traffic2'));
+assert(rawMapSource.includes('translations/de.js?v=122-dns4'));
+assert(rawMapSource.includes('translations/en.js?v=122-dns4'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
