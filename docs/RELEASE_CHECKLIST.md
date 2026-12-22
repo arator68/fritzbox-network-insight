@@ -1,31 +1,29 @@
-# Release checklist – 0.7.1
+# Release checklist – 0.8.0
 
-Status: **0.7.1 published and Marketplace installation verified** (2026-12-19). [Previous 0.7.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/127a68cadbe12feab0ec26d0ac5843681ef45048/docs/RELEASE_CHECKLIST.md).
+Status: **Stable candidate prepared; publication pending validation and maintainer approval** (2026-12-22). [Previous 0.7.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/f4a4ba7d62c42921b0133726626abe2d69be0293/docs/RELEASE_CHECKLIST.md).
 
 ## Scope and frozen baseline
 
-- Stable baseline: 0.7.0 at 127a68cadbe12feab0ec26d0ac5843681ef45048.
-- Backport only the three changed files from develop 4024fdef93bd32ff58ba839cdc35c9fe772a9b47 (PR #132): coordinator, SNMP classifier and classifier regression tests. Keep stable help/documentation URLs. Set manifest to 0.7.1 and document the fix; no unrelated runtime changes.
-- Tested pre-release 0.8.0-dev.2524, commit 2ee6f83f6d72bbfe29f9d17e9cdf1a98204c5ff6, Validate 50454018564. PR checks Validate 50453783103 and HACS Validation 50453783068 succeeded. The subsequent develop merge passed Validate 50457838409 and HACS Validation 50457838547 and was published as 0.8.0-dev.2525.
+- Stable baseline: 0.7.1, current main `f4a4ba7d62c42921b0133726626abe2d69be0293`. Candidate based on develop `d377b30996bfce818ee6fe341ccedb2f8c7d10f1` (merged PRs #136 and #137); main-only README changes already present in develop. Preserve both histories.
+- DNS resolver monitoring, independent map service symbols, Network Health/history, TP-Link Easy Smart discovery corrections and backend functional entity role evidence for map icons. Set stable manifest and help links; update changelog and bilingual README. No additional feature edits after freezing develop.
+- Development merge validation: Validate 51081371665 and HACS Validation 51081371380 succeeded; published development pre-release 0.8.0-dev.2556 on the frozen commit.
 
-## Practical feature evidence
+## Practical feature evidence (development build)
 
-- [x] Maintainer installed and restarted after the fix pre-release. Network Map screenshot showed all three expected TP-Link switches online, no additional switches and plausible existing topology. SNMP 3/4 was displayed; the remaining target was not investigated as part of this fix.
-- [x] Switch Monitor screenshots showed SG3428 (9/28 active ports) and SG3210 (3/10 active ports), system resource measurements, port details and traffic rates. Filtered core logs contained no matching integration errors.
-- [x] Issue #131 reporter confirmed the Zyxel GS1900-8 works with 0.8.0-dev.2524. Full raw FDB/IF-MIB data and individual UI screenshots from the reporter were not supplied. Issue closed after #132 merged.
-- [x] Existing explicit classifier path tested locally (15 classifier tests) and by the full GitHub validation suite. Fallback does not prove a device is exclusively a physical switch; conflicting known roles prevent classification.
+- [x] Maintainer's screenshots after installing the development build show the configured DNS server separately in the map, DNS service reachable (32.6 ms observed), and the Reolink camera with its camera symbol after a network address/name change.
+- [x] Existing map topology and endpoint symbols checked visually: 7 infrastructure components, 66 end devices, 67 online and 6 offline, 0 unassigned, 1/1 router, 3/3 repeaters/AP, 3/3 switches, WAN connected, AVM current. SNMP 3/4 was displayed; the remaining target was not investigated.
+- [x] Filtered Home Assistant core logs supplied by the maintainer contained no matching integration errors or warnings.
+- Unsupported/unverified devices (including the tested washing machine, coffee machine and VeSync devices) may remain neutral. Runtime coverage is one HA OS installation; other HA installation modes, DNS failure/recovery, IPv6/transport variations and exhaustive device classification have not been independently practical-tested here.
 
 ## Stable candidate gates
 
-- [x] Exact candidate `b1b227345a950f97d20b5d9244dda5a9ddf4e5c4`: Validate 50458147844 and HACS Validation 50458147836 passed; PR checks 50458159361 and 50458159397 passed. Candidate artifact 17297028729 belongs to the exact candidate (verified artifact metadata; bundled ZIP bytes not independently downloaded).
-- [x] Maintainer reported copying the candidate over the existing installation and restarting. On-disk manifest confirmed 0.7.1. Network Map screenshot: 7 infrastructure components, 66 end devices, 3/3 expected switches online, no unassigned devices, WAN connected, AVM current, SNMP 3/4 (remaining target not investigated as part of this fix). SG3428 9/28 and SG3210 3/10 active ports, live rates, CPU/RAM, port details and 24-hour history visible. Filtered core logs contained no matching integration/card errors. Marketplace still reported 0.8.0-dev.2524 installed because the candidate was manually copied. Backup completion and exhaustive entity-ID comparison not independently confirmed.
-- [x] Maintainer requested 0.7.1 preparation and main merge after successful final validation; candidate screenshots and version/log output supplied 2026-12-19. Evidence-only checklist update; packaged integration files remain identical to the validated/practically tested candidate.
-- [x] PR #133 merged into main at `1d36f243f9be295672f9222784cd71207fee4a14`. Main Validate 50458894095 and HACS Validation 50458894098 succeeded. Compared complete file trees against the installed candidate: only this checklist changed.
-- [x] Manual stable Validate 50459040364 succeeded on the exact main commit with stable_version = 0.7.1; stable draft created with the installable ZIP and matching tag.
-- [x] Maintainer published 0.7.1 at 07:20:42 UTC (08:20:42 CET) on 2026-12-19. GitHub latest confirms a regular, non-draft, non-prerelease release; tag 0.7.1 points to the exact main commit. Uploaded `fritzbox_network_insight.zip`: 927269 bytes; GitHub-reported SHA-256 `d77f22cec871edaeca4b42d444d710eb119f922eb3840c10d2b3195907f85685`. Hosted ZIP bytes were not independently downloaded; the CI build verified its manifest and package.
-- [x] Published package Marketplace test (2026-12-19): automatic refresh retained the recorded higher development version 0.8.0-dev.2524; the maintainer selected stable 0.7.1 via the alternative version installation menu rather than removing the integration. After the reported restart, a Marketplace screenshot confirmed 0.7.1 installed and configured. Network Map screenshot showed 7 infrastructure components, 66 end devices, 3/3 expected switches online, 1/1 router, 3/3 repeaters/AP, zero unassigned devices, WAN connected, AVM current and unchanged SNMP 3/4. The maintainer supplied empty integration-filtered core logs. This confirms installation over the existing setup, not an independent clean install, and does not establish that no unrelated HA errors exist.
-- [x] Back-merge main history into develop while retaining the existing 0.8.0-dev.1 manifest and development help URLs. The three fix/test files already have identical blobs on both branches. The back-merge commit changes only the changelog and release documentation relative to develop; published tags and assets remain untouched.
+- [ ] Exact candidate Validate and HACS Validation pass; candidate artifact belongs to the validated commit.
+- [ ] Back up existing installation, manually install candidate ZIP over existing component, confirm manifest 0.8.0 and restart Home Assistant. Do not remove the integration or its existing devices/entities.
+- [ ] Verify map overview/detail, DNS display and health, expected switches, camera symbol, existing Switch Monitor and health views, and filtered core logs after restart.
+- [ ] Maintainer explicitly approves candidate; record actual evidence and compare package files with the validated candidate.
+- [ ] Merge approved release into main; confirm main checks and unchanged tested package.
+- [ ] Manually dispatch Validate on main with stable_version = 0.8.0; verify draft/tag/asset and review before publication.
+- [ ] Confirm latest regular release and stable Marketplace update; restart and inspect logs.
+- [ ] Back-merge stable history into develop and advance to next development base.
 
-Back-merge `74c0868d82e5bd4394e94da0af2f446192f445b1` passed Validate 50459387202 and HACS Validation 50459387207; development pre-release 0.8.0-dev.2533 was published separately and stable 0.7.1 remained the latest release.
-
-Independent clean-install, long-duration monitoring and exhaustive entity-ID comparison are not part of this targeted bugfix test.
+Independent clean-install, exhaustive entity-ID comparison and long-duration monitoring remain outside this targeted test unless separately recorded.

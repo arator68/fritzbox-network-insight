@@ -15,7 +15,7 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.7.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.8.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -29,7 +29,7 @@ The included Lovelace card displays known devices, online/offline counts, networ
 
 Choose Holographic / 3D or retain Classic in the visual card editor. The map offers responsive automatic fitting, optional glow and decorative connection animation, and four configurable information panels. Network status shows infrastructure reachability, SNMP results, AVM freshness and WAN session status; WAN throughput is measured and averaged, not real-time. See the [map setup guide](docs/NETWORK_MAP_CARD_SETUP.md).
 
-**Individual device symbols (0.7.0):** Both map layouts display supported device categories such as robot vacuums, power strips, cameras and smart plugs. A verified Raspberry Pi MAC vendor can select a simple π symbol when there is no more specific or conflicting identity evidence. Devices without a reliable category retain a neutral symbol.
+**Individual device symbols:** Both map layouts display supported device categories such as robot vacuums, power strips, cameras and smart plugs. A verified Raspberry Pi MAC vendor can select a simple π symbol when there is no more specific or conflicting identity evidence. Devices without a reliable category retain a neutral symbol. Since 0.8.0, the backend can also select symbols from supported functional Home Assistant entity types (such as cameras, robot vacuums and humidifiers), provided they belong to the same MAC-matched device and trusted integration. Explicit device types and established model evidence take priority; ambiguous evidence stays neutral. No hardcoded local device names or IP addresses are required.
 
 ![Distinct endpoint symbols in the holographic network map (anonymized)](docs/images/network-map-device-icons.webp)
 
@@ -148,7 +148,7 @@ The options dialogs include localized explanations and direct chapter links in G
 
 ## Network Center and network map
 
-**DNS monitoring:** Configured HA DNS resolver endpoints are shown as separate service symbols in the map (no topology link). The backend tests plain IPv4/IPv6 DNS every five minutes and publishes measured response time and reachability (non-recursive PTR query of the resolver itself; no public test domain) to the map and Network Health. The display is about HA's configuration, not DNS usage by other devices. Supervisor-managed installations use Supervisor DNS configuration; installations without Supervisor use the nameservers from HA's own `/etc/resolv.conf`. Loopback resolver/proxy endpoints are labeled separately; hidden upstream servers are not inferred. Unsupported transports are not tested.
+**DNS monitoring:** Configured HA DNS resolver endpoints are shown as separate service symbols in the map (no topology link). The backend tests plain IPv4/IPv6 DNS every five minutes and publishes measured response time and reachability (non-recursive PTR query of the resolver itself; no public test domain) to the map and Network Health. A valid negative DNS response also demonstrates that the endpoint responds; this is not a test of recursive resolution or internet reachability. The display is about HA's configuration, not DNS usage by other devices. Supervisor-managed installations use Supervisor DNS configuration; installations without Supervisor use the nameservers from HA's own `/etc/resolv.conf`. Loopback resolver/proxy endpoints are labeled separately; hidden upstream servers are not inferred. Unsupported transports are not tested.
 
 The Lovelace card is included with the integration. After installation and restart, add this JavaScript module under **Settings → Dashboards → Resources**, if it is not already registered:
 
