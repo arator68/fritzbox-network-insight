@@ -15,6 +15,8 @@
 
 FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
 
+**Community:** Stelle Fragen, teile Ideen und zeige dein Netzwerk oder Dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Reproduzierbare Fehler bitte unter [Issues](https://github.com/arator68/fritzbox-network-insight/issues) melden. Deutsch- und englischsprachige Beiträge sind willkommen.
+
 > **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.8.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
