@@ -8,12 +8,12 @@ from __future__ import annotations
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm, build_opener
-from xml.etree import ElementTree
 
 from fritzconnection import FritzConnection
 from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from .device import normalize_mac
+from .wlan_xml import MAX_WLAN_XML_BYTES, parse_wlan_xml
 
 
 def _local(tag: str) -> str:
@@ -22,7 +22,7 @@ def _local(tag: str) -> str:
 
 def parse_wlan_list(xml: str | bytes) -> dict[str, dict]:
     """Parse AVM WLANDeviceList XML by exact associated-device MAC."""
-    root = ElementTree.fromstring(xml)
+    root = parse_wlan_xml(xml)
     result: dict[str, dict] = {}
     fields_map = {
         "X_AVM-DE_Speed": "wifi_speed_mbps",
@@ -116,7 +116,7 @@ def fetch_wlan_devices(host: str, username: str, password: str, timeout: int = 1
             manager.add_password(None, url, username, password)
             opener = build_opener(HTTPDigestAuthHandler(manager))
             with opener.open(url, timeout=timeout) as stream:
-                values = parse_wlan_list(stream.read())
+                values = parse_wlan_list(stream.read(MAX_WLAN_XML_BYTES + 1))
             for mac, properties in values.items():
                 if mac in mac_to_band:
                     properties["wifi_frequency_band_mhz"] = mac_to_band[mac]
