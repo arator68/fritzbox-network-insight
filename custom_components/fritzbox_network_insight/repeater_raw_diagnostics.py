@@ -1,8 +1,9 @@
 """Read-only, MAC-filtered repeater diagnostics from in-memory TR-064 snapshots."""
 from __future__ import annotations
 
+from xml.etree import ElementTree
+
 from .device import normalize_mac
-from .wlan_xml import XMLParseError, parse_wlan_xml
 
 
 def _local(tag: str) -> str:
@@ -29,14 +30,14 @@ def repeater_client_raw_snapshot(raw_store, mac: str, host: str | None = None) -
             xml = actions.get("WLANDeviceListXML")
             if isinstance(xml, str):
                 try:
-                    root = parse_wlan_xml(xml)
+                    root = ElementTree.fromstring(xml)
                     for item in root.iter():
                         if _local(item.tag) != "Item":
                             continue
                         fields = {_local(child.tag): (child.text or "").strip() for child in item}
                         if normalize_mac(fields.get("AssociatedDeviceMACAddress")) == target:
                             matching.append({"source": "WLANDeviceListXML", "fields": fields})
-                except XMLParseError:
+                except ElementTree.ParseError:
                     pass
             if matching:
                 services[service] = matching
