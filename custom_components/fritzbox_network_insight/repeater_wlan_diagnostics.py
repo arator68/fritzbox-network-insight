@@ -5,11 +5,14 @@ Never substitute it for Mesh RX or TX.
 """
 from __future__ import annotations
 
+import logging
 from fritzconnection import FritzConnection
 from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from .device import normalize_mac
 from .wlan_details import fetch_wlan_devices
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def fetch_repeater_wlan_diagnostics(
@@ -53,8 +56,10 @@ def fetch_repeater_wlan_diagnostics(
             )
         except (FritzAuthorizationError, FritzSecurityError):
             raise
-        except Exception:
+        except Exception as err:
             # AVM returns UPnP 714 when the MAC is not on this instance.
+            _LOGGER.debug("Optional WLANConfiguration%d specific association unavailable (%s)",
+                          instance, type(err).__name__)
             continue
         speed = record.get("NewX_AVM-DE_Speed")
         try:

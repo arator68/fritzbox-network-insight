@@ -5,6 +5,7 @@ and a signal-strength value is not labelled as RX or TX dBm.
 """
 from __future__ import annotations
 
+import logging
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm, build_opener
@@ -14,6 +15,8 @@ from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecuri
 
 from .device import normalize_mac
 from .wlan_xml import MAX_WLAN_XML_BYTES, parse_wlan_xml
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _local(tag: str) -> str:
@@ -94,11 +97,15 @@ def fetch_wlan_devices(host: str, username: str, password: str, timeout: int = 1
                         mac_to_band[mac] = band
                 except (FritzAuthorizationError, FritzSecurityError):
                     raise
-                except Exception:  # noqa: BLE001 - optional AVM service/action
+                except Exception as err:  # noqa: BLE001 - optional AVM service/action
+                    _LOGGER.debug("Optional %s association index %d unavailable (%s)",
+                                  service, index, type(err).__name__)
                     continue
         except (FritzAuthorizationError, FritzSecurityError):
             raise
-        except Exception:  # noqa: BLE001 - unsupported optional AVM service
+        except Exception as err:  # noqa: BLE001 - unsupported optional AVM service
+            _LOGGER.debug("Optional %s association list unavailable (%s)",
+                          service, type(err).__name__)
             continue
     for instance in (1, 2, 3, 4):
         try:
@@ -128,7 +135,9 @@ def fetch_wlan_devices(host: str, username: str, password: str, timeout: int = 1
             continue
         except (FritzAuthorizationError, FritzSecurityError):
             raise
-        except Exception:  # noqa: BLE001 - unsupported optional AVM service or XML
+        except Exception as err:  # noqa: BLE001 - unsupported optional AVM service or XML
             # Different FRITZ!OS releases expose different WLAN instances.
+            _LOGGER.debug("Optional WLANConfiguration%d device list unavailable (%s)",
+                          instance, type(err).__name__)
             continue
     return records

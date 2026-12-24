@@ -60,9 +60,10 @@ class FritzBoxClient:
         if connection is not None:
             try:
                 connection.session.close()
-            except Exception:
+            except Exception as err:
                 # The original failure must retain its error classification.
-                pass
+                _LOGGER.debug("Could not close TR-064 host session (%s)",
+                              type(err).__name__)
 
     def get_hosts(self) -> list[dict[str, Any]]:
         """Reuse the per-router TR-064 client; never reuse an old host list."""
@@ -113,8 +114,9 @@ class FritzBoxClient:
         if connection is not None:
             try:
                 connection.session.close()
-            except Exception:
-                pass
+            except Exception as err:
+                _LOGGER.debug("Could not close TR-064 metrics session (%s)",
+                              type(err).__name__)
 
     def get_router_metrics(self) -> dict[str, Any]:
         """Read independent live metrics without taking the host-list lock.

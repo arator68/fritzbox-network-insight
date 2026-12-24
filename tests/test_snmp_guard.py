@@ -37,6 +37,29 @@ class ManualSnmpTests(unittest.IsolatedAsyncioTestCase):
         return await guard.async_guarded_snmp(
             self.c, MAC, self.host, self.settings, operation, **kwargs)
 
+    async def test_optional_discovery_error_is_logged_and_later_adapter_survives(self):
+        failing = types.SimpleNamespace(name="ssdp", async_discover=AsyncMock(
+            side_effect=RuntimeError("fixture-only-do-not-log")))
+        evidence = discovery.DiscoveryEvidence(source="fixture", protocol="mdns", model="fixture model")
+        succeeding = types.SimpleNamespace(name="mdns", async_discover=AsyncMock(return_value=evidence))
+        runner = manual.ManualDiscoveryRunner((failing, succeeding))
+        with self.assertLogs(manual.__name__, level="DEBUG") as log:
+            result = await runner.async_run({MAC: self.host}, MAC)
+        self.assertEqual(result.status, "responded")
+        self.assertEqual(result.protocols, ("mdns",))
+        self.assertTrue(any("Manual discovery adapter SimpleNamespace failed (RuntimeError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
+
+        manager = discovery.DiscoveryManager((failing, succeeding), active_enabled=True)
+        with self.assertLogs(discovery.__name__, level="DEBUG") as log:
+            enriched = await manager.async_enrich(self.host)
+        self.assertEqual(enriched["detected_model"], "fixture model")
+        self.assertNotIn("detected_model", self.host)
+        self.assertTrue(any("Optional discovery adapter SimpleNamespace failed (RuntimeError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
+
     async def test_due_topology_does_not_skip_probe_and_changed_target_is_rejected(self):
         read = AsyncMock(return_value="ok")
         self.c.snmp_topology_pending.return_value = True

@@ -1,5 +1,6 @@
 """TR-064 connection reuse, error recovery and fresh reads."""
 import ast
+import logging
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -27,7 +28,7 @@ class ClientReuseTests(unittest.TestCase):
               "FritzConnection": self.connect, "FritzHosts": Mock(return_value=self.hosts),
               "FritzAuthorizationError": self.auth, "FritzSecurityError": self.security,
               "FritzConnectionException": self.transport, "normalize_host": lambda row: row,
-              "read_router_metrics": self.metrics}
+              "read_router_metrics": self.metrics, "_LOGGER": logging.getLogger(__name__)}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "<client>", "exec"), ns)
         self.client = ns["FritzBoxClient"]("router", "user", "secret")
         self.auth_error = ns["FritzBoxAuthenticationError"]
@@ -86,3 +87,27 @@ class ClientReuseTests(unittest.TestCase):
         self.connections[0].session.close.assert_called_once()
         self.connect.assert_called_once()
         self.metrics.assert_not_called()
+
+    def test_host_close_failure_preserves_auth_classification(self):
+        self.hosts.get_hosts_attributes.side_effect = self.auth("rejected")
+        self.connections[0].session.close.side_effect = OSError("fixture-only-do-not-log")
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            with self.assertRaises(self.auth_error):
+                self.client.get_hosts()
+        self.assertIsNone(self.client._connection)
+        self.connect.assert_called_once()
+        self.assertTrue(any("Could not close TR-064 host session (OSError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
+
+    def test_metrics_close_failure_preserves_original_exception(self):
+        self.metrics.side_effect = [ValueError("original"), {"uptime": 4}]
+        self.connections[0].session.close.side_effect = OSError("fixture-only-do-not-log")
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            with self.assertRaisesRegex(ValueError, "original"):
+                self.client.get_router_metrics()
+        self.assertIsNone(self.client._metrics_connection)
+        self.assertEqual(self.client.get_router_metrics(), {"uptime": 4})
+        self.assertTrue(any("Could not close TR-064 metrics session (OSError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))

@@ -116,7 +116,11 @@ class WlanXmlSecurityTests(unittest.TestCase):
         }])
         self.assertEqual(len(services["WLANConfiguration2"]), 1)
         self.assertEqual(services["WLANConfiguration2"][0]["fields"]["HostName"], "Gerät & Test")
-        self.assertEqual(store.client_values()["router"][MAC]["repeater_tr064_wifi_speed_mbps"], 433)
+        with self.assertLogs(self.raw.__name__, level="DEBUG") as log:
+            self.assertEqual(store.client_values()["router"][MAC]["repeater_tr064_wifi_speed_mbps"], 433)
+        self.assertTrue(any("Cached repeater WLAN device list rejected" in message
+                            for message in log.output))
+        self.assertFalse(any("not allowed" in message for message in log.output))
 
     def test_oversized_download_does_not_break_next_wlan_instance(self):
         connection = Mock()

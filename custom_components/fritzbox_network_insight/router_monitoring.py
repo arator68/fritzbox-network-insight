@@ -5,6 +5,7 @@ No topology, host classification, or device connections are modified.
 """
 from __future__ import annotations
 
+import logging
 from ipaddress import ip_address
 from typing import Any
 from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
@@ -15,6 +16,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .router_device import router_mac
+
+_LOGGER = logging.getLogger(__name__)
 
 # key -> (TR-064 service, action, response key, conversion, unit)
 FIELDS = {
@@ -117,8 +120,9 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
                     result[key] = parsed
             except (FritzAuthorizationError, FritzSecurityError):
                 raise
-            except Exception:
-                pass
+            except Exception as err:
+                _LOGGER.debug("Optional WANPPPConnection/%s unavailable (%s)",
+                              action, type(err).__name__)
     # Reuse only GetStatusInfo responses already queried for uptime.
     # Do not add a FIELDS entry: this is map metadata, not a sensor.
     statuses = set()
