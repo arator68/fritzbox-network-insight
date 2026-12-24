@@ -58,7 +58,8 @@ jobs:
           set -euo pipefail
           version="$(python -c 'import json; print(json.load(open("custom_components/fritzbox_network_insight/manifest.json"))["version"])')"
           if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            python scripts/build_development_release.py --stable --output dist
+            git ls-files -z -- custom_components/fritzbox_network_insight | \
+              python scripts/build_development_release.py --tracked-files-stdin --stable --output dist
             echo "version=$version" >> "$GITHUB_OUTPUT"
           fi
 
@@ -102,7 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          version="$(python scripts/build_development_release.py --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT" --output dist)"
+          version="$(git ls-files -z -- custom_components/fritzbox_network_insight | \
+            python scripts/build_development_release.py --tracked-files-stdin --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT" --output dist)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Package version: $version"
 
@@ -162,7 +164,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          version="$(python scripts/build_development_release.py --stable --output dist)"
+          version="$(git ls-files -z -- custom_components/fritzbox_network_insight | \
+            python scripts/build_development_release.py --tracked-files-stdin --stable --output dist)"
           test "$version" = "$REQUESTED_VERSION"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
