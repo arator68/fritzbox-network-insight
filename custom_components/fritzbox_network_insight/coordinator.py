@@ -21,7 +21,8 @@ from .router_device import router_mac
 from .router_metrics_coordinator import RouterMetricsCoordinator
 from .device_status import DeviceStatusResolver, SnmpResponse
 from .discovery.icmp import IcmpDiscovery
-from .icmp_policy import icmp_selected_devices
+from .icmp_policy import icmp_selected_devices, icmp_priority_settings
+from .priority_icmp import PriorityIcmpMonitor
 from .discovery.port_status import PortStatusMonitor
 from .discovery.port_telemetry import merge_port_telemetry
 from .topology_refresh import TopologyRefresh
@@ -95,6 +96,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._startup_basis_only = False
         self._startup_needs_full_refresh = False
         self._icmp_discovery = IcmpDiscovery(self.refresh_diagnostics)
+        self._priority_icmp_discovery = IcmpDiscovery(self.refresh_diagnostics)
+        self._priority_scan_hosts = None
+        self._priority_icmp_pending = False
+        self.priority_icmp = PriorityIcmpMonitor(hass, entry, self._async_priority_icmp_cycle)
         self._port_status_monitor = PortStatusMonitor(self.refresh_diagnostics)
         self._topology_refresh = TopologyRefresh()
         self.discovery_summary_store = Store(hass, 1, f"{DOMAIN}.discovery_results.{entry.entry_id}")
@@ -443,6 +448,10 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def _icmp_selected(self, hosts):
         return icmp_selected_devices(self.entry.options, hosts)
 
+    def _icmp_probe_selected(self, hosts):
+        # Priority has its own probe budget and clock (including port recovery).
+        return (self._icmp_selected(hosts) | self._port_selected()) - icmp_priority_settings(self.entry.options)[0]
+
     def _port_selected(self):
         values = self.entry.options.get("port_status_devices", [])
         return {mac for mac in values if isinstance(mac, str)} if isinstance(values, list) else set()
@@ -450,8 +459,68 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
     def _apply_device_status(self, hosts) -> None:
         configured = self.entry.options.get("snmp_devices", {})
         self._device_status.apply(hosts, configured if isinstance(configured, dict) else {}, monotonic(),
-                                  icmp_selected=self._icmp_selected(hosts) | self._port_selected(),
+                                  icmp_selected=self._icmp_selected(hosts) | self._port_selected()
+                                  | icmp_priority_settings(self.entry.options)[0],
                                   port_selected=self._port_selected())
+
+    @staticmethod
+    def _priority_target_current(hosts, mac, ip, observed=None):
+        """Reject absent, ambiguous, changed or subsequently contradicted targets."""
+        host = hosts.get(mac, {})
+        if (not ip or host.get("mac") != mac or host.get("ip_address") != ip
+                or sum(row.get("ip_address") == ip for row in hosts.values()) != 1):
+            return False
+        if observed is not None:
+            stamp = host.get("tr064_observed_monotonic")
+            if host.get("active") is False and isinstance(stamp, (int, float)) and stamp >= observed:
+                return False
+            loss = host.get("_port_loss")
+            if isinstance(loss, dict):
+                event = loss.get("loss_monotonic")
+                if isinstance(event, (int, float)) and event >= observed:
+                    return False
+        return True
+
+    async def _async_priority_icmp_cycle(self, devices, interval):
+        """Probe outside the lifecycle lock, using only verified known addresses."""
+        if not self.last_update_success:
+            return
+        hosts = self.data or {}
+        latest = self._priority_scan_hosts if self._priority_scan_hosts is not None else hosts
+        targets = {mac for mac in devices - self.retired_macs
+                   if self._priority_target_current(latest, mac, hosts.get(mac, {}).get("ip_address"))}
+        if not targets:
+            return
+        snapshot = {mac: dict(host) for mac, host in hosts.items()}
+        settings = (devices, interval)
+
+        def publish(mac, response):
+            self._publish_priority_icmp(mac, response, settings)
+
+        await self._priority_icmp_discovery.async_discover(
+            self.hass, snapshot, targets, priority=True, on_response=publish)
+
+    def _publish_priority_icmp(self, mac, response, settings):
+        """Synchronous event-loop publication: no scan, no lifecycle-lock wait."""
+        if (not self.last_update_success or mac in self.retired_macs
+                or icmp_priority_settings(self.entry.options) != settings or mac not in settings[0]):
+            return
+        hosts = self.data or {}
+        latest = self._priority_scan_hosts if self._priority_scan_hosts is not None else hosts
+        if not all(self._priority_target_current(rows, mac, response.ip, response.observed_monotonic)
+                   for rows in (hosts, latest)):
+            return
+        host = hosts[mac]
+        previous = {mac: dict(host)}
+        changed = self._device_status.record_priority_icmp(mac, host, response, monotonic())
+        # A concurrent scan must incorporate even replies received after its
+        # final resolver pass but before cleanup/publishing has completed.
+        self._priority_icmp_pending = True
+        if changed:
+            self.async_update_listeners()
+            configured = self.entry.options.get("snmp_devices", {})
+            self._topology_refresh.record(previous, hosts, self.fdb_observations,
+                configured if isinstance(configured, dict) else {}, monotonic())
 
     def record_switch_monitoring_response(self, mac, target, response: SnmpResponse) -> None:
         """Accept only current switch targets; apply on the normal host refresh."""
@@ -1054,6 +1123,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                                                       "pending": dict(self._missing_devices.counts)})
                 _LOGGER.exception("Automatic device cleanup failed; will retry")
             self.refresh_diagnostics.mark_cycle("publish")
+            if getattr(self, "_priority_icmp_pending", False):
+                self._apply_device_status(indexed)
+                self._priority_icmp_pending = False
             self._publish_connection_views(indexed)
             self.refresh_diagnostics.finish_cycle("success")
             if follow_up:
@@ -1278,6 +1350,9 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         for host in indexed.values():
             host["tr064_observed_at"] = tr064_observed_at
             host["tr064_observed_monotonic"] = tr064_observed_monotonic
+        # Guard priority results against a newer raw host list, even while
+        # slow enrichment is still in progress. Never publish this list early.
+        self._priority_scan_hosts = indexed
         repeater_config = self.entry.options.get("repeater_wlan_diagnostics", {})
         previous_fdb = {switch: list(rows) for switch, rows in self.fdb_observations.items()}
         mesh_nodes = {node["mac"]: node for node in self.mesh_topology.get("nodes", [])}
@@ -1351,7 +1426,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         self._apply_device_status(indexed)
         if not basis_only:
             mark("icmp")
-            selected = self._icmp_selected(indexed) | self._port_selected()
+            selected = self._icmp_probe_selected(indexed)
             if selected:
                 try:
                     responses = await self._icmp_discovery.async_discover(self.hass, indexed, selected)
@@ -1421,7 +1496,8 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         if basis_only:
             # TR-064 may say inactive for a reachable device. Until the selected
             # independent probes run, publish unknown rather than a false offline.
-            selected = self._icmp_selected(indexed) | self._port_selected() | {
+            selected = (self._icmp_selected(indexed) | self._port_selected()
+                        | icmp_priority_settings(self.entry.options)[0]) | {
                 mac for mac, settings in configured.items()
                 if isinstance(settings, dict) and settings.get("enabled", True)
             }

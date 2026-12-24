@@ -377,9 +377,16 @@
       },
       "icmp": {
         "title": "ICMP-Statusprüfung",
-        "description": "Ping-Abfragen ergänzen den Online-Status. Geräte mit aktuellem Online-Nachweis durch FRITZ!Box oder SNMP werden normalerweise übersprungen.\n\n- **Deaktiviert:** Keine allgemeinen ICMP-Statusprüfungen.\n- **Alle bekannten Geräte:** Geeignete bekannte Geräte bei Bedarf automatisch prüfen, auch neu erkannte Geräte.\n- **Nur ausgewählte Geräte:** Die Prüfung auf die gespeicherte MAC-Auswahl beschränken.\n\nEine fehlende Ping-Antwort ist kein Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre eigene ICMP-Wiederherstellungsprüfung.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#icmp-statuspr%C3%BCfung)",
+        "description": "Ping-Abfragen ergänzen den Online-Status. Geräte mit aktuellem Online-Nachweis durch FRITZ!Box oder SNMP werden normalerweise übersprungen.\n\n- **Deaktiviert:** Keine allgemeinen ICMP-Statusprüfungen.\n- **Alle bekannten Geräte:** Geeignete bekannte Geräte bei Bedarf automatisch prüfen, auch neu erkannte Geräte.\n- **Nur ausgewählte Geräte:** Die Prüfung auf die gespeicherte MAC-Auswahl beschränken.\n\nEine fehlende Ping-Antwort ist kein Offline-Nachweis. Die separat aktivierte LAN-Port-Statusprüfung behält ihre eigene ICMP-Wiederherstellungsprüfung.\n\n**Priorisierte Geräte:** Unabhängig vom Prüfmodus werden bis zu acht ausgewählte Geräte auch dann regelmäßig per Ping geprüft, wenn sie online sind. Eine bestätigte Antwort kann den bestehenden Statussensor sofort auf online setzen. Leere Auswahl deaktiviert die priorisierte Prüfung. Fehlende Antworten beweisen weiterhin keinen Offline-Status.\n\n[Weitere Hilfe im Benutzerhandbuch]({help_base_url}CONFIGURATION.de.md#icmp-statuspr%C3%BCfung)",
         "data": {
-          "mode": "Prüfmodus"
+          "mode": "Prüfmodus",
+          "priority_devices": "Priorisierte Geräte",
+          "priority_interval": "Prüfintervall für priorisierte Geräte"
+        },
+        "data_description": {
+          "mode": "Prüfmodus für die allgemeinen Ping-Abfragen.",
+          "priority_devices": "Unabhängige Auswahl anhand der MAC-Adresse (maximal acht Geräte).",
+          "priority_interval": "Zeit zwischen Prüfrunden. Die allgemeine Prüfung bleibt unverändert."
         }
       },
       "port_status": {
@@ -439,7 +446,9 @@
       "snmp_timeout": "Keine SNMP-Antwort.",
       "snmp_protocol_error": "SNMP-Protokoll- oder lokaler Bibliotheksfehler.",
       "snmp_busy": "SNMP ist belegt oder eine Topologieabfrage hat Vorrang. Bitte erneut versuchen.",
-      "snmp_target_changed": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen."
+      "snmp_target_changed": "Gerät oder SNMP-Konfiguration wurde geändert oder ist nicht mehr verfügbar. Bitte erneut auswählen.",
+      "icmp_priority_limit": "Wähle maximal acht priorisierte Geräte.",
+      "icmp_priority_interval": "Wähle ein gültiges Prüfintervall."
     },
     "abort": {
       "no_devices": "Keine Geräte verfügbar."
@@ -483,6 +492,14 @@
         "disable": "Deaktivieren",
         "remove": "Entfernen",
         "back": "Zurück"
+      }
+    },
+    "icmp_priority_interval": {
+      "options": {
+        "2": "2 Sekunden",
+        "5": "5 Sekunden (Standard)",
+        "10": "10 Sekunden",
+        "15": "15 Sekunden"
       }
     }
   },

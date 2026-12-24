@@ -36,7 +36,8 @@ class RuntimeTests(unittest.TestCase):
         ns = {"HomeAssistant": object, "ConfigEntry": object}
         exec(compile(ast.fix_missing_locations(wrapper), "<listener>", "exec"), ns)
         coordinator = SimpleNamespace(_snmp_last_attempt=123, snmp_dispatch=Mock(),
-                                      repeater_auth=SimpleNamespace(async_sync=AsyncMock()))
+                                      repeater_auth=SimpleNamespace(async_sync=AsyncMock()),
+                                      priority_icmp=SimpleNamespace(async_configure=AsyncMock()))
         reload = AsyncMock()
         schedule = Mock()
         hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload, async_schedule_reload=schedule))
@@ -49,6 +50,10 @@ class RuntimeTests(unittest.TestCase):
         entry.options = {**entry.options, "icmp_devices":["AA:BB:CC:DD:EE:FF"]}
         asyncio.run(callback(hass, entry))
         reload.assert_not_awaited()
+        entry.options = {**entry.options, "icmp_priority_devices":["AA:BB:CC:DD:EE:FF"], "icmp_priority_interval":2}
+        asyncio.run(callback(hass, entry))
+        reload.assert_not_awaited()
+        coordinator.priority_icmp.async_configure.assert_awaited_once_with()
         entry.options = {**entry.options, "repeaters":{"host":{}}}
         asyncio.run(callback(hass, entry))
         reload.assert_awaited_once_with("entry")
