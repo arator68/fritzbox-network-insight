@@ -1,5 +1,6 @@
 """Tests for optional router metrics without a Home Assistant runtime."""
 import ast
+import logging
 import unittest
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ NODES = [node for node in TREE.body if isinstance(node, (ast.FunctionDef, ast.As
 FritzAuthorizationError = type("FritzAuthorizationError", (Exception,), {})
 FritzSecurityError = type("FritzSecurityError", (Exception,), {})
 SCOPE = {"Any": Any, "ip_address": __import__("ipaddress").ip_address,
+          "logging": logging, "__name__": __name__,
          "FritzAuthorizationError": FritzAuthorizationError,
          "FritzSecurityError": FritzSecurityError}
 exec(compile(ast.Module(body=NODES, type_ignores=[]), str(SOURCE), "exec"), SCOPE)
@@ -51,6 +53,17 @@ class RouterMonitoringTests(unittest.TestCase):
 
     def test_unsupported_actions_create_no_values(self):
         self.assertEqual(read_router_metrics(FakeConnection({})), {})
+
+    def test_ppp_fallback_error_is_debug_only_and_preserves_other_metrics(self):
+        connection = FakeConnection({
+            ("WANPPPConnection", "GetExternalIPAddress"): RuntimeError("fixture-only-do-not-log"),
+            ("WANPPPConnection", "GetStatusInfo"): {"NewUptime": 123},
+        })
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            self.assertEqual(read_router_metrics(connection), {"uptime": 123})
+        self.assertTrue(any("WANPPPConnection/GetExternalIPAddress unavailable (RuntimeError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
 
     def test_valid_zero_and_positive_values(self):
         connection = FakeConnection({
