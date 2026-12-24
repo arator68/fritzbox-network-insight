@@ -252,6 +252,120 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertEqual(model.select_wlan_signal(weak, wlan["metadata"], self.hosts,
                          self.mesh, now=now)["quality"], "poor")
 
+    def _mesh_zero_fixture(self):
+        now = datetime.now(timezone.utc)
+        self.hosts[A]["ip_address"] = "192.0.2.30"
+        details = self.details[W] = DeviceDetails(W)
+        details.add("mesh_reported_link", {"peer_mac": A, "link_type": "WLAN",
+                    "link_state": "CONNECTED"}, source="avm_mesh")
+        tr_stamp = (now - timedelta(seconds=120)).isoformat()
+        mesh_stamp = (now - timedelta(seconds=130)).isoformat()
+        for field, value in (("wifi_signal_strength", 0), ("wifi_speed_mbps", 0)):
+            details.add(field, value, source="tr064_wlan_configuration_1", observed_at=tr_stamp)
+        for field, value in (
+            ("wifi_mesh_signal_rx_raw", -46), ("mesh_rx_rcpi_raw", -46),
+            ("mesh_tx_rcpi_raw", 255), ("wifi_rate_rx_mbps", 0), ("wifi_rate_tx_mbps", 72),
+            ("peer_node_uid", "ap-node"),
+            ("mesh_connected_ap_interface_mac", ALIAS),
+            ("mesh_connected_ap_interface_ref_matches_link", True),
+            ("mesh_connected_ap_interface_type", "WLAN"),
+        ):
+            details.add(field, value, source="avm_mesh_radio", observed_at=mesh_stamp)
+        views = PublishedWlanViews()
+        views.publish(self.hosts, self.details, self.mesh)
+        return now, views.view(W)
+
+    def test_unconfirmed_master_zero_uses_verified_current_mesh_sample(self):
+        health = importlib.import_module(PKG + ".network_health_view")
+        now, wlan = self._mesh_zero_fixture()
+        before = deepcopy(wlan)
+        signal = model.select_wlan_signal(wlan["rows"], wlan["metadata"],
+                                          self.hosts, self.mesh, now=now)
+        node = next(n for n in self.view()["nodes"] if n["id"] == W)
+        self.assertEqual(node["signal"], signal)
+        self.assertEqual(signal["bars"], 4)
+        self.assertEqual(signal["quality"], "good")
+        self.assertTrue(signal["derived_grade"])
+        self.assertEqual(signal["observation"]["source"], "avm_mesh_radio")
+        self.assertEqual(signal["observation"]["value"], -46)
+        self.assertEqual(node["peer"]["mac"], A)
+        self.assertEqual(wlan["metrics"]["signal_strength"]["value"], -46)
+        result = health.build_health_view(self.hosts, {}, {W: signal},
+                                          router=R, scan_ok=True, enabled_snmp=set())
+        self.assertEqual(result["wlan"]["measured"], 1)
+        self.assertEqual(result["wlan"]["poor"], 0)
+        self.assertEqual(wlan, before)
+
+    def test_verified_mesh_fallback_preserves_confirmed_tr064_priority(self):
+        now, wlan = self._mesh_zero_fixture()
+        for source, field, speed in (
+            ("tr064_wlan_configuration_1", "wifi_signal_strength", "wifi_speed_mbps"),
+            ("tr064_repeater:192.0.2.30", "repeater_tr064_wifi_signal_strength",
+             "repeater_tr064_wifi_speed_mbps"),
+        ):
+            for strength, rate, expected in ((30, 0, 30), (0, 6, 0), (0, 0, -46)):
+                with self.subTest(source=source, strength=strength, rate=rate):
+                    rows = [r for r in wlan["rows"] if r["source"] == "avm_mesh_radio"]
+                    rows += [
+                        {"field": name, "value": value, "source": source,
+                         "observed_at": now.isoformat()}
+                        for name, value in ((field, strength), (speed, rate))
+                    ]
+                    signal = model.select_wlan_signal(rows, wlan["metadata"],
+                                                      self.hosts, self.mesh, now=now)
+                    self.assertEqual(signal["observation"]["value"], expected)
+                    self.assertEqual(signal["derived_grade"], expected == -46)
+        stale = [*wlan["rows"], {
+            "field": "repeater_tr064_wifi_signal_strength", "value": 0,
+            "source": "tr064_repeater:192.0.2.30",
+            "observed_at": (now - timedelta(seconds=661)).isoformat(),
+        }]
+        self.assertIsNone(model.select_wlan_signal(stale, wlan["metadata"],
+                          self.hosts, self.mesh, now=now))
+
+    def test_unconfirmed_zero_rejects_unverified_mesh_fallback(self):
+        now, wlan = self._mesh_zero_fixture()
+        rows = wlan["rows"]
+        def replace(field, **updates):
+            return [{**row, **updates} if row["field"] == field else row for row in rows]
+
+        def without(field):
+            return [row for row in rows if row["field"] != field]
+
+        cases = {
+            "other radio": replace("mesh_connected_ap_interface_mac", value=S),
+            "missing radio": without("mesh_connected_ap_interface_mac"),
+            "missing link reference": without("mesh_connected_ap_interface_ref_matches_link"),
+            "mismatched link reference": replace("mesh_connected_ap_interface_ref_matches_link", value=False),
+            "wrong medium": replace("mesh_connected_ap_interface_type", value="LAN"),
+            "different read": replace("mesh_connected_ap_interface_mac", observed_at=now.isoformat()),
+            "invalid timestamp": replace("mesh_connected_ap_interface_mac", observed_at="invalid"),
+            "naive timestamp": replace("mesh_connected_ap_interface_mac",
+                                       observed_at=now.replace(tzinfo=None).isoformat()),
+            "wrong source": replace("mesh_connected_ap_interface_mac", source="other"),
+            "conflicting RX": replace("mesh_rx_rcpi_raw", value=-80),
+            "invalid RX": replace("mesh_rx_rcpi_raw", value=255),
+            "missing RX": [row for row in rows if row["field"] not in
+                           ("mesh_rx_rcpi_raw", "wifi_mesh_signal_rx_raw")],
+            "ambiguous radio": [*rows, *[
+                {**row, "value": S} for row in rows
+                if row["field"] == "mesh_connected_ap_interface_mac"
+            ]],
+            "future sample": [{**row, "observed_at": (now + timedelta(seconds=1)).isoformat()}
+                              if row["source"] == "avm_mesh_radio" else row for row in rows],
+            "stale sample": [{**row, "observed_at": (now - timedelta(seconds=661)).isoformat()}
+                              if row["source"] == "avm_mesh_radio" else row for row in rows],
+        }
+        for label, rejected in cases.items():
+            with self.subTest(label=label):
+                self.assertIsNone(model.select_wlan_signal(rejected, wlan["metadata"],
+                                  self.hosts, self.mesh, now=now))
+        self.assertIsNone(model.select_wlan_signal(rows, wlan["metadata"],
+                          self.hosts, {"aliases": {}}, now=now))
+        ambiguous = dict(self.hosts, **{S: dict(self.hosts[S], ip_address="192.0.2.30")})
+        self.assertIsNone(model.select_wlan_signal(rows, wlan["metadata"],
+                          ambiguous, self.mesh, now=now))
+
     def test_peer_source_index_preserves_unique_ip_and_exact_host_keys(self):
         hosts = {
             A: {"ip_address": "192.0.2.30"},

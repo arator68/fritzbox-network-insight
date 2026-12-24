@@ -54,6 +54,8 @@ def _signal(rows):
 # Repeater polling is normally every 300 seconds. Allow one missed cycle
 # and a host scan; never use an indefinitely retained repeater snapshot.
 REPEATER_SIGNAL_MAX_AGE = 660
+# Mesh observations must also be recent; retained snapshots are not live data.
+MESH_SIGNAL_MAX_AGE = 660
 
 
 def build_wlan_peer_sources(hosts):
@@ -75,23 +77,87 @@ def build_wlan_peer_sources(hosts):
             if owners[address] == [mac]}
 
 
+def _verified_mesh_signal(rows, canonical, aliases, now):
+    """Classify only the latest unambiguous Mesh sample for the selected AP."""
+    samples = defaultdict(list)
+    for row in rows:
+        if row.get("source") != "avm_mesh_radio":
+            continue
+        try:
+            stamp = datetime.fromisoformat(row.get("observed_at"))
+            if stamp.utcoffset() is None:
+                return None
+        except (TypeError, ValueError):
+            return None
+        samples[stamp].append(row)
+    if not samples:
+        return None
+    latest = max(samples)
+    if not 0 <= (now - latest).total_seconds() <= MESH_SIGNAL_MAX_AGE:
+        return None
+    sample = samples[latest]
+    radios = {normalize_mac(row.get("value")) for row in sample
+              if row.get("field") == "mesh_connected_ap_interface_mac"}
+    if len(radios) != 1 or None in radios:
+        return None
+    radio = next(iter(radios))
+    if normalize_mac(aliases.get(radio, radio)) != canonical:
+        return None
+    for field, expected in (
+        ("mesh_connected_ap_interface_ref_matches_link", True),
+        ("mesh_connected_ap_interface_type", "WLAN"),
+    ):
+        values = [row.get("value") for row in sample if row.get("field") == field]
+        if not values or any(type(value) is not type(expected) or value != expected
+                             for value in values):
+            return None
+    owners = [row.get("value") for row in sample if row.get("field") == "peer_node_uid"]
+    if owners and any(owner != owners[0] for owner in owners):
+        return None
+    signals = [row for row in sample
+               if row.get("field") in ("wifi_mesh_signal_rx_raw", "mesh_rx_rcpi_raw")]
+    if not signals:
+        return None
+    # The two raw RX fields describe the same reading. Do not select one
+    # from conflicting or invalid observations in a flattened snapshot.
+    values = [row.get("value") for row in signals]
+    if any(type(value) not in (int, float) or not isfinite(value)
+           or not -120 <= value < 0 or value != values[0] for value in values):
+        return None
+    return _signal(signals)
+
+
+def _assess_with_mesh_fallback(rows, mesh_rows, canonical, aliases, now):
+    signal = assess_wlan_signal(rows, _signal)
+    if signal is not None:
+        return signal
+    rejected = _signal(rows)
+    if (rejected is None or rejected["derived_grade"]
+            or rejected["observation"]["value"] != 0):
+        return None
+    # Only an unconfirmed zero can be replaced, and only by a recent,
+    # independently verified reading of the same connected AP.
+    return _verified_mesh_signal(mesh_rows, canonical, aliases, now)
+
+
 def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None, peer_sources=None):
     """Use a verified Mesh peer's current TR-064 sample when available.
 
     Resolve only explicit MAC aliases and a unique current IP. Never pick
     the strongest signal, infer an AP from a name, or overwrite raw rows.
-    Preserve the existing guarded classifier when no matched source exists.
+    Only an unconfirmed zero permits a verified, current Mesh fallback.
     """
     peer = metadata.get("peer") or {}
     if peer.get("source") == "avm_mesh":
         raw = normalize_mac(peer.get("peer_mac"))
-        canonical = normalize_mac((mesh.get("aliases") or {}).get(raw, raw))
+        aliases = mesh.get("aliases") or {}
+        canonical = normalize_mac(aliases.get(raw, raw))
         sources = peer_sources if peer_sources is not None else build_wlan_peer_sources(hosts)
         source = sources.get(canonical)
         if source is not None:
+            current = now or datetime.now(timezone.utc)
             matched = [row for row in rows if row.get("source") == source]
             if matched:
-                current = now or datetime.now(timezone.utc)
                 fresh = []
                 for row in matched:
                     try:
@@ -102,11 +168,12 @@ def select_wlan_signal(rows, metadata, hosts, mesh, *, now=None, peer_sources=No
                         continue
                 # A zero with no same-read positive rate is unknown.
                 # Never replace it with an older or unrelated AP value.
-                return assess_wlan_signal(fresh, _signal)
+                return _assess_with_mesh_fallback(fresh, rows, canonical, aliases, current)
             # With a known peer, do not promote another addressed
             # repeater's measurement when this peer has no sample.
             rows = [row for row in rows
                     if not str(row.get("source") or "").startswith("tr064_repeater:")]
+            return _assess_with_mesh_fallback(rows, rows, canonical, aliases, current)
     return assess_wlan_signal(rows, _signal)
 
 
