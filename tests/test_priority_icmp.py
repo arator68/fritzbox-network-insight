@@ -2,7 +2,6 @@
 import asyncio
 import ast
 import importlib
-import logging
 import sys
 import types
 import unittest
@@ -152,24 +151,58 @@ class PriorityMonitorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args for call in sleep.await_args_list], [(4,), (4,)])
 
 
-def extracted_coordinator():
-    tree = ast.parse((ROOT / "coordinator.py").read_text())
-    cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
-               and node.name == "FritzBoxDataUpdateCoordinator")
-    names = {"_priority_target_current","_async_priority_icmp_cycle","_publish_priority_icmp",
-             "_apply_device_status","_icmp_selected","_port_selected"}
-    cls.body = [node for node in cls.body if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef))
-                and node.name in names]
-    cls.bases = []
-    ns = {"icmp_priority_settings":policy.icmp_priority_settings,
-          "icmp_selected_devices":policy.icmp_selected_devices,"monotonic":lambda:1000}
-    exec(compile(ast.Module(body=[cls],type_ignores=[]),"<priority coordinator>","exec"),ns)
-    return ns[cls.name]()
+class StubCoordinator:
+    @classmethod
+    def __class_getitem__(cls, _item):
+        return cls
+
+
+class StubConfigFlow:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__()
+
+
+def import_with_stubbed_dependencies(filename, *, real_dependencies, replacements):
+    """Import the production module normally, substituting only unused dependencies.
+
+    HA and protocol libraries are intentionally not installed by the unit-test
+    workflow. Explicitly supply the collaborators exercised by these tests and
+    stub import-only collaborators; no extracted or generated code is executed.
+    """
+    name = PACKAGE + "." + filename.removesuffix(".py") + "_priority_test"
+    spec = importlib.util.spec_from_file_location(name, ROOT / filename)
+    tested = importlib.util.module_from_spec(spec)
+    stubs = {}
+    tree = ast.parse((ROOT / filename).read_text())
+    for imported in (item for item in tree.body if isinstance(item, ast.ImportFrom)):
+        package = importlib.util.resolve_name("." * imported.level + (imported.module or ""), PACKAGE) if imported.level else imported.module
+        if package in real_dependencies:
+            continue
+        if not imported.level and not package.startswith(("homeassistant", "fritzconnection")):
+            continue
+        stub = stubs.setdefault(package, types.ModuleType(package))
+        for symbol in imported.names:
+            setattr(stub, symbol.name, replacements.get((package, symbol.name), Mock(name=symbol.name)))
+    stubs.update({module_name: module for module_name, module in replacements.items()
+                  if isinstance(module_name, str)})
+    with patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(tested)
+    return tested
+
+
+def imported_coordinator():
+    tested = import_with_stubbed_dependencies("coordinator.py",
+        real_dependencies={PACKAGE+".icmp_policy",PACKAGE+".device_status",
+                           PACKAGE+".priority_icmp",PACKAGE+".discovery.icmp"},
+        replacements={("homeassistant.helpers.update_coordinator","DataUpdateCoordinator"):StubCoordinator})
+    tested.monotonic=lambda: 1000
+    return tested, tested.FritzBoxDataUpdateCoordinator.__new__(tested.FritzBoxDataUpdateCoordinator)
 
 
 class PriorityPublicationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        c = self.c = extracted_coordinator()
+        self.module, self.c = imported_coordinator()
+        c = self.c
         c.entry = NS(options={"icmp_mode":"off","icmp_priority_devices":[MAC],"icmp_priority_interval":5})
         c.data = {MAC:host(tr064_observed_monotonic=990),OTHER:host(OTHER,"192.168.1.11")}
         c._priority_scan_hosts = None
@@ -269,15 +302,8 @@ class PriorityPublicationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(indexed[MAC]["status_active"])
             c._publish_priority_icmp(MAC,self.reply,self.settings)
             self.assertTrue(c.data[MAC]["status_active"])
-        tree=ast.parse((ROOT/"coordinator.py").read_text())
-        cls=next(n for n in tree.body if isinstance(n,ast.ClassDef)
-                 and n.name=="FritzBoxDataUpdateCoordinator")
-        fn=next(n for n in cls.body if isinstance(n,ast.AsyncFunctionDef)
-                and n.name=="_async_update_data")
-        ns={"async_cleanup_missing_devices":cleanup,"_LOGGER":logging.getLogger(__name__),
-            "Any":object}
-        exec(compile(ast.Module(body=[fn],type_ignores=[]),"<normal scan>","exec"),ns)
-        result=await ns[fn.name](c)
+        with patch.object(self.module,"async_cleanup_missing_devices",cleanup):
+            result=await c._async_update_data()
         self.assertTrue(result[MAC]["status_active"])
         self.assertEqual(result[MAC]["status_source"],"icmp")
         self.assertFalse(result[MAC]["active"])
@@ -307,18 +333,18 @@ class PriorityPublicationTests(unittest.IsolatedAsyncioTestCase):
 
 class PriorityFlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        tree=ast.parse((ROOT/"config_flow.py").read_text())
-        cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=="SnmpOptionsFlow")
-        cls.body=[n for n in cls.body if isinstance(n,ast.AsyncFunctionDef)
-                  and n.name in {"async_step_icmp","async_step_icmp_devices"}]
-        cls.bases=[]
-        help_module = importlib.import_module(PACKAGE+".configuration_help")
-        ns={**vars(policy),"vol":NS(Schema=lambda x:x,Required=lambda key,**kwargs:key),
-            "selector":NS(SelectSelector=lambda x:x,SelectSelectorConfig=lambda **kwargs:kwargs,
-                          SelectSelectorMode=NS(LIST="list",DROPDOWN="dropdown")),
-            "show_help_form":help_module.show_help_form}
-        exec(compile(ast.Module(body=[cls],type_ignores=[]),"<priority flow>","exec"),ns)
-        self.flow=ns[cls.name]()
+        vol=types.ModuleType("voluptuous")
+        vol.Schema=lambda x:x
+        vol.Required=lambda key,**kwargs:key
+        selector=NS(SelectSelector=lambda x:x,SelectSelectorConfig=lambda **kwargs:kwargs,
+                    SelectSelectorMode=NS(LIST="list",DROPDOWN="dropdown"))
+        config_entries=NS(ConfigFlow=StubConfigFlow,OptionsFlow=object)
+        tested=import_with_stubbed_dependencies("config_flow.py",
+            real_dependencies={PACKAGE+".icmp_policy",PACKAGE+".configuration_help"},
+            replacements={"voluptuous":vol,("homeassistant","config_entries"):config_entries,
+                ("homeassistant.helpers","selector"):selector,
+                (PACKAGE+".const","DOMAIN"):"fritzbox_network_insight"})
+        self.flow=tested.SnmpOptionsFlow()
         self.flow.config_entry=NS(options={"icmp_mode":"all","icmp_devices":[OTHER],"other":"keep"})
         self.flow._snmp_hosts=lambda:{MAC:host(name="Phone"),OTHER:host(OTHER,"192.168.1.11",name="NAS")}
         self.flow.async_show_form=Mock(side_effect=lambda **kwargs:kwargs)
