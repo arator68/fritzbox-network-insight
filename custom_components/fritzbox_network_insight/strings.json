@@ -377,9 +377,16 @@
       },
       "icmp": {
         "title": "ICMP presence checks",
-        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
+        "description": "Ping queries supplement online status. Devices with current FRITZ!Box or SNMP online evidence are normally skipped.\n\n- **Disabled:** no general ICMP presence checks.\n- **All known devices:** automatically check eligible known devices as needed, including newly discovered devices.\n- **Selected devices only:** limit checks to the saved MAC selection.\n\nA missing ping reply is not proof of being offline. Separately enabled LAN port presence monitoring retains its own ICMP recovery checks.\n\n**Prioritized devices:** Independently of the check mode, up to eight selected devices are pinged regularly, even when online. A verified reply can immediately set the existing status sensor online. An empty selection disables priority checks. Missing replies still do not prove offline status.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
         "data": {
-          "mode": "Check mode"
+          "mode": "Check mode",
+          "priority_devices": "Prioritized devices",
+          "priority_interval": "Priority check interval"
+        },
+        "data_description": {
+          "mode": "Mode for general ping checks.",
+          "priority_devices": "Independent MAC-based selection (up to eight devices).",
+          "priority_interval": "Time between probe rounds. General checks remain unchanged."
         }
       },
       "port_status": {
@@ -439,7 +446,9 @@
       "snmp_timeout": "No SNMP response.",
       "snmp_protocol_error": "SNMP protocol or local library error.",
       "snmp_busy": "SNMP is busy or a topology refresh has priority. Please try again.",
-      "snmp_target_changed": "The device or SNMP configuration has changed or is no longer available. Please select it again."
+      "snmp_target_changed": "The device or SNMP configuration has changed or is no longer available. Please select it again.",
+      "icmp_priority_limit": "Select no more than eight prioritized devices.",
+      "icmp_priority_interval": "Select a valid check interval."
     },
     "abort": {
       "no_devices": "No devices available."
@@ -483,6 +492,14 @@
         "disable": "Disable",
         "remove": "Remove",
         "back": "Back"
+      }
+    },
+    "icmp_priority_interval": {
+      "options": {
+        "2": "2 seconds",
+        "5": "5 seconds (default)",
+        "10": "10 seconds",
+        "15": "15 seconds"
       }
     }
   },

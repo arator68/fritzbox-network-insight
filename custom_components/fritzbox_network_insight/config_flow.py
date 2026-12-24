@@ -13,7 +13,10 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 from .configuration_help import show_help_form
-from .icmp_policy import ICMP_MODES, icmp_configured_devices, icmp_mode
+from .icmp_policy import (
+    ICMP_MODES, icmp_configured_devices, icmp_mode, icmp_priority_settings,
+    PRIORITY_INTERVALS, MAX_PRIORITY_DEVICES,
+)
 from .discovery.snmp import async_test_connection
 from .discovery.snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
 from .snmp_scheduler import Kind
@@ -179,34 +182,60 @@ class SnmpOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_icmp(self, user_input=None):
-        """Configure the general ICMP presence-check policy."""
+        """Configure independent priority targets alongside the existing general policy."""
+        hosts = self._snmp_hosts()
+        current, interval = icmp_priority_settings(self.config_entry.options)
+        choices = sorted(set(hosts) | current)
+        mode = icmp_mode(self.config_entry.options)
+        devices = sorted(current)
+        errors = {}
         if user_input is not None:
             mode = user_input["mode"]
-            if mode == "selected":
-                return await self.async_step_icmp_devices()
-            if mode in ICMP_MODES:
-                return self.async_create_entry(
-                    title="", data={**self.config_entry.options, "icmp_mode": mode})
+            devices = sorted(set(user_input.get("priority_devices", devices)) & set(choices))
+            requested_interval = str(user_input.get("priority_interval", interval))
+            if len(devices) > MAX_PRIORITY_DEVICES:
+                errors["priority_devices"] = "icmp_priority_limit"
+            if requested_interval not in PRIORITY_INTERVALS:
+                errors["priority_interval"] = "icmp_priority_interval"
+            else:
+                interval = int(requested_interval)
+            if not errors and mode in ICMP_MODES:
+                options = {**self.config_entry.options, "icmp_mode": mode,
+                           "icmp_priority_devices": devices, "icmp_priority_interval": interval}
+                if mode == "selected":
+                    self._icmp_pending_options = options
+                    return await self.async_step_icmp_devices()
+                return self.async_create_entry(title="", data=options)
         return show_help_form(self,
             step_id="icmp",
             data_schema=vol.Schema({
-                vol.Required("mode", default=icmp_mode(self.config_entry.options)):
+                vol.Required("mode", default=mode):
                     selector.SelectSelector(selector.SelectSelectorConfig(
                         options=list(ICMP_MODES),
                         translation_key="icmp_mode",
                         mode=selector.SelectSelectorMode.LIST)),
-            }),
+                vol.Required("priority_devices", default=devices):
+                    selector.SelectSelector(selector.SelectSelectorConfig(
+                        options=[{"value": mac, "label": f"{hosts.get(mac, {}).get('name') or mac} ({mac})"}
+                                 for mac in choices],
+                        multiple=True, mode=selector.SelectSelectorMode.DROPDOWN)),
+                vol.Required("priority_interval", default=str(interval)):
+                    selector.SelectSelector(selector.SelectSelectorConfig(
+                        options=list(PRIORITY_INTERVALS), translation_key="icmp_priority_interval",
+                        mode=selector.SelectSelectorMode.DROPDOWN)),
+            }), errors=errors,
         )
 
     async def async_step_icmp_devices(self, user_input=None):
-        """Edit the saved selection without changing the general mode until saved."""
+        """Keep both selections independent; save the two-step form atomically."""
         hosts = self._snmp_hosts()
         current = icmp_configured_devices(self.config_entry.options)
         choices = sorted(set(hosts) | current)
         if user_input is not None:
             devices = sorted(set(user_input.get("devices", [])) & set(choices))
+            pending = getattr(self, "_icmp_pending_options", self.config_entry.options)
             return self.async_create_entry(title="", data={
-                **self.config_entry.options, "icmp_mode": "selected", "icmp_devices": devices,
+                **pending, "icmp_mode": "selected", "icmp_devices": devices,
             })
         return show_help_form(self,
             step_id="icmp_devices",

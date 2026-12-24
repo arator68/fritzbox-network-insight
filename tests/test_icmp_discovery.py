@@ -211,8 +211,9 @@ class IcmpPolicyTests(unittest.TestCase):
         cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
                    and n.name == "FritzBoxDataUpdateCoordinator")
         methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)
-                   and n.name in {"_icmp_selected", "_port_selected", "_apply_device_status"}]
-        ns = {"icmp_selected_devices": policy.icmp_selected_devices, "monotonic": lambda: 1000}
+                   and n.name in {"_icmp_selected", "_icmp_probe_selected", "_port_selected", "_apply_device_status"}]
+        ns = {"icmp_selected_devices": policy.icmp_selected_devices,
+              "icmp_priority_settings": policy.icmp_priority_settings, "monotonic": lambda: 1000}
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<coordinator policy>", "exec"), ns)
         coordinator = type("Coordinator", (), {n.name: ns[n.name] for n in methods})()
         coordinator.entry = SimpleNamespace(options={"icmp_mode": "all", "port_status_devices": [OTHER]})
@@ -222,9 +223,16 @@ class IcmpPolicyTests(unittest.TestCase):
         coordinator.entry.options["icmp_mode"] = "off"
         coordinator._apply_device_status(self.hosts)
         self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {OTHER})
+        coordinator.entry.options["icmp_priority_devices"] = [MAC, OTHER]
+        coordinator._apply_device_status(self.hosts)
+        self.assertEqual(coordinator._device_status.apply.call_args.kwargs["icmp_selected"], {MAC, OTHER})
+        self.assertEqual(coordinator._icmp_probe_selected(self.hosts), set())
+        coordinator.entry.options["icmp_mode"] = "all"
+        coordinator.entry.options["icmp_priority_devices"] = [OTHER]
+        self.assertEqual(coordinator._icmp_probe_selected(self.hosts), {MAC})
         scan = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_collect_data")
         self.assertTrue(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                            and n.func.attr == "_icmp_selected" and len(n.args) == 1
+                            and n.func.attr == "_icmp_probe_selected" and len(n.args) == 1
                             and isinstance(n.args[0], ast.Name) and n.args[0].id == "indexed"
                             for n in ast.walk(scan)))
 
@@ -238,24 +246,27 @@ class IcmpSelectorTranslationTests(unittest.TestCase):
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                    and node.name == "SnmpOptionsFlow")
         methods = {node.name: node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)}
-        expected = {
-            "async_step_init": ("options_section",
-                                ["repeaters", "snmp", "icmp", "port_status", "fritzbox"]),
-            "async_step_icmp": ("icmp_mode", list(policy.ICMP_MODES)),
-        }
-        for method, (key, options) in expected.items():
+        expected = [
+            ("async_step_init", "options_section", ["repeaters", "snmp", "icmp", "port_status", "fritzbox"]),
+            ("async_step_icmp", "icmp_mode", list(policy.ICMP_MODES)),
+            ("async_step_icmp", "icmp_priority_interval", list(policy.PRIORITY_INTERVALS)),
+        ]
+        for method, key, options in expected:
             with self.subTest(method=method):
                 node = methods[method]
                 configs = [call for call in ast.walk(node) if isinstance(call, ast.Call)
                            and isinstance(call.func, ast.Attribute)
-                           and call.func.attr == "SelectSelectorConfig"]
+                           and call.func.attr == "SelectSelectorConfig"
+                           and any(kw.arg == "translation_key" and isinstance(kw.value, ast.Constant)
+                                   and kw.value.value == key for kw in call.keywords)]
                 self.assertEqual(len(configs), 1)
                 keywords = {kw.arg: kw.value for kw in configs[0].keywords}
                 self.assertEqual(ast.literal_eval(keywords["translation_key"]), key)
                 actual = keywords["options"]
                 if isinstance(actual, ast.Call):
-                    self.assertEqual(ast.unparse(actual), "list(ICMP_MODES)")
-                    self.assertEqual(options, list(policy.ICMP_MODES))
+                    expected_name = "ICMP_MODES" if key == "icmp_mode" else "PRIORITY_INTERVALS"
+                    self.assertEqual(ast.unparse(actual), f"list({expected_name})")
+                    self.assertEqual(options, list(getattr(policy, expected_name)))
                 else:
                     self.assertEqual(ast.literal_eval(actual), options)
                 self.assertFalse(any(isinstance(call, ast.Attribute) and call.attr == "_label"
