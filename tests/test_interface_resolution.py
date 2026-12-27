@@ -47,7 +47,11 @@ class InterfaceResolutionTests(unittest.TestCase):
         return self.hosts[CLIENT]
 
     def test_corrected_client_and_source(self):
+        self.hosts[CLIENT]["_port_loss"] = {"switch_mac": SWITCH}
+        self.hosts[CLIENT]["switch_port_observations"] = [{"switch_mac": SWITCH}]
         host = self.apply()
+        self.assertNotIn("_port_loss", host)
+        self.assertNotIn("switch_port_observations", host)
         self.assertEqual(host["interface_type"], "802.11")
         self.assertEqual(host["interface_type_source"], "avm_mesh")
         self.assertEqual(host["tr064_interface_type"], "Ethernet")

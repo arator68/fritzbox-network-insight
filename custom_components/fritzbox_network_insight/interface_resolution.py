@@ -70,6 +70,7 @@ def resolve_host_interfaces(hosts, mesh, observed_at, *, now=None):
         canonical = aliases.get(mac, mac)
         role = str(nodes.get(canonical, {}).get("mesh_role") or host.get("mesh_role") or "").lower()
         if (host.get("active") is not True
+                or canonical != mac
                 or role in {"master", "slave"}
                 or host.get("device_type") in INFRASTRUCTURE
                 or str(raw or "").strip().lower() in WLAN_TYPES
@@ -79,3 +80,7 @@ def resolve_host_interfaces(hosts, mesh, observed_at, *, now=None):
         host["interface_type"] = "802.11"
         host["interface_type_source"] = "avm_mesh"
         host["interface_type_observed_at"] = observed_at
+        # A newly refreshed mesh may correct this host after live port
+        # monitoring ran. Do not retain wired endpoint or loss diagnostics.
+        host.pop("_port_loss", None)
+        host.pop("switch_port_observations", None)
