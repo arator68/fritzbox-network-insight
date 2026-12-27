@@ -106,6 +106,11 @@ def details_from_host(host: Mapping[str, Any]) -> DeviceDetails:
         value = host.get(key)
         if key == "active" and value is not None:
             details.add("online", value, source="tr064")
+        elif key == "interface_type" and host.get("interface_type_source") == "avm_mesh":
+            details.add(key, value, source="avm_mesh",
+                        observed_at=host.get("interface_type_observed_at"))
+            details.add("tr064_interface_type", host.get("tr064_interface_type"),
+                        source="tr064", observed_at=host.get("tr064_observed_at"))
         elif key in {"mesh_role", "mesh_node_uid"}:
             details.add(key, value, source="avm_mesh")
         elif key in {"device_type", "device_type_source", "device_type_confidence"}:
@@ -118,6 +123,11 @@ def details_from_host(host: Mapping[str, Any]) -> DeviceDetails:
     if isinstance(raw, Mapping):
         for raw_key, semantic_key in TR064_RAW_FIELDS.items():
             if raw_key in raw:
+                if raw_key == "InterfaceType" and host.get("interface_type_source") == "avm_mesh":
+                    # Raw host-list transport is not endpoint access.
+                    if not details.available("tr064_interface_type"):
+                        details.add("tr064_interface_type", raw[raw_key], source="tr064")
+                    continue
                 details.add(semantic_key, raw[raw_key], source="tr064")
     if isinstance(raw, Mapping) and "X_AVM-DE_Port" in raw:
         details.add("tr064_host_port", raw["X_AVM-DE_Port"], source="tr064",

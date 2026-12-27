@@ -38,6 +38,7 @@ from .mac_vendor import lookup_mac_vendor
 from .mesh import fetch_mesh, parse_mesh
 from .mesh_refresh import pending_mesh_refresh, mesh_refresh_due, resolve_mesh_refresh
 from .mesh_wlan_details import extract_mesh_wlan_details
+from .interface_resolution import resolve_host_interfaces
 from .wlan_details import fetch_wlan_devices
 from .repeater_wlan_diagnostics import fetch_repeater_wlan_diagnostics, fetch_repeater_clients
 from .repeater_raw_store import RepeaterRawStore, fetch_repeater_raw
@@ -1411,6 +1412,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 host["active"],
                 host["interface_type"],
             )
+        resolve_host_interfaces(indexed, self.mesh_topology, self._mesh_wlan_observed_at)
         configured = self.entry.options.get("snmp_devices", {})
         if not basis_only:
             mark("live_port")
@@ -1489,6 +1491,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
             identification = self.device_identifications.get(mac)
             if identification and host.get("device_type_source") == "snmp_sys_object_id":
                 host["device_type_confidence"] = identification["device_type_confidence"]
+        resolve_host_interfaces(indexed, self.mesh_topology, self._mesh_wlan_observed_at)
         if not basis_only:
             mark("event_switches")
             await self._async_refresh_event_switches(indexed, configured)
