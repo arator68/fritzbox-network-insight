@@ -102,7 +102,7 @@ A read-only overview of infrastructure reachability, data-source results, Wi-Fi 
 - Included Lovelace Network Center, network map and device detail dialogs.
 - Configuration of repeaters, SNMPv3 devices, optional ICMP and targeted LAN port presence checks.
 - Read-only diagnostic actions for topology, device information and switch measurements.
-- German and English configuration, card and entity translations.
+- Configuration, card and entity translations in German, English, Dutch, Italian, French, Polish and Spanish.
 
 Use entities and attributes in dashboards, templates and automations. Individual attributes do not automatically create independent Home Assistant long-term statistics. Device polling is local, with no additional cloud monitoring service; the integration does not modify switch configuration.
 
@@ -178,6 +178,8 @@ The [Validate workflow](https://github.com/arator68/fritzbox-network-insight/act
 Read the [development status](https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/DEVELOPMENT_STATUS.md) for verified features, completed practical tests, limitations and remaining work.
 
 ## Language support and existing entity names
+
+The integration and its cards support German (`de`), English (`en`), Dutch (`nl`), Italian (`it`), French (`fr`), Polish (`pl`) and Spanish (`es`). Documentation is available in English and German; the additional languages link to the English documentation.
 
 FRITZ!Box Network Insight uses Home Assistant's native entity translations. Entity names are resolved using the backend language when first registered; changing only the frontend language does not rename existing entities. Existing names and entity IDs are deliberately preserved so that dashboards and automations continue to work. Do not delete or recreate entities merely to test a language switch.
 
