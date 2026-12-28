@@ -123,7 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 f"/fritzbox_network_insight/translations/{language}.js",
                 str(card_path.parent / "translations" / f"{language}.js"),
                 cache_headers=False,
-            ) for language in ("de", "en")],
+            ) for language in ("de", "en", "nl", "it", "fr", "pl", "es")],
         ])
         hass.data["_fritzbox_network_insight_map_registered"] = True
 
