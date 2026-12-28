@@ -118,7 +118,14 @@
         "name": "Połączono z"
       },
       "connection_role": {
-        "name": "Rola urządzenia"
+        "name": "Rola urządzenia",
+        "state": {
+          "end_device": "Urządzenie końcowe",
+          "router": "Router",
+          "switch": "Przełącznik",
+          "repeater": "Repeater",
+          "access_point": "Punkt dostępowy"
+        }
       },
       "connection_type": {
         "name": "Typ połączenia"
@@ -133,7 +140,13 @@
         "name": "Prędkość portu przełącznika"
       },
       "connection_evidence": {
-        "name": "Dowód połączenia"
+        "name": "Dowód połączenia",
+        "state": {
+          "lldp_last_observed": "LLDP – ostatnia obserwacja",
+          "fdb_reachable_via_port": "FDB – dostępny przez port przełącznika",
+          "avm_mesh": "AVM Mesh",
+          "multiple_confirmed_sources": "Wiele potwierdzonych źródeł"
+        }
       },
       "router_download_rate": {
         "name": "Przepustowość pobierania"

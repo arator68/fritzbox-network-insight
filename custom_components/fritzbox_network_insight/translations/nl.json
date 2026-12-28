@@ -118,7 +118,14 @@
         "name": "Verbonden met"
       },
       "connection_role": {
-        "name": "Apparaatrol"
+        "name": "Apparaatrol",
+        "state": {
+          "end_device": "Eindapparaat",
+          "router": "Router",
+          "switch": "Switch",
+          "repeater": "Repeater",
+          "access_point": "Toegangspunt"
+        }
       },
       "connection_type": {
         "name": "Verbindingstype"
@@ -133,7 +140,13 @@
         "name": "Switchpoortsnelheid"
       },
       "connection_evidence": {
-        "name": "Verbindingsbewijs"
+        "name": "Verbindingsbewijs",
+        "state": {
+          "lldp_last_observed": "LLDP – laatst waargenomen",
+          "fdb_reachable_via_port": "FDB – bereikbaar via switchpoort",
+          "avm_mesh": "AVM Mesh",
+          "multiple_confirmed_sources": "Meerdere bevestigde bronnen"
+        }
       },
       "router_download_rate": {
         "name": "Downloadsnelheid"
