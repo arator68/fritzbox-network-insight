@@ -451,6 +451,8 @@ assert.equal(card._metricValue('2,4 GHz'), '2,4 GHz');
 card._hass={locale:{language:'en'}};
 assert.equal(card._t('details'), 'Device information');
 card._hass={language:'it'};
+assert.equal(card._t('details'), 'Informazioni dispositivo');
+card._hass={language:'zz'};
 assert.equal(card._t('details'), 'Device information');
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
@@ -809,6 +811,8 @@ assert(english.includes('1000 Mbit/s'));
 assert(!english.includes('Geräteinformationen'));
 assert(!english.includes('Erreichbarkeit'));
 card._hass={language:'fr'};
+assert(card._mapHtml(card._view()).includes('Informations de diagnostic'));
+card._hass={language:'zz'};
 assert(card._mapHtml(card._view()).includes('Diagnostic information'));
 card._hass={language:'de'};
 assert(lan.includes('Erreichbarkeit'));
