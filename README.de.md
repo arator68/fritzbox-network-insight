@@ -103,7 +103,7 @@ Lesende Übersicht über Netzwerkkomponenten, Abfrageergebnisse, WLAN-Signalqual
 - Fertige Lovelace-Karte samt Network Center, Netzwerk-Map und Gerätedialogen.
 - Konfiguration für Repeater, SNMPv3-Geräte, ICMP und gezielte LAN-Port-Statusprüfung.
 - Lesende Diagnoseaktionen für Topologie, Geräteinformationen und Switch-Messwerte.
-- Deutsch und Englisch für Konfiguration, Entitäten und Karte.
+- Deutsch, Englisch, Niederländisch, Italienisch, Französisch, Polnisch und Spanisch für Konfiguration, Entitäten und Karten.
 
 Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboards genutzt werden. Einzelne Attribute erzeugen nicht automatisch eigene Home-Assistant-Langzeitstatistiken. Das Auslesen der Geräte erfolgt lokal; die Integration ist kein Cloud-Monitoring-Dienst und verändert keine Switch-Konfiguration.
 
@@ -175,6 +175,8 @@ Die Anleitungen für [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) und [Gesundhe
 Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/actions/workflows/validate.yml?query=branch%3Adevelop) prüft Python, JavaScript, die vollständigen Regressionstests und Hassfest. Neue Tests werden automatisch erkannt. Der unabhängige HACS-Validierungsworkflow prüft die Marketplace-Metadaten ohne übersprungene Prüfungen. Der [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md) dokumentiert geprüfte Funktionen, Praxistests, Grenzen und offene Aufgaben.
 
 ## Sprachunterstützung und bestehende Entitätsnamen
+
+Die Integration und ihre Karten unterstützen Deutsch (`de`), Englisch (`en`), Niederländisch (`nl`), Italienisch (`it`), Französisch (`fr`), Polnisch (`pl`) und Spanisch (`es`). Die Dokumentation bleibt deutsch und englisch; die zusätzlichen Sprachen verlinken auf die englische Dokumentation.
 
 FRITZ!Box Network Insight nutzt die nativen Home-Assistant-Entitätsübersetzungen. Entitätsnamen werden bei der erstmaligen Registrierung anhand der Backend-Sprache aufgelöst. Eine Änderung allein der Frontend-Sprache benennt bestehende Entitäten nicht um. Vorhandene Namen und Entity-IDs bleiben bewusst erhalten, damit Dashboards und Automatisierungen weiter funktionieren. Entitäten nicht allein für einen Sprachtest löschen oder neu anlegen.
 
