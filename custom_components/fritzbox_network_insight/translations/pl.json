@@ -1,0 +1,590 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz z FRITZ!Box",
+        "description": "Wprowadź lokalny adres i dane logowania do FRITZ!Box. Połączenie jest sprawdzane za pomocą zapytania TR-064.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "host": "Adres FRITZ!Box",
+          "username": "Nazwa użytkownika",
+          "password": "Hasło"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ponownie uwierzytelnij FRITZ!Box",
+        "description": "Wprowadź nowe dane logowania do skonfigurowanego FRITZ!Box. Adres, urządzenia, encje i opcje pozostają bez zmian. Dane są sprawdzane przez TR-064 przed zapisaniem.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "username": "Nazwa użytkownika",
+          "password": "Hasło"
+        }
+      },
+      "reconfigure": {
+        "title": "Zmień dane logowania FRITZ!Box",
+        "description": "Wprowadź nowe dane logowania do skonfigurowanego FRITZ!Box. Adres, urządzenia, encje i opcje pozostają bez zmian. Dane są sprawdzane przez TR-064 przed zapisaniem.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "username": "Nazwa użytkownika",
+          "password": "Hasło"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "FRITZ!Box odrzucił nazwę użytkownika lub hasło.",
+      "cannot_connect": "Nie można połączyć się z FRITZ!Box lub odczytać listy urządzeń."
+    },
+    "abort": {
+      "already_configured": "Ten FRITZ!Box jest już skonfigurowany.",
+      "reauth_successful": "Zaktualizowano dane logowania. Integracja zostanie przeładowana.",
+      "reconfigure_successful": "Zaktualizowano dane logowania. Integracja zostanie przeładowana."
+    }
+  },
+  "entity": {
+    "button": {
+      "manual_discovery": {
+        "name": "Rozpocznij wykrywanie urządzeń"
+      }
+    },
+    "sensor": {
+      "device_count": {
+        "name": "Wykryte urządzenia"
+      },
+      "lldp_topology": {
+        "name": "Topologia LLDP"
+      },
+      "fdb_topology": {
+        "name": "Mapowanie portów FDB"
+      },
+      "combined_topology": {
+        "name": "Topologia sieci"
+      },
+      "host_ip_address": {
+        "name": "Adres IP"
+      },
+      "host_status": {
+        "name": "Stan",
+        "state": {
+          "online": "Online",
+          "offline": "Offline",
+          "unbekannt": "Nieznany",
+          "nicht_gefunden": "Nie znaleziono"
+        }
+      },
+      "manual_discovery_result": {
+        "name": "Wynik wykrywania urządzeń",
+        "state": {
+          "not_started": "Nie rozpoczęto",
+          "responded": "Odpowiedział",
+          "no_response": "Brak odpowiedzi",
+          "no_targets": "Brak celów",
+          "no_adapters_configured": "Nie skonfigurowano adapterów wykrywania"
+        }
+      },
+      "wlan_mesh_peer_channel_width": {
+        "name": "Szerokość kanału WLAN"
+      },
+      "wlan_mesh_channel": {
+        "name": "Kanał WLAN"
+      },
+      "wlan_mesh_signal_rx_raw": {
+        "name": "Sygnał odbiorczy WLAN"
+      },
+      "wlan_mesh_signal_tx_raw": {
+        "name": "Sygnał nadawczy WLAN"
+      },
+      "wlan_channel": {
+        "name": "Kanał WLAN"
+      },
+      "wlan_channel_width": {
+        "name": "Szerokość kanału WLAN"
+      },
+      "wlan_mesh_channel_width": {
+        "name": "Szerokość kanału radiowego Mesh"
+      },
+      "wlan_rx_rate": {
+        "name": "Szybkość danych WLAN RX"
+      },
+      "wlan_tx_rate": {
+        "name": "Szybkość danych WLAN TX"
+      },
+      "wlan_signal_strength": {
+        "name": "Siła sygnału WLAN"
+      },
+      "wlan_connection_role": {
+        "name": "Rola urządzenia"
+      },
+      "wlan_connection_band": {
+        "name": "Pasmo częstotliwości"
+      },
+      "wlan_connection_peer": {
+        "name": "Połączono z"
+      },
+      "connection_role": {
+        "name": "Rola urządzenia"
+      },
+      "connection_type": {
+        "name": "Typ połączenia"
+      },
+      "connection_peer": {
+        "name": "Połączono z"
+      },
+      "connection_switch_port": {
+        "name": "Port przełącznika"
+      },
+      "connection_port_speed": {
+        "name": "Prędkość portu przełącznika"
+      },
+      "connection_evidence": {
+        "name": "Dowód połączenia"
+      },
+      "router_download_rate": {
+        "name": "Przepustowość pobierania"
+      },
+      "router_upload_rate": {
+        "name": "Przepustowość wysyłania"
+      },
+      "router_bytes_received": {
+        "name": "Odebrane dane"
+      },
+      "router_bytes_sent": {
+        "name": "Wysłane dane"
+      },
+      "router_max_download_rate": {
+        "name": "Maksymalna prędkość pobierania"
+      },
+      "router_max_upload_rate": {
+        "name": "Maksymalna prędkość wysyłania"
+      },
+      "router_external_ipv4": {
+        "name": "Zewnętrzny IPv4"
+      },
+      "router_uptime": {
+        "name": "Czas trwania połączenia"
+      },
+      "router_fritz_os": {
+        "name": "FRITZ!OS"
+      },
+      "discovery_timestamp": {
+        "name": "Ostatnie wykrywanie urządzeń"
+      },
+      "host_update_timestamp": {
+        "name": "Ostatnia aktualizacja urządzeń"
+      },
+      "startup_duration": {
+        "name": "Czas ostatniej konfiguracji"
+      },
+      "refresh_tr064": {
+        "name": "Ostatnia aktualizacja urządzeń (TR-064)"
+      },
+      "refresh_mesh": {
+        "name": "Ostatnie odświeżenie Mesh"
+      },
+      "refresh_snmp": {
+        "name": "Ostatnia odpowiedź SNMP"
+      },
+      "refresh_fdb": {
+        "name": "Ostatnie odświeżenie FDB"
+      },
+      "refresh_live_port": {
+        "name": "Ostatni bieżący odczyt portu"
+      },
+      "refresh_icmp": {
+        "name": "Ostatnia odpowiedź ICMP"
+      },
+      "refresh_wlan": {
+        "name": "Ostatnie odświeżenie WLAN"
+      },
+      "refresh_tplink": {
+        "name": "Ostatnie wykrywanie TP-Link"
+      },
+      "resource_cpu_5_seconds": {
+        "name": "Użycie CPU (5 s, indeks {index})"
+      },
+      "resource_cpu_1_minute": {
+        "name": "Użycie CPU (1 min, indeks {index})"
+      },
+      "resource_cpu_5_minutes": {
+        "name": "Użycie CPU (5 min, indeks {index})"
+      },
+      "resource_memory_utilization": {
+        "name": "Użycie RAM (indeks {index})"
+      },
+      "switch_agent_uptime": {
+        "name": "Czas pracy agenta SNMP"
+      },
+      "switch_if_status": {
+        "name": "{interface}",
+        "state": {
+          "up": "Aktywny",
+          "down": "Nieaktywny",
+          "testing": "Testowanie",
+          "unknown": "Nieznany",
+          "dormant": "Uśpiony",
+          "not_present": "Nieobecny",
+          "lower_layer_down": "Warstwa niższa nieaktywna"
+        }
+      },
+      "switch_if_rx_rate": {
+        "name": "{interface} prędkość RX"
+      },
+      "switch_if_tx_rate": {
+        "name": "{interface} prędkość TX"
+      },
+      "switch_if_rx_utilization": {
+        "name": "{interface} wykorzystanie RX"
+      },
+      "switch_if_tx_utilization": {
+        "name": "{interface} wykorzystanie TX"
+      },
+      "switch_if_rx_bytes": {
+        "name": "{interface} odebrane bajty"
+      },
+      "switch_if_tx_bytes": {
+        "name": "{interface} wysłane bajty"
+      },
+      "switch_if_rx_errors": {
+        "name": "{interface} błędy odbioru"
+      },
+      "switch_if_tx_errors": {
+        "name": "{interface} błędy nadawania"
+      },
+      "switch_if_rx_discards": {
+        "name": "{interface} odrzucone pakiety odbiorcze"
+      },
+      "switch_if_tx_discards": {
+        "name": "{interface} odrzucone pakiety nadawcze"
+      },
+      "switch_if_fcs_errors": {
+        "name": "{interface} błędy FCS"
+      },
+      "switch_if_duplex": {
+        "name": "{interface} dupleks",
+        "state": {
+          "full": "Pełny dupleks",
+          "half": "Półdupleks",
+          "unknown": "Nieznany"
+        }
+      },
+      "switch_physical_port": {
+        "name": "Port {port}",
+        "state": {
+          "up": "Aktywny",
+          "down": "Nieaktywny",
+          "testing": "Testowanie",
+          "unknown": "Nieznany",
+          "dormant": "Uśpiony",
+          "not_present": "Nieobecny",
+          "lower_layer_down": "Warstwa niższa nieaktywna"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zarządzaj ustawieniami",
+        "data": {
+          "section": "Sekcja"
+        },
+        "description": "Wybierz sekcję. Podstawowe wykrywanie FRITZ!Box działa również bez dodatkowych opcji.\n\n- **Repeatery:** pobieranie dodatkowych danych WLAN.\n- **SNMP:** zbieranie portów przełączników, LLDP, FDB i pomiarów portów.\n- **ICMP:** sprawdzanie dostępności przy braku potwierdzenia stanu online.\n- **Port LAN:** monitorowanie utraty łącza bezpośrednio podłączonych urządzeń.\n- **FRITZ!Box:** informacje o danych logowania do routera.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md)",
+        "data_description": {
+          "section": "Wybierz sekcję i potwierdź."
+        }
+      },
+      "fritzbox": {
+        "title": "Połączenie z FRITZ!Box",
+        "description": "Aby zmienić dane logowania, otwórz integrację w Ustawienia → Urządzenia i usługi i wybierz Ponowna konfiguracja z menu z trzema kropkami. To menu opcji nie zmienia danych logowania. Podstawowe wykrywanie TR-064 jest niezależne od dodatkowych opcji.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "data": {
+          "back": "Wstecz"
+        }
+      },
+      "repeaters": {
+        "title": "Zarządzaj repeaterami",
+        "data": {
+          "action": "Wybierz działanie"
+        },
+        "description": "Uzupełnij dane Mesh bezpośrednimi zapytaniami TR-064 do zgodnych repeaterów. Klienci WLAN są dopasowywani według adresu MAC.\n\n- **Skonfiguruj wykryte repeatery / Dodaj:** skonfiguruj dane logowania.\n- **Edytuj:** zmień adres lub dane logowania.\n- **Testuj połączenie:** pobierz listę klientów WLAN za pomocą zapisanych danych.\n- **Włącz / Wyłącz:** włącz lub wyłącz dodatkowe zapytania.\n- **Usuń:** usuń tylko dodatkową konfigurację repeatera.\n- **Wstecz:** wróć do menu głównego.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-repeaters)"
+      },
+      "repeater_edit": {
+        "title": "Dodaj lub edytuj repeater",
+        "description": "Wprowadź lokalny adres i prawidłowe dane logowania TR-064 repeatera. Podczas edycji pozostawienie pustego pola hasła zachowuje zapisane hasło.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Adres repeatera",
+          "username": "Nazwa użytkownika",
+          "password": "Hasło repeatera",
+          "enabled": "Włączony"
+        },
+        "data_description": {
+          "host": "Adres IP lub rozpoznawalna lokalna nazwa hosta repeatera.",
+          "username": "Nazwa użytkownika dostępu do interfejsu TR-064 repeatera.",
+          "password": "Wymagane przy dodawaniu. Pozostaw puste podczas edycji, aby zachować zapisane hasło.",
+          "enabled": "Po wyłączeniu nie są wykonywane dodatkowe zapytania WLAN dla tego repeatera."
+        }
+      },
+      "snmp": {
+        "title": "Zarządzaj urządzeniami SNMP",
+        "data": {
+          "action": "Wybierz działanie"
+        },
+        "description": "SNMPv3 odczytuje zgodne urządzenia sieciowe, zwłaszcza zarządzalne przełączniki. W zależności od urządzenia dostępne są dane identyfikacyjne, sąsiedzi LLDP, wpisy FDB i pomiary portów IF-MIB.\n\n- **Dodaj / Edytuj:** zarządzaj danymi logowania SNMPv3.\n- **Testuj połączenie:** sprawdź dostęp SNMP.\n- **Włącz / Wyłącz:** włącz lub wyłącz zapytania.\n- **Usuń:** usuń tylko konfigurację SNMP urządzenia.\n- **Wstecz:** wróć do menu głównego.\n\nSNMPv3 należy najpierw skonfigurować na urządzeniu sieciowym.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-snmp-devices)"
+      },
+      "repeater_test": {
+        "title": "Testuj połączenie repeatera",
+        "description": "Połączenie z {host} powiodło się. Znaleziono {count} klientów WLAN na liście urządzeń.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "back": "Wstecz"
+        }
+      },
+      "repeater_discovery": {
+        "title": "Skonfiguruj wykryte repeatery",
+        "description": "Wybierz automatycznie wykryty, jeszcze nieskonfigurowany repeater, a następnie wprowadź dane logowania. Jeśli żadne urządzenie nie jest dostępne, wróć do zarządzania repeaterami i dodaj je ręcznie.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Wykryty repeater",
+          "back": "Wstecz"
+        },
+        "data_description": {
+          "host": "Wykryty adres jest przenoszony do następnego formularza."
+        }
+      },
+      "snmp_edit": {
+        "title": "Dodaj lub edytuj urządzenie SNMP",
+        "data": {
+          "mac": "Urządzenie",
+          "snmp_username": "Nazwa użytkownika SNMP",
+          "auth_protocol": "Protokół uwierzytelniania",
+          "priv_protocol": "Protokół szyfrowania",
+          "auth_password": "Hasło uwierzytelniania",
+          "priv_password": "Hasło szyfrowania",
+          "enabled": "Włączony",
+          "resource_monitoring": "Monitoruj zasoby systemowe"
+        },
+        "description": "Użyj użytkownika SNMPv3 skonfigurowanego na urządzeniu z dostępem do odczytu, uwierzytelnianiem i szyfrowaniem (authPriv). Oba protokoły muszą odpowiadać ustawieniom urządzenia. Podczas edycji pominięte hasła są zachowywane.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data_description": {
+          "mac": "Wybierz znane urządzenie sieciowe. Powiązanie zapisywane jest według adresu MAC.",
+          "snmp_username": "Nazwa użytkownika SNMPv3 skonfigurowana na urządzeniu sieciowym.",
+          "auth_protocol": "Protokół uwierzytelniania użytkownika SNMPv3 (SHA-1, SHA256 lub MD5).",
+          "auth_password": "Hasło uwierzytelniania użytkownika SNMPv3. Pozostaw puste podczas edycji, aby je zachować.",
+          "priv_protocol": "Protokół szyfrowania zgodny z urządzeniem (AES-128 lub DES).",
+          "priv_password": "Hasło szyfrowania użytkownika SNMPv3. Pozostaw puste podczas edycji, aby je zachować.",
+          "enabled": "Włącza dodatkowe zapytania SNMP dla tego urządzenia.",
+          "resource_monitoring": "Opcjonalnie odczytuj CPU i RAM tego zweryfikowanego przełącznika SNMP co pięć minut. Wyłącznie zaobserwowane wartości; bez zmian konfiguracji urządzenia."
+        }
+      },
+      "snmp_test": {
+        "title": "Testuj połączenie SNMP",
+        "description": "Połączenie z {device} powiodło się.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data": {
+          "back": "Wstecz"
+        }
+      },
+      "icmp": {
+        "title": "Kontrole obecności ICMP",
+        "description": "Zapytania ping uzupełniają stan online. Urządzenia z aktualnym potwierdzeniem online z FRITZ!Box lub SNMP są zwykle pomijane.\n\n- **Wyłączone:** brak ogólnych kontroli obecności ICMP.\n- **Wszystkie znane urządzenia:** automatycznie sprawdzaj odpowiednie znane urządzenia w razie potrzeby, również nowo wykryte.\n- **Tylko wybrane urządzenia:** ogranicz kontrole do zapisanej listy MAC.\n\nBrak odpowiedzi ping nie dowodzi stanu offline. Osobno włączone monitorowanie obecności przez port LAN zachowuje własne kontrole ICMP powrotu połączenia.\n\n**Urządzenia priorytetowe:** niezależnie od trybu sprawdzania do ośmiu wybranych urządzeń jest regularnie odpytywanych przez ping, również w stanie online. Zweryfikowana odpowiedź może natychmiast ustawić istniejący czujnik stanu na online. Pusty wybór wyłącza kontrole priorytetowe. Brak odpowiedzi nadal nie dowodzi stanu offline.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
+        "data": {
+          "mode": "Tryb sprawdzania",
+          "priority_devices": "Urządzenia priorytetowe",
+          "priority_interval": "Interwał kontroli priorytetowej"
+        },
+        "data_description": {
+          "mode": "Tryb ogólnych kontroli ping.",
+          "priority_devices": "Niezależny wybór według MAC (maksymalnie osiem urządzeń).",
+          "priority_interval": "Czas między rundami sprawdzania. Ogólne kontrole pozostają bez zmian."
+        }
+      },
+      "port_status": {
+        "title": "Kontrole obecności przez port LAN",
+        "description": "To opcjonalne monitorowanie dotyczy tylko bezpośrednio okablowanych urządzeń końcowych bez alternatywnego połączenia sieciowego. Przełącznik musi być skonfigurowany i udostępniać użyteczne dane portów SNMP.\n\n- Porty są wykrywane automatycznie z obserwacji, a nie przypisywane ręcznie.\n- Zaobserwowana utrata łącza może oznaczyć urządzenie jako offline. Dodatkowe kontrole ping pomagają sprawdzić przywrócenie połączenia.\n- Sam wpis FDB nie potwierdza bezpośredniego kabla. Nie wybieraj urządzeń za dodatkowymi przełącznikami, bezprzewodowych ani z połączeniem zapasowym.\n\nJeśli nie wybrano urządzeń, dodatkowe monitorowanie obecności przez port LAN jest wyłączone.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#lan-port-presence-checks)",
+        "data": {
+          "devices": "Bezpośrednio okablowane urządzenia końcowe"
+        },
+        "data_description": {
+          "devices": "Wybierz tylko urządzenia, których bezpośrednie okablowanie znasz z pewnością."
+        }
+      },
+      "icmp_devices": {
+        "title": "Wybierz urządzenia do ICMP",
+        "description": "Wybierz urządzenia dla trybu tylko wybrane urządzenia. Wybór jest zapisywany według adresu MAC i zachowywany po zmianie trybu. Pusty wybór oznacza brak kontroli urządzeń w tym trybie.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#icmp-presence-checks)",
+        "data": {
+          "devices": "Urządzenia"
+        }
+      },
+      "repeater_target": {
+        "title": "Wybierz repeater",
+        "description": "Wybierz skonfigurowany repeater dla wybranego działania. Usunięcie kasuje tylko konfigurację dodatkowych zapytań, nie wykrywanie urządzeń FRITZ!Box.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-repeaters)",
+        "data": {
+          "host": "Repeater"
+        }
+      },
+      "snmp_target": {
+        "title": "Wybierz urządzenie SNMP",
+        "description": "Wybierz skonfigurowane urządzenie SNMP dla wybranego działania. Zapisane dane logowania dotyczą tylko tego urządzenia.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
+        "data": {
+          "mac": "Urządzenie"
+        }
+      },
+      "snmp_test_failed": {
+        "title": "Testuj połączenie SNMP",
+        "description": "Połączenie z {device} nie powiodło się.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#troubleshooting)",
+        "data": {
+          "back": "Wstecz"
+        }
+      },
+      "repeater_test_failed": {
+        "title": "Testuj połączenie repeatera",
+        "description": "Połączenie z {host} nie powiodło się.\n\n[Więcej pomocy w podręczniku użytkownika]({help_base_url}CONFIGURATION.md#troubleshooting)",
+        "data": {
+          "back": "Wstecz"
+        }
+      }
+    },
+    "error": {
+      "required": "Wypełnij wszystkie wymagane pola.",
+      "cannot_connect": "Połączenie nie powiodło się. Sprawdź adres i dane logowania repeatera.",
+      "no_repeaters_found": "Nie wykryto dodatkowych repeaterów. Sprawdź wykrywanie Mesh lub dodaj repeater ręcznie.",
+      "snmp_invalid_address": "Brak prawidłowego lokalnego adresu IPv4.",
+      "snmp_authentication": "Uwierzytelnianie nie powiodło się.",
+      "snmp_encryption": "Szyfrowanie nie powiodło się.",
+      "snmp_unknown_user": "Nieznany użytkownik SNMP.",
+      "snmp_timeout": "Brak odpowiedzi SNMP.",
+      "snmp_protocol_error": "Błąd protokołu SNMP lub lokalnej biblioteki.",
+      "snmp_busy": "SNMP jest zajęte lub odświeżanie topologii ma priorytet. Spróbuj ponownie.",
+      "snmp_target_changed": "Urządzenie lub konfiguracja SNMP uległy zmianie lub są niedostępne. Wybierz ponownie.",
+      "icmp_priority_limit": "Wybierz maksymalnie osiem urządzeń priorytetowych.",
+      "icmp_priority_interval": "Wybierz prawidłowy interwał kontroli."
+    },
+    "abort": {
+      "no_devices": "Brak dostępnych urządzeń."
+    }
+  },
+  "selector": {
+    "options_section": {
+      "options": {
+        "repeaters": "Zarządzaj repeaterami",
+        "snmp": "Zarządzaj urządzeniami SNMP",
+        "icmp": "Kontrole obecności ICMP",
+        "port_status": "Kontrole obecności przez port LAN",
+        "fritzbox": "Połączenie z FRITZ!Box"
+      }
+    },
+    "icmp_mode": {
+      "options": {
+        "off": "Wyłączony",
+        "all": "Automatycznie sprawdzaj wszystkie znane urządzenia",
+        "selected": "Sprawdzaj tylko wybrane urządzenia"
+      }
+    },
+    "repeater_action": {
+      "options": {
+        "discover": "Skonfiguruj wykryte repeatery",
+        "add": "Dodaj repeater",
+        "edit": "Edytuj",
+        "test": "Testuj połączenie",
+        "enable": "Włącz",
+        "disable": "Wyłącz",
+        "remove": "Usuń",
+        "back": "Wstecz"
+      }
+    },
+    "snmp_action": {
+      "options": {
+        "add": "Dodaj urządzenie SNMP",
+        "edit": "Edytuj",
+        "test": "Testuj połączenie",
+        "enable": "Włącz",
+        "disable": "Wyłącz",
+        "remove": "Usuń",
+        "back": "Wstecz"
+      }
+    },
+    "icmp_priority_interval": {
+      "options": {
+        "2": "2 sekundy",
+        "5": "5 sekund (domyślnie)",
+        "10": "10 sekund",
+        "15": "15 sekund"
+      }
+    }
+  },
+  "services": {
+    "rmon_cached_history": {
+      "name": "Historia RMON w pamięci podręcznej",
+      "description": "Odczytaj historię RMON z pamięci podręcznej integracji bez wysyłania zapytań SNMP.",
+      "fields": {
+        "if_index": {
+          "name": "Indeks interfejsu",
+          "description": "Opcjonalny zaobserwowany ifIndex. Przygotowana historia dla tego portu."
+        },
+        "mac": {
+          "name": "Adres MAC",
+          "description": "Adres MAC znanego przełącznika z włączonym SNMPv3."
+        },
+        "entry_id": {
+          "name": "ID wpisu konfiguracji",
+          "description": "Wymagane, jeśli załadowano kilka wpisów FRITZ!Box."
+        }
+      }
+    },
+    "rmon_diagnostics": {
+      "name": "Diagnostyka historii RMON",
+      "description": "Jednorazowo odczytaj dostępne kontrolki historii RMON i podgląd próbek. Nie włącza ani nie konfiguruje RMON.",
+      "fields": {
+        "if_index": {
+          "name": "Indeks interfejsu",
+          "description": "Opcjonalny zaobserwowany ifIndex. Przygotowana historia dla tego portu."
+        },
+        "mac": {
+          "name": "Adres MAC",
+          "description": "Adres MAC znanego przełącznika z włączonym SNMPv3."
+        },
+        "entry_id": {
+          "name": "ID wpisu konfiguracji",
+          "description": "Wymagane, jeśli załadowano kilka wpisów FRITZ!Box."
+        }
+      }
+    },
+    "resource_diagnostics": {
+      "name": "Diagnostyka MIB zasobów systemowych",
+      "description": "Jednorazowo odczytaj obserwacje MIB zasobów systemowych standardowego lub jednoznacznie zidentyfikowanego producenta. Bez cyklicznych zapytań i nowych encji.",
+      "fields": {
+        "mac": {
+          "name": "Adres MAC",
+          "description": "Adres MAC znanego urządzenia z włączoną konfiguracją SNMPv3."
+        },
+        "entry_id": {
+          "name": "ID wpisu konfiguracji",
+          "description": "Wymagane, jeśli załadowano kilka wpisów FRITZ!Box."
+        },
+        "profile": {
+          "name": "Profil diagnostyczny",
+          "description": "Domyślnie standardowe MIB; profil producenta używa aktualnego sysObjectID do wyboru pasującego dostawcy."
+        }
+      }
+    },
+    "switch_monitoring_diagnostics": {
+      "name": "Diagnostyka monitorowania przełącznika",
+      "description": "Jednorazowo odczytaj standardowe liczniki SNMP i właściwości interfejsu skonfigurowanego urządzenia SNMPv3. Bez tworzenia czujników, zmian topologii ani cyklicznych zapytań.",
+      "fields": {
+        "mac": {
+          "name": "Adres MAC",
+          "description": "Adres MAC znanego urządzenia z włączoną konfiguracją SNMPv3."
+        },
+        "entry_id": {
+          "name": "ID wpisu konfiguracji",
+          "description": "Wymagane, jeśli załadowano kilka wpisów FRITZ!Box."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "snmp_busy": {
+      "message": "SNMP jest zajęte lub odświeżanie topologii ma priorytet. Spróbuj ponownie."
+    },
+    "snmp_target_changed": {
+      "message": "Urządzenie lub konfiguracja SNMP uległy zmianie lub są niedostępne. Wybierz ponownie."
+    }
+  },
+  "issues": {
+    "repeater_authentication_failed": {
+      "title": "FRITZ!Repeater {host}: uwierzytelnianie nie powiodło się",
+      "description": "FRITZ!Repeater {host} odrzucił zapisane dane logowania. Dodatkowe odpytywanie WLAN tego repeatera zostało zawieszone. Otwórz **Ustawienia → Urządzenia i usługi → FRITZ!Box Network Insight → Konfiguruj → Zarządzaj repeaterami** i zmień nazwę użytkownika lub hasło tego repeatera. Odpytywanie zostanie wznowione po zmianie danych logowania. Pozostałe urządzenia nadal są monitorowane."
+    }
+  }
+}
