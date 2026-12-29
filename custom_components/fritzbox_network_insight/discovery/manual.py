@@ -66,11 +66,11 @@ class ManualDiscoveryRunner:
                                     continue
                                 evidence = await async_guarded_snmp(
                                     self._snmp_coordinator, key, host, settings,
-                                    lambda: adapter.async_discover(host), timeout=10)
+                                    lambda: adapter.async_discover(host), timeout=15)
                             else:
                                 evidence = await asyncio.wait_for(
                                     adapter.async_discover(host),
-                                    timeout=10 if adapter.name == "snmp" else 4)
+                                    timeout=15 if adapter.name == "snmp" else 4)
                         except (SnmpDeferred, SnmpTargetChanged) as err:
                             deferred.add(type(err))
                             continue

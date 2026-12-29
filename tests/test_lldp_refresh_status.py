@@ -242,6 +242,20 @@ class LldpStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, [("bulk", lldp.LOCAL_PORT_ID)] +
                          [("bulk", remote_column(col)) for col in lldp.REMOTE_FIELDS])
 
+    async def test_eight_distinct_neighbors_with_24_local_ports(self):
+        rows = table(8)
+        rows[lldp.LOCAL_PORT_ID] = [(f"{lldp.LOCAL_PORT_ID}.{i}", f"gigabitEthernet 1/0/{i}")
+                                   for i in range(1, 25)]
+        for col in lldp.REMOTE_FIELDS:
+            base = remote_column(col)
+            rows[base] = [(f"{base}.1.{i}.{i}", value)
+                          for i, (_, value) in enumerate(rows[base], 1)]
+        neighbors, diagnostics, _ = await self.read(rows)
+        self.assertEqual(diagnostics["status"], "ok")
+        self.assertEqual(diagnostics["local_ports_count"], 24)
+        self.assertEqual(len(neighbors), 8)
+        self.assertEqual({n["local_port_number"] for n in neighbors}, {str(i) for i in range(1, 9)})
+
     async def test_exact_local_row_limit_is_valid(self):
         rows = table()
         rows[lldp.LOCAL_PORT_ID] = [(f"{lldp.LOCAL_PORT_ID}.{i}", str(i))

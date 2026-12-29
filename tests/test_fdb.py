@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import sys
 import types
 from unittest.mock import patch
@@ -36,6 +37,79 @@ class TestFdb(unittest.TestCase):
         self.assertEqual(rows[0]["mac"], "90:09:D0:79:05:43")
         self.assertEqual(rows[0]["vlan_id"], "1")
         self.assertEqual(rows[0]["interface_name"], "gigabitEthernet 1/0/3")
+
+    def test_self_indexed_bridge_uses_explicit_name_not_offset(self):
+        suffix = "1.144.9.208.121.5.67"
+        # Deliberately non-consecutive and unordered ifIndices.
+        bridge = [("12714010", "12714010"), ("12713988", "12713988")]
+        names = [("12714010", "gigabitEthernet 1/0/7"),
+                 ("12713988", "gigabitEthernet 1/0/4")]
+        rows = fdb.correlate_q_fdb([(suffix, "4")], [(suffix, "3")], bridge, names)
+        self.assertEqual(rows[0]["bridge_port"], "4")
+        self.assertEqual(rows[0]["if_index"], "12713988")
+        self.assertEqual(rows[0]["interface_name"], names[1][1])
+        self.assertEqual(rows[0]["bridge_port_mapping_source"], "self_indexed_if_name")
+        self.assertEqual(rows[0]["connection"], "reachable_via_port")
+        legacy = fdb.correlate_fdb([(suffix[2:], "4")], [], bridge, names)
+        self.assertEqual(legacy[0]["if_index"], "12713988")
+
+    def test_no_alias_for_ambiguous_names_or_unobserved_indices(self):
+        suffix = "1.144.9.208.121.5.67"
+        bridge = [("12713988", "12713988"), ("12714000", "12714000")]
+        for names in (
+            [("12713988", "gigabitEthernet 1/0/4"),
+             ("12714000", "gigabitEthernet 2/0/4")],
+            [("12713988", "Vlan4"), ("12714000", "port7")],
+            [("12713988", "4"), ("12714000", "port7")],
+            [("100", "port4"), ("12714000", "port7")],
+        ):
+            with self.subTest(names=names):
+                rows = fdb.correlate_q_fdb([(suffix, "4")], [], bridge, names)
+                self.assertEqual(rows[0]["if_index"], "")
+                self.assertNotIn("bridge_port_mapping_source", rows[0])
+
+    def test_standard_mapping_wins_and_conflicting_rows_do_not_alias(self):
+        suffix = "1.144.9.208.121.5.67"
+        names = [("12713988", "gigabitEthernet 1/0/4"), ("200", "port9")]
+        rows = fdb.correlate_q_fdb([(suffix, "4")], [], [
+            ("12713988", "12713988"), ("4", "200")], names)
+        self.assertEqual(rows[0]["if_index"], "200")
+        self.assertNotIn("bridge_port_mapping_source", rows[0])
+        for bridge in (
+            [("12713988", "12713988"), ("9", "12713988")],
+            [("12713988", "12713988"), ("4", "200"), ("4", "12713988")],
+        ):
+            rows = fdb.correlate_q_fdb([(suffix, "4")], [], bridge, names)
+            self.assertEqual(rows[0]["if_index"], "")
+
+    def test_self_indexed_observations_restore_switch_classification(self):
+        spec = importlib.util.spec_from_file_location(
+            "issue161_classifier", ROOT.parent / "snmp_device_classifier.py")
+        classifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(classifier)
+        ports = [("1.2.0.0.0.0.1", "4"), ("1.2.0.0.0.0.2", "7")]
+        statuses = [(suffix, "3") for suffix, _ in ports]
+        bridge = [("12714010", "12714010"), ("12713988", "12713988")]
+        names = [("12714010", "gigabitEthernet 1/0/7"),
+                 ("12713988", "gigabitEthernet 1/0/4")]
+        rows = fdb.correlate_q_fdb(ports, statuses, bridge, names)
+        values = {
+            "sys_descr": "Managed Ethernet Switch",
+            "fdb_status": "ok",
+            "fdb_source": "q_bridge_mib_vlan_fdb",
+            "fdb_truncated": "false",
+            "fdb_entry_count": str(len(rows)),
+            "fdb_status_summary": json.dumps(fdb.status_summary(ports, statuses)),
+            "fdb_entries": json.dumps(rows),
+            "port_telemetry_status": "ok",
+            "port_telemetry": json.dumps([
+                {"if_index": int(index), "interface_name": name, "oper_status": "up"}
+                for index, name in names]),
+        }
+        self.assertEqual(classifier.classify_snmp_system(values)["detected_device_type"], "switch")
+        # A conflicting identity remains ineligible for automatic detection.
+        values["sys_descr"] = "Router with integrated switch"
+        self.assertEqual(classifier.classify_snmp_system(values), {})
 
     def test_enumerated_learned_status_and_summary(self) -> None:
         suffix = "1.144.9.208.121.5.67"
@@ -75,7 +149,7 @@ class TestFdb(unittest.TestCase):
 
 
 class TestFdbReadDiagnostics(unittest.IsolatedAsyncioTestCase):
-    async def read(self, responses, stall=()):
+    async def read(self, responses, stall=(), *, bulk_success=False):
         api = types.ModuleType("pysnmp.hlapi.v3arch.asyncio")
         api.ContextData = lambda: None
         api.ObjectIdentity = lambda base: base
@@ -90,7 +164,11 @@ class TestFdbReadDiagnostics(unittest.IsolatedAsyncioTestCase):
         api.walk_cmd = walk
 
         async def bulk(engine, user, target, base, *, timeout, max_rows):
-            return [(base + ".3", "49155")], "ok"
+            if base == fdb.BRIDGE_PORT_IFINDEX:
+                return [(base + ".3", "49155")], "ok"
+            if bulk_success and base not in stall and responses.get(base):
+                return responses[base], "ok"
+            return [], "snmp_error"
 
         async def names():
             return [("49155", "port 3")], "ok"
@@ -111,10 +189,44 @@ class TestFdbReadDiagnostics(unittest.IsolatedAsyncioTestCase):
         cols = result["diagnostics"]["columns"]
         self.assertEqual(cols["q_fdb_port"]["status"], "ok")
         self.assertEqual(cols["q_fdb_port"]["rows_received"], 1)
-        self.assertEqual(cols["q_fdb_port"]["timeout_ms"], 50)
+        self.assertEqual(cols["q_fdb_port"]["timeout_ms"], 38)
+        self.assertEqual(cols["q_fdb_port"]["method"], "bulk_with_fallback")
         self.assertGreaterEqual(cols["q_fdb_port"]["duration_ms"], 0)
         self.assertNotIn("fdb_port", cols)
         self.assertEqual(cols["bridge_port_ifindex"]["status"], "ok")
+
+    async def test_72_entries_use_bulk_without_getnext(self):
+        suffixes = [f"1.2.0.0.0.0.{i}" for i in range(1, 73)]
+        result = await self.read({
+            fdb.Q_FDB_PORT: [(fdb.Q_FDB_PORT + "." + s, "3") for s in suffixes],
+            fdb.Q_FDB_STATUS: [(fdb.Q_FDB_STATUS + "." + s, "3") for s in suffixes],
+        }, bulk_success=True)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["count"], 72)
+        self.assertFalse(result["truncated"])
+        self.assertEqual(result["status_summary"]["status_learned"], 72)
+        for column in ("q_fdb_port", "q_fdb_status"):
+            self.assertEqual(result["diagnostics"]["columns"][column]["method"], "bulk")
+
+    async def test_legacy_table_survives_unsupported_q_bridge(self):
+        suffix = "2.0.0.0.0.1"
+        result = await self.read({
+            fdb.FDB_PORT: [(fdb.FDB_PORT + "." + suffix, "3")],
+            fdb.FDB_STATUS: [(fdb.FDB_STATUS + "." + suffix, "3")],
+        }, bulk_success=True)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["source"], "bridge_mib_fdb")
+        self.assertEqual(result["count"], 1)
+
+    async def test_incomplete_status_is_not_treated_as_learned(self):
+        suffix = "1.2.0.0.0.0.1"
+        result = await self.read({
+            fdb.Q_FDB_PORT: [(fdb.Q_FDB_PORT + "." + suffix, "3")],
+            fdb.Q_FDB_STATUS: [(fdb.Q_FDB_STATUS + "." + suffix, "3")],
+        }, stall=(fdb.Q_FDB_STATUS,), bulk_success=True)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["entries"], [])
+        self.assertEqual(result["diagnostics"]["columns"]["q_fdb_status"]["status"], "timeout")
 
     async def test_timeout_preserves_received_count_for_diagnostics_only(self):
         suffix = "1.144.9.208.121.5.67"

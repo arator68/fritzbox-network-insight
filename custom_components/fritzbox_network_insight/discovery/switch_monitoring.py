@@ -13,6 +13,7 @@ import ipaddress
 from time import monotonic
 
 from ..device import normalize_mac
+from .bridge_ports import resolve_bridge_ports
 from .snmp_columns import JOINT_COLUMNS, async_read_bulk_column, count_column_event
 
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
@@ -168,12 +169,22 @@ async def collect_standard_monitoring(read_scalar, read_column, *, columns_ready
     statuses["sys_up_time_end"] = end_status
     rows, interface_status = assemble_interfaces(values)
     if statuses.get("bridge_port_if_index") == "ok":
-        mapping = values.get("bridge_port_if_index", {})
+        exact, aliases = resolve_bridge_ports(
+            values.get("bridge_port_if_index", {}).items(),
+            values.get("if_name", {}).items(),
+        )
         for row in rows:
-            ports = sorted(port for port, index in mapping.items()
-                           if index == row["if_index"] and 0 < port <= 65535)
+            index = str(row["if_index"])
+            ports = sorted(int(port) for port, mapped in {**aliases, **exact}.items()
+                           if mapped == index and int(port) <= 65535)
             if ports:
                 row["bridge_port_numbers"] = ports
+            # Keep high raw self-indexed bridge numbers separately for the
+            # evidence check; they are not numbered physical connectors.
+            raw = sorted(int(port) for port, mapped in exact.items()
+                         if mapped == index and int(port) > 65535)
+            if raw:
+                row["bridge_port_raw_indices"] = raw
     result = {
         "result": "ok" if rows else "partial" if uptime is not None else "unavailable",
         "source": "snmp_v3_standard_mibs",
