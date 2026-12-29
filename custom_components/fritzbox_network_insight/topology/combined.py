@@ -5,6 +5,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from .lldp_matcher import normalize_mac
+from .avm_segments import resolve_avm_segments
 
 
 def build_combined_topology(
@@ -24,6 +25,7 @@ def build_combined_topology(
                 "device_type": host.get("device_type"),
                 "device_type_source": host.get("device_type_source"),
                 "device_type_confidence": host.get("device_type_confidence"),
+                "interface_type": host.get("interface_type"),
                 "known_host": True,
             }
 
@@ -130,6 +132,7 @@ def build_combined_topology(
         "nodes": [nodes[mac] for mac in sorted(nodes)],
         "direct_links": direct,
         "mesh_links": mesh_links,
+        "avm_segment_paths": resolve_avm_segments(nodes, mesh.get("links", []), direct, reachable),
         "reachable_via_port": reachable,
         "node_count": len(nodes),
         "direct_link_count": len(direct),
@@ -151,7 +154,7 @@ class CombinedTopologyCache:
     """
 
     _HOST_FIELDS = ("name", "ip_address", "device_type", "device_type_source",
-                    "device_type_confidence")
+                    "device_type_confidence", "interface_type")
 
     def __init__(self):
         self._inputs = None

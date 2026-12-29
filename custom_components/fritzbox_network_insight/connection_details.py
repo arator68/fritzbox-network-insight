@@ -25,6 +25,7 @@ class ConnectionIndex:
         self.reachable = defaultdict(list)
         self.mesh = defaultdict(list)
         self.uplinks = defaultdict(list)
+        self.avm_segment_paths = snapshot.get("avm_segment_paths", {})
         for node in snapshot.get("nodes", []):
             if not isinstance(node, Mapping):
                 continue
@@ -330,6 +331,28 @@ def connection_details(
                     "peer_port": port,
                     "evidence": "fdb_reachable_via_port",
                 }
+    # An explicitly reported virtual AVM segment may have one independently
+    # classified switch as its logical representative. Project its logical path, not its identity.
+    # Never present the segment membership as a confirmed physical link.
+    segment_path = index.avm_segment_paths.get(target)
+    if (
+        segment_path
+        and (kind == "lan" or not interface)
+        and selected
+        and selected["evidence"] == "avm_mesh"
+        and selected["connected_to_mac"] == segment_path["segment_mac"]
+    ):
+        parent = segment_path["parent_mac"]
+        selected = {
+            "connected_to": names.get(parent, parent),
+            "connected_to_mac": parent,
+            "connected_to_port": None,
+            "peer_port": segment_path["parent_port"],
+            "evidence": "avm_mesh_segment",
+            "via_segment_mac": segment_path["segment_mac"],
+            "connection_scope": "logical_segment_inferred",
+        }
+        result["connection_type"] = "lan"
     if selected is not None:
         result.update({
             "connected_to": selected["connected_to"],

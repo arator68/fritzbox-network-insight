@@ -145,6 +145,7 @@
           "lldp_last_observed": "LLDP – ostatnia obserwacja",
           "fdb_reachable_via_port": "FDB – dostępny przez port przełącznika",
           "avm_mesh": "AVM Mesh",
+          "avm_mesh_segment": "AVM Mesh – wnioskowany segment LAN",
           "multiple_confirmed_sources": "Wiele potwierdzonych źródeł"
         }
       },
