@@ -19,6 +19,7 @@ class ConnectionIndex:
         self.names = {}
         self.router_macs = set()
         self.switch_macs = set()
+        self.access_point_macs = set()
         self.fdb_ports = defaultdict(set)
         self.fdb_interfaces = defaultdict(set)
         self.direct = defaultdict(list)
@@ -34,6 +35,8 @@ class ConnectionIndex:
             self.names[mac] = node.get("name") or mac
             if node.get("device_type") == "switch":
                 self.switch_macs.add(mac)
+            if node.get("device_type") in {"repeater", "access_point"}:
+                self.access_point_macs.add(mac)
             if str(node.get("mesh_role") or "").lower() == "master":
                 self.router_macs.add(mac)
         for link in snapshot.get("direct_links", []):
@@ -255,6 +258,28 @@ def connection_details(
         if item["link_state"] == "CONNECTED" and item["link_type"] == "LAN"
     ]
     router_macs = index.router_macs
+
+    def downstream_wlan(item):
+        """An AP-side association is not the repeater's own WLAN uplink."""
+        local = str(item.get("connected_to_port") or "").strip().upper()
+        peer = str(item.get("peer_port") or "").strip().upper()
+        return (
+            target in index.access_point_macs
+            and item["connected_to_mac"] not in router_macs
+            and item["link_type"] == "WLAN"
+            and local.startswith("AP:")
+            and (not peer or peer.startswith("UPLINK:"))
+        )
+
+    # Keep every observed link in the diagnostics. Only exclude explicit
+    # downstream AP associations from the upstream-medium ambiguity check.
+    # An opaque WLAN link or an actual WLAN uplink still blocks refinement.
+    conflicting_mesh_medium = any(
+        item["link_state"] == "CONNECTED"
+        and item["link_type"] != "LAN"
+        and not downstream_wlan(item)
+        for item in mesh_links
+    )
     selected = None
     if target not in router_macs and kind != "wlan":
         # Prefer the AVM upstream, using LLDP to refine its port evidence.
@@ -277,8 +302,7 @@ def connection_details(
     missing_interface_lan = (
         not interface
         and len(active_mesh) == 1
-        and all(item["link_type"] == "LAN" for item in mesh_links
-                if item["link_state"] == "CONNECTED")
+        and not conflicting_mesh_medium
     )
     if (kind == "lan" or missing_interface_lan) and selected and selected["evidence"] == "avm_mesh":
         candidates = []
@@ -298,10 +322,7 @@ def connection_details(
             else:
                 # A non-AVM switch may have no reported Mesh LAN link at all.
                 # A matched LLDP uplink also establishes a path to the router.
-                if len(active_mesh) != 1 or any(
-                    item["link_state"] == "CONNECTED" and item["link_type"] != "LAN"
-                    for item in mesh_links
-                ):
+                if len(active_mesh) != 1 or conflicting_mesh_medium:
                     continue
                 if not index.lldp_fdb_attachment(
                     switch, target, port, selected["connected_to_mac"], selected.get("peer_port")

@@ -13,6 +13,7 @@ sys.modules[PKG] = package
 connections = importlib.import_module(PKG + ".connection_details")
 center = importlib.import_module(PKG + ".network_center_view")
 combined = importlib.import_module(PKG + ".topology.combined")
+DeviceDetails = importlib.import_module(PKG + ".device_details").DeviceDetails
 
 
 def mac(number):
@@ -204,3 +205,107 @@ class SnmpMeshAttachmentTests(unittest.TestCase):
         result = self.resolve(WIRED[0])
         self.assertEqual(result["connected_to_mac"], S)
         self.assertEqual(result["connection_type"], "lan")
+
+    def _repeater_without_lldp(self):
+        # Robert's updated wiring: router on 1, LAN repeater on 15.
+        # Only the router responds as an LLDP neighbor.
+        self.lldp[S] = [dict(self.lldp[S][0], source_port_number="1",
+                             source_port_id=interface(1))]
+        self.fdb[S] = [
+            *[fdb_entry(client, 1) for client in UPSTREAM],
+            *[fdb_entry(client, 15) for client in [A] + WLAN],
+            *[fdb_entry(client, port) for client, port in zip(WIRED, (12, 13, 14, 17))],
+        ]
+
+    def test_lan_repeater_with_downstream_wlan_and_child_repeater(self):
+        self._repeater_without_lldp()
+        child = mac(4)
+        self.hosts[child] = {"name": "WLAN repeater", "device_type": "repeater",
+                             "active": True, "interface_type": "802.11"}
+        self.mesh["nodes"].append({"mac": child, "mesh_role": "slave"})
+        # Deliberately reverse the link orientation relative to the LAN repeater.
+        self.mesh["links"].append(dict(mesh_link(child, A, "WLAN", "UPLINK:5G:0"),
+                                       target_interface="AP:5G:0"))
+        self.fdb[S].append(fdb_entry(child, 15))
+        # One WLAN endpoint belongs to the child, not the wired repeater.
+        self.mesh["links"] = [
+            dict(link, source_mac=child) if link["target_mac"] == WLAN[-1] else link
+            for link in self.mesh["links"]
+        ]
+        snapshot = self.snapshot()
+        result = self.resolve(A)
+        self.assertEqual(result["connected_to_mac"], S)
+        self.assertEqual(result["connection_type"], "lan")
+        self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+        self.assertEqual(result["selected_connection"]["peer_port"], interface(15))
+        self.assertEqual(result["connections"], [])
+        self.assertEqual(len(result["mesh_reported_connections"]), len(WLAN) + 1)
+
+        details = {mac: DeviceDetails(mac) for mac in [child] + WLAN}
+        for client in WLAN:
+            details[client].add("mesh_reported_link", {
+                "peer_mac": child if client == WLAN[-1] else A,
+                "link_type": "WLAN", "link_state": "CONNECTED",
+            }, source="avm_mesh")
+        view = center.build_network_center(self.hosts, snapshot, details, self.mesh)
+        nodes = {node["id"]: node for node in view["nodes"]}
+        edges = {frozenset((edge["source"], edge["target"])): edge
+                 for edge in view["component_edges"]}
+        self.assertEqual(set(edges), {frozenset(pair) for pair in ((R, S), (S, A), (A, child))})
+        self.assertTrue(edges[frozenset((R, S))]["physical_link_confirmed"])
+        self.assertFalse(edges[frozenset((S, A))]["physical_link_confirmed"])
+        self.assertEqual(nodes[A]["peer"]["port"], interface(15))
+        self.assertEqual(nodes[child]["peer"]["mac"], A)
+        self.assertEqual(nodes[child]["peer"]["medium"], "wlan")
+        groups = {group["component_id"]: set(group["device_ids"]) for group in view["groups"]}
+        self.assertEqual(groups[S], set(WIRED))
+        self.assertEqual(groups[A], set(WLAN[:-1]))
+        self.assertEqual(groups[child], {WLAN[-1]})
+
+    def test_lan_repeater_without_raw_interface(self):
+        self._repeater_without_lldp()
+        self.hosts[A].pop("interface_type")
+        result = self.resolve(A)
+        self.assertEqual(result["connected_to_mac"], S)
+        self.assertEqual(result["connection_type"], "lan")
+
+    def test_repeater_with_explicit_wlan_uplink_is_not_refined(self):
+        self._repeater_without_lldp()
+        self.mesh["links"].append(dict(mesh_link(A, R, "WLAN", "UPLINK:5G:0"),
+                                       target_interface="AP:5G:0"))
+        self.assertEqual(self.resolve(A)["connected_to_mac"], R)
+        self.hosts[A]["interface_type"] = "802.11"
+        self.assertEqual(self.resolve(A)["connection_type"], "wlan")
+        self.assertIsNone(self.resolve(A)["connected_to_mac"])
+
+    def test_repeater_with_ambiguous_wlan_link_is_not_refined(self):
+        self._repeater_without_lldp()
+        self.mesh["links"].append(mesh_link(A, mac(99), "WLAN", None))
+        self.assertEqual(self.resolve(A)["connected_to_mac"], R)
+
+    def test_repeater_with_two_ap_interfaces_is_not_refined(self):
+        self._repeater_without_lldp()
+        self.mesh["links"].append(dict(mesh_link(A, mac(99), "WLAN", "AP:5G:0"),
+                                       target_interface="AP:5G:0"))
+        self.assertEqual(self.resolve(A)["connected_to_mac"], R)
+
+    def test_ordinary_lan_device_with_ap_label_is_not_refined(self):
+        self._repeater_without_lldp()
+        client = WIRED[0]
+        self.mesh["links"].append(mesh_link(client, mac(99), "WLAN", "AP:5G:0"))
+        self.assertEqual(self.resolve(client)["connected_to_mac"], R)
+
+    def test_repeater_without_router_lldp_is_not_refined(self):
+        self._repeater_without_lldp()
+        self.lldp[S] = []
+        self.assertEqual(self.resolve(A)["connected_to_mac"], R)
+
+    def test_repeater_with_ambiguous_fdb_is_not_refined(self):
+        self._repeater_without_lldp()
+        self.fdb[S].append(fdb_entry(A, 1))
+        self.assertEqual(self.resolve(A)["connected_to_mac"], R)
+
+    def test_repeater_classified_as_access_point_is_refined(self):
+        self._repeater_without_lldp()
+        self.hosts[A].pop("device_type")  # Mesh slave fallback.
+        self.assertEqual(self.resolve(A)["connected_to_mac"], S)
