@@ -1285,6 +1285,10 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
       this._form.addEventListener("value-changed",ev=>{
         ev.stopPropagation();
         const value={...ev.detail.value};
+        // The slider emits numeric values. Never persist an incomplete or
+        // out-of-range height from the optional numeric input.
+        if(Object.hasOwn(value,"height")&&
+          (!Number.isFinite(value.height)||value.height<300||value.height>1200))return;
         // An empty selection means automatic selection. Keep the saved ID
         // on unrelated edits, including while the list is still loading.
         const config={...this._config,...value};
@@ -1309,7 +1313,7 @@ class FritzNetworkInsightMapCardEditor extends HTMLElement {
     form.schema=[
       {name:"entry_id",selector:{select:{mode:"dropdown",options:this._entryOptions()}}},
       {name:"display_mode",selector:{select:{mode:"dropdown",options:[{value:"network_center",label:t("display_network_center")},{value:"map",label:t("display_map_only")}]}}},
-      ...(form.data.display_mode==="map"?[{name:"height",selector:{number:{min:300,max:1200,step:1,mode:"box",unit_of_measurement:"px"}}}]:[{name:"title",selector:{text:{}}}]),
+      ...(form.data.display_mode==="map"?[{name:"height",selector:{number:{min:300,max:1200,step:10,mode:"slider",unit_of_measurement:"px"}}}]:[{name:"title",selector:{text:{}}}]),
       {name:"theme",selector:{select:{mode:"dropdown",options:[{value:"auto",label:t("auto")},{value:"light",label:t("light")},{value:"dark",label:t("dark")}]}}},
       {name:"design",selector:{select:{mode:"dropdown",options:[{value:"modern-dark",label:t("modern_dark")},{value:"modern-light",label:t("modern_light")},{value:"lcars",label:t("lcars")},{value:"cyber",label:t("cyber")},{value:"custom",label:t("custom")}]}}},
       {name:"map_layout",selector:{select:{mode:"dropdown",options:[{value:"classic",label:t("map_classic")},{value:"holographic",label:t("map_holographic")}]}}},

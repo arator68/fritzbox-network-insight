@@ -1089,11 +1089,25 @@ vm.runInContext(source,sandbox);
  assert.equal(form.data.height,740);
  assert.equal(events.at(-1).entry_id,'saved');
  assert(form.schema.some(x=>x.name==='height'&&x.selector.number.unit_of_measurement==='px'));
+ const slider=form.schema.find(x=>x.name==='height').selector.number;
+ assert.equal(slider.mode,'slider');
+ assert.equal(slider.min,300);
+ assert.equal(slider.max,1200);
+ assert.equal(slider.step,10);
+ const beforeInvalid=events.length;
+ for(const height of ['',null,0,85,1201,NaN]) {
+  handler({stopPropagation(){},detail:{value:{height}}});
+  assert.equal(events.length,beforeInvalid);
+  assert.equal(form.data.height,740);
+ }
+ handler({stopPropagation(){},detail:{value:{height:850}}});
+ assert.equal(form.data.height,850);
+ assert.equal(events.at(-1).height,850);
  assert(!form.schema.some(x=>x.name==='title'));
  assert.equal(form.computeLabel({name:'height'}),'Map height');
  handler({stopPropagation(){},detail:{value:{display_mode:'network_center'}}});
  assert(!form.schema.some(x=>x.name==='height'));
- assert.equal(events.at(-1).height,740);
+ assert.equal(events.at(-1).height,850);
  events.length=0;
  pending.resolve({response:{entries:[{entry_id:'saved',label:'FRITZ!Box 7590 AX'},{entry_id:'second',label:'FRITZ!Box 7530'}]}});
  await new Promise(resolve=>setImmediate(resolve));
