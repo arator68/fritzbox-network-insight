@@ -5,9 +5,12 @@ authorizes scanning it or assuming it supports SNMP, SSDP or mDNS.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -53,8 +56,10 @@ class DiscoveryManager:
         for adapter in self._adapters:
             try:
                 evidence = await adapter.async_discover(enriched)
-            except Exception:
+            except Exception as err:
                 # Optional discovery must not break primary host collection.
+                _LOGGER.debug("Optional discovery adapter %s failed (%s)",
+                              type(adapter).__name__, type(err).__name__)
                 continue
             if evidence is None:
                 continue

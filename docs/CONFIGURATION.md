@@ -55,6 +55,12 @@ General ping checks supplement FRITZ!Box status reports. Devices with current po
 
 The selection is retained when switching modes. An empty selection in selected mode checks no devices. New integration entries start in all-known-devices mode; existing entries without an explicit mode preserve their legacy opt-in behavior. Recovery pings for separately configured LAN port monitoring remain independent.
 
+### Prioritized devices
+
+In the same dialog, select up to eight devices by MAC address independently of the general check mode. Available intervals are 2, 5 (default), 10 and 15 seconds. The selection is empty by default. Even if general checks are disabled, prioritized devices with a known, unambiguous local IPv4 address are probed, including devices already online.
+
+A successful ping with verified MAC/IP association is considered immediately for the existing status sensor. It does not start another TR-064, Mesh or SNMP scan. A missing reply does not create new offline evidence; the existing positive ICMP evidence lifetime and other status sources remain authoritative. A new IP address must first be known. Wi-Fi sleep and ICMP filtering can delay detection. Reachability alone is not proof of personal presence and should not be the only evidence for disarming an alarm. Already-online devices do not generate a new entity update for every ping.
+
 ## LAN port presence checks
 
 Only for endpoints wired directly to a configured SNMP-readable switch with no alternate network connection. Examples include a fixed wired computer or a NAS with a single network connection.

@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 import re
-import subprocess
+import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -42,39 +42,47 @@ def stable_version(source_version: str) -> str:
     return source_version
 
 
+def component_files(root: Path, tracked_files: bytes) -> dict[str, Path]:
+    """Validate the NUL-delimited git ls-files output supplied by the caller."""
+    if not tracked_files or not tracked_files.endswith(b"\0"):
+        raise ValueError("A complete NUL-delimited tracked file list is required")
+    root = root.resolve()
+    files = {}
+    for entry in tracked_files[:-1].decode("utf-8").split("\0"):
+        if "\\" in entry or any(part in {"", ".", ".."} for part in entry.split("/")):
+            raise ValueError(f"Invalid tracked path: {entry!r}")
+        relative = Path(entry).relative_to(COMPONENT)
+        source = root / entry
+        name = relative.as_posix()
+        if (
+            name in files or source.is_symlink() or not source.is_file()
+            or source.resolve() != source
+            or "__pycache__" in relative.parts or relative.suffix in {".pyc", ".pyo"}
+        ):
+            raise ValueError(f"Unexpected tracked component file: {entry}")
+        files[name] = source
+    if not REQUIRED.issubset(files):
+        raise ValueError(f"Missing integration files: {sorted(REQUIRED - files.keys())}")
+    return files
+
+
 def build_package(root: Path, output: Path, run_number: int | None = None,
-                  run_attempt: int = 1, *, stable: bool = False) -> str:
+                  run_attempt: int = 1, *, tracked_files: bytes, stable: bool = False) -> str:
     """Archive tracked component files only; rewrite the manifest inside the ZIP."""
     if stable and (run_number is not None or run_attempt != 1):
         raise ValueError("Stable releases must not use a CI version suffix")
     if not stable and run_number is None:
         raise ValueError("Development releases require a CI run number")
-    component = root / COMPONENT
+    files = component_files(root, tracked_files)
     metadata = json.loads((root / "hacs.json").read_text(encoding="utf-8"))
     if metadata.get("zip_release") is not True or metadata.get("filename") != ASSET:
         raise ValueError("Marketplace ZIP metadata does not match the release asset")
-    manifest = json.loads((component / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(files["manifest.json"].read_text(encoding="utf-8"))
     if manifest.get("domain") != DOMAIN:
         raise ValueError("Integration domain mismatch")
     version = (stable_version(manifest["version"]) if stable
                else development_version(manifest["version"], run_number, run_attempt))
     manifest["version"] = version
-
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", COMPONENT.as_posix()], cwd=root
-    ).decode("utf-8").split("\0")
-    files = {}
-    for entry in filter(None, tracked):
-        relative = Path(entry).relative_to(COMPONENT)
-        source = root / entry
-        if (
-            source.is_symlink() or not source.is_file()
-            or "__pycache__" in relative.parts or relative.suffix in {".pyc", ".pyo"}
-        ):
-            raise ValueError(f"Unexpected tracked component file: {entry}")
-        files[relative.as_posix()] = source
-    if not REQUIRED.issubset(files):
-        raise ValueError(f"Missing integration files: {sorted(REQUIRED - files.keys())}")
 
     output.mkdir(parents=True, exist_ok=True)
     asset = output / ASSET
@@ -100,8 +108,11 @@ def main() -> None:
     parser.add_argument("--stable", action="store_true")
     parser.add_argument("--run-attempt", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--tracked-files-stdin", action="store_true", required=True,
+                        help="Read git ls-files -z output from standard input")
     args = parser.parse_args()
-    print(build_package(ROOT, args.output, args.run_number, args.run_attempt, stable=args.stable))
+    print(build_package(ROOT, args.output, args.run_number, args.run_attempt,
+                        tracked_files=sys.stdin.buffer.read(), stable=args.stable))
 
 
 if __name__ == "__main__":

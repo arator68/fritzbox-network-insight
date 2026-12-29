@@ -17,7 +17,7 @@ FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration f�
 
 **Community:** Stelle Fragen, teile Ideen und zeige dein Netzwerk oder Dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Reproduzierbare Fehler bitte unter [Issues](https://github.com/arator68/fritzbox-network-insight/issues) melden. Deutsch- und englischsprachige Beiträge sind willkommen.
 
-> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.8.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
+> **Release-Kanäle:** Für den Alltag wird die neueste veröffentlichte reguläre Version empfohlen. Diese Dokumentation beschreibt Version 0.9.0. `develop` kann neuere experimentelle Funktionen enthalten. Marketplace-Installation, Übernahme einer vorhandenen Installation, Updates und manuelle Entwicklungsreleases wurden in einer Home-Assistant-Installation praktisch geprüft. Die Screenshots stammen aus dem Praxistest; lokale Namen und Adressen wurden anonymisiert.
 
 ## Network Center – dein Netzwerk auf einen Blick
 
@@ -41,6 +41,7 @@ Im visuellen Karteneditor zwischen Holografisch / 3D und Klassisch wählen. Auto
 - Stabile Geräteidentität anhand der MAC-Adresse, auch wenn sich IP-Adresse oder Name ändern.
 - IP-Adresse, DNS-Name, Hersteller/OUI, Geräteart, Modell, Hardware- und Softwareversion, soweit tatsächlich verfügbar.
 - Online-, Offline-, Unbekannt- und Nicht-gefunden-Status; optionale ICMP-Prüfungen ergänzen die Routerinformationen. Ein fehlender Ping allein ist kein Offline-Nachweis.
+- Optionale priorisierte ICMP-Prüfungen für bis zu acht Geräte können bestätigte Online-Wechsel beschleunigen, ohne die Offline-Erkennung zu verändern.
 - Zusätzliche Geräteidentifikation aus unterstützten Home-Assistant-Integrationen, z. B. Shelly, Tapo, Meross LAN und Dreame, bei eindeutigem MAC-Abgleich, ohne maßgebliche Protokolldaten zu überschreiben. Auch TP-Link Easy Smart Switch Discovery wird unterstützt.
 - Automatische Bereinigung dauerhaft entfernter Geräte: erst nach drei aufeinanderfolgenden erfolgreichen Scans und bestätigter MAC-Abwesenheit. Normale ausgeschaltete Geräte bleiben erhalten.
 
@@ -105,7 +106,7 @@ Lesende Übersicht über Netzwerkkomponenten, Abfrageergebnisse, WLAN-Signalqual
 - Fertige Lovelace-Karte samt Network Center, Netzwerk-Map und Gerätedialogen.
 - Konfiguration für Repeater, SNMPv3-Geräte, ICMP und gezielte LAN-Port-Statusprüfung.
 - Lesende Diagnoseaktionen für Topologie, Geräteinformationen und Switch-Messwerte.
-- Deutsch und Englisch für Konfiguration, Entitäten und Karte.
+- Deutsch, Englisch, Niederländisch, Italienisch, Französisch, Polnisch und Spanisch für Konfiguration, Entitäten und Karten.
 
 Die Entitäten und Attribute können in Automatisierungen, Templates und Dashboards genutzt werden. Einzelne Attribute erzeugen nicht automatisch eigene Home-Assistant-Langzeitstatistiken. Das Auslesen der Geräte erfolgt lokal; die Integration ist kein Cloud-Monitoring-Dienst und verändert keine Switch-Konfiguration.
 
@@ -178,7 +179,11 @@ Der [Validate-Workflow](https://github.com/arator68/fritzbox-network-insight/act
 
 ## Sprachunterstützung und bestehende Entitätsnamen
 
+Die Integration und ihre Karten unterstützen Deutsch (`de`), Englisch (`en`), Niederländisch (`nl`), Italienisch (`it`), Französisch (`fr`), Polnisch (`pl`) und Spanisch (`es`). Die Dokumentation bleibt deutsch und englisch; die zusätzlichen Sprachen verlinken auf die englische Dokumentation.
+
 FRITZ!Box Network Insight nutzt die nativen Home-Assistant-Entitätsübersetzungen. Entitätsnamen werden bei der erstmaligen Registrierung anhand der Backend-Sprache aufgelöst. Eine Änderung allein der Frontend-Sprache benennt bestehende Entitäten nicht um. Vorhandene Namen und Entity-IDs bleiben bewusst erhalten, damit Dashboards und Automatisierungen weiter funktionieren. Entitäten nicht allein für einen Sprachtest löschen oder neu anlegen.
+
+**Geräterolle – Änderung des Rohzustands:** Die Anzeige wird übersetzt; der Sensor `*_connection_role` liefert jetzt die sprachneutralen Zustände `router`, `switch`, `repeater`, `access_point` und `end_device` statt `Router`, `Switch`, `Repeater`, `Access Point` und `Endgerät`. Die bisherige Zeichenfolge ist weiterhin als Attribut `legacy_state` verfügbar. Bestehende Automationen oder Templates, die den Rohzustand direkt vergleichen, müssen entsprechend angepasst werden. Entity-ID, Unique-ID und Netzwerkklassifizierung bleiben unverändert. Verbindungsnachweise behalten ihre bisherigen Rohzustände.
 
 ## Lizenz
 

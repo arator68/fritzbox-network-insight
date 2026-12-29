@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.9.0 – Prioritized presence checks, WLAN corrections and seven languages
+
+### Features
+- Optional independent prioritized ICMP presence checks for up to eight MAC-selected devices at a configurable 2, 5, 10 or 15-second interval (default 5 seconds). Only verified positive replies can accelerate the existing status sensor's online transition; ordinary status resolution and offline detection remain authoritative. Disabled by default, with no new entities or full network scans.
+- Add Dutch, Italian, French, Polish and Spanish alongside German and English in the integration, Network Center, Switch Monitor and Network Health cards. Native Home Assistant translations localize device-role and connection-evidence displays; existing registered entity names and entity IDs are retained.
+
+### Fixes and maintenance
+- Correct WLAN endpoint classification behind wired mesh repeaters using a fresh, unique, explicitly reported AVM WLAN association. Do not assign switch-port readings to verified WLAN endpoints. Preserve raw host-list transport and evidence for diagnostics.
+- Restore missing WLAN signal indicators using a verified, current Mesh measurement when TR-064 has an unconfirmed zero reading. Preserve valid TR-064 measurements.
+- Harden WLAN XML parsing with defusedxml (reject entity declarations and external references, enforce input limits) and record optional discovery failures at DEBUG level without credentials or raw payloads.
+- Harden Marketplace ZIP packaging and add Codacy security scanning, translation completeness and regression checks.
+- No speculative intermediate-switch topology fix is included; issue #153 is still under investigation.
+
+### Important: device role state migration
+The existing `*_connection_role` sensor retains its entity and unique ID, but its raw state is now language-neutral. Update automations, templates and Node-RED flows that compare the old raw strings:
+
+| Previous state | New state |
+| --- | --- |
+| `Router` | `router` |
+| `Switch` | `switch` |
+| `Repeater` | `repeater` |
+| `Access Point` | `access_point` |
+| `Endgerät` | `end_device` |
+
+The previous value remains available in the `legacy_state` attribute. Connection-evidence raw states are unchanged. Existing entity names are not renamed automatically when the UI language changes.
+
+Back up Home Assistant, update the integration without deleting the existing entry and restart Home Assistant. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## 0.8.1 – Device registry compatibility hotfix
 
 - Fix the initial network scan failing with a ValueError when a Home Assistant device registry identifier contains more than two fields (issue #139). Continue processing valid registry evidence; only documented two-part MAC connections are accepted as identity evidence.

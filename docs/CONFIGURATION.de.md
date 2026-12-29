@@ -55,6 +55,12 @@ Die allgemeine Ping-Prüfung ergänzt die Statusmeldung der FRITZ!Box. Geräte m
 
 Die Auswahl bleibt beim Moduswechsel gespeichert. Eine leere Auswahl im ausgewählten Modus prüft keine Geräte. Neue Integrationseinträge starten mit dem Modus „Alle bekannten Geräte“; bestehende Einträge ohne expliziten Modus behalten ihr bisheriges Opt-in-Verhalten. Die ICMP-Wiederherstellungsprüfung der separat eingerichteten LAN-Port-Überwachung bleibt unabhängig.
 
+### Priorisierte Geräte
+
+Im selben Dialog können unabhängig vom allgemeinen Prüfmodus bis zu acht Geräte anhand ihrer MAC-Adresse ausgewählt werden. Die Prüfintervalle sind 2, 5 (Standard), 10 und 15 Sekunden. Die Auswahl ist standardmäßig leer. Auch wenn der allgemeine Prüfmodus deaktiviert ist, werden priorisierte Geräte bei bekannter, eindeutiger lokaler IPv4-Adresse geprüft – auch wenn sie bereits online sind.
+
+Eine erfolgreiche Ping-Antwort mit bestätigter MAC-/IP-Zuordnung wird unmittelbar für den vorhandenen Statussensor berücksichtigt. Dazu wird kein weiterer TR-064-, Mesh- oder SNMP-Scan gestartet. Antwortet ein Gerät nicht, entsteht dadurch kein neuer Offline-Nachweis; die vorhandene Ablaufzeit positiver ICMP-Nachweise und die bisherigen Statusquellen bleiben maßgeblich. Eine neue IP-Adresse muss zuerst bekannt sein. WLAN-Schlafmodus und ICMP-Filter können die Erkennung verzögern. Erreichbarkeit allein beweist keine persönliche Anwesenheit und eignet sich nicht als alleiniger Nachweis für eine Alarmfreigabe. Bereits online gemeldete Geräte erzeugen nicht bei jedem Ping eine neue Entitätsaktualisierung.
+
 ## LAN-Port-Statusprüfung
 
 Nur für Endgeräte, die direkt per Kabel an einem konfigurierten, per SNMP auslesbaren Switch angeschlossen sind und keinen alternativen Netzwerkzugang haben. Beispiele: ein fest verkabelter Rechner oder ein NAS mit einem einzigen Netzwerkanschluss.

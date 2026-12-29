@@ -335,7 +335,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-let code=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+let code=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });

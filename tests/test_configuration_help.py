@@ -21,7 +21,7 @@ FIELD_STEPS = {"init": {"section"}, "repeater_edit": {"host", "username", "passw
                "repeater_discovery": {"host"}, "snmp_edit": {"mac", "snmp_username",
                "auth_protocol", "auth_password", "priv_protocol", "priv_password", "enabled",
                "resource_monitoring"},
-               "port_status": {"devices"}}
+               "port_status": {"devices"}, "icmp": {"mode", "priority_devices", "priority_interval"}}
 
 
 def read(path):
@@ -68,6 +68,7 @@ class ConfigurationHelpTests(unittest.TestCase):
         expected = {
             "options_section": {"repeaters", "snmp", "icmp", "port_status", "fritzbox"},
             "icmp_mode": {"off", "all", "selected"},
+            "icmp_priority_interval": {"2", "5", "10", "15"},
             "repeater_action": {"discover", "add", "edit", "test", "enable", "disable", "remove", "back"},
             "snmp_action": {"add", "edit", "test", "enable", "disable", "remove", "back"},
         }

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import DiscoveryAdapter
 from .snmp_guard import async_guarded_snmp, SnmpDeferred, SnmpTargetChanged
 from ..device_status import SnmpResponse
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -77,7 +80,9 @@ class ManualDiscoveryRunner:
                                 getattr(adapter, "results", {}).pop(key, None)
                                 getattr(adapter, "responses", {}).pop(key, None)
                             continue
-                        except Exception:
+                        except Exception as err:
+                            _LOGGER.debug("Manual discovery adapter %s failed (%s)",
+                                          type(adapter).__name__, type(err).__name__)
                             continue
                         if evidence is not None and evidence.protocol:
                             found.add(evidence.protocol)

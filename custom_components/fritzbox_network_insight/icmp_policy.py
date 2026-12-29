@@ -2,6 +2,17 @@
 from __future__ import annotations
 
 ICMP_MODES = ("off", "all", "selected")
+PRIORITY_INTERVALS = ("2", "5", "10", "15")
+DEFAULT_PRIORITY_INTERVAL = 5
+MAX_PRIORITY_DEVICES = 8
+
+
+def icmp_priority_settings(options):
+    """Independent, MAC-keyed opt-in; existing entries have no priority targets."""
+    values = options.get("icmp_priority_devices", [])
+    devices = frozenset(mac for mac in values if isinstance(mac, str) and mac) if isinstance(values, list) else frozenset()
+    interval = str(options.get("icmp_priority_interval", DEFAULT_PRIORITY_INTERVAL))
+    return devices, int(interval) if interval in PRIORITY_INTERVALS else DEFAULT_PRIORITY_INTERVAL
 
 
 def icmp_configured_devices(options):

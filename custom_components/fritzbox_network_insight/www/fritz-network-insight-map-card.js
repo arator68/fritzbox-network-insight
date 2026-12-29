@@ -1,11 +1,18 @@
-import networkCenterDe from "./translations/de.js?v=122-dns4";
-import networkCenterEn from "./translations/en.js?v=122-dns4";
+import networkCenterDe from "./translations/de.js?v=122-dns4-i18n1";
+import networkCenterEn from "./translations/en.js?v=122-dns4-i18n1";
+import networkCenterNl from "./translations/nl.js?v=122-dns4-i18n1";
+import networkCenterIt from "./translations/it.js?v=122-dns4-i18n1";
+import networkCenterFr from "./translations/fr.js?v=122-dns4-i18n1";
+import networkCenterPl from "./translations/pl.js?v=122-dns4-i18n1";
+import networkCenterEs from "./translations/es.js?v=122-dns4-i18n1";
+const NETWORK_CENTER_TRANSLATIONS={de:networkCenterDe,en:networkCenterEn,nl:networkCenterNl,it:networkCenterIt,fr:networkCenterFr,pl:networkCenterPl,es:networkCenterEs};
 
 function networkCenterLanguage(hass){
-  return String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0]==="de"?"de":"en";
+  const code=String(hass?.language||hass?.locale?.language||"en").toLowerCase().split(/[-_]/)[0];
+  return Object.hasOwn(NETWORK_CENTER_TRANSLATIONS,code)?code:"en";
 }
 function networkCenterText(hass,key,params={}){
-  const translations=networkCenterLanguage(hass)==="de"?networkCenterDe:networkCenterEn;
+  const translations=NETWORK_CENTER_TRANSLATIONS[networkCenterLanguage(hass)];
   return String(translations["nc."+key]??networkCenterEn["nc."+key]??key).replace(/\{(\w+)\}/g,(match,name)=>Object.hasOwn(params,name)?String(params[name]):match);
 }
 // Static device pictograms. The backend selects the category; no frontend guessing.
@@ -59,7 +66,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const lang=networkCenterLanguage(this._hass);
     if(typeof v==="number")return new Intl.NumberFormat(lang,{useGrouping:false,maximumFractionDigits:20}).format(v);
     // The backend already provides the observed band. Localize its decimal separator only.
-    if(v==="2,4 GHz"||v==="2.4 GHz")return lang==="de"?"2,4 GHz":"2.4 GHz";
+    if(v==="2,4 GHz"||v==="2.4 GHz")return lang==="en"?"2.4 GHz":"2,4 GHz";
     return v;
   }
   getCardSize(){return 8;}

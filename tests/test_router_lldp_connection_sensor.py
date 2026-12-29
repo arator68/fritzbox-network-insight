@@ -25,7 +25,8 @@ class RouterLldpSensorTests(unittest.TestCase):
                         if key.startswith("homeassistant") or key.startswith(PKG)}
         module("homeassistant")
         module("homeassistant.components")
-        module("homeassistant.components.sensor", SensorEntity=object)
+        module("homeassistant.components.sensor", SensorEntity=object,
+               SensorDeviceClass=SimpleNamespace(ENUM="enum"))
         module("homeassistant.helpers")
         module("homeassistant.helpers.device_registry", DeviceInfo=dict)
         class CoordinatorEntity:
@@ -68,6 +69,51 @@ class RouterLldpSensorTests(unittest.TestCase):
                                       get_device_connection_view=lambda _mac: (snapshot, snapshot["resolved"]))
         sensor = self.loaded.FritzBoxDeviceConnectionSensor(coordinator, mac, field)
         return sensor._reading
+
+    def test_role_uses_stable_enum_and_preserves_legacy_state(self):
+        mac = "04:B4:FE:18:79:65"
+        for kind, role, legacy in (
+            ("router", "router", "Router"),
+            ("switch", "switch", "Switch"),
+            ("repeater", "repeater", "Repeater"),
+            ("access_point", "access_point", "Access Point"),
+            ("Access Point", "access_point", "Access Point"),
+            ("computer", "end_device", "Endgerät"),
+            (None, "end_device", "Endgerät"),
+        ):
+            with self.subTest(kind=kind):
+                coordinator = SimpleNamespace(data={mac: {
+                    "device_type": kind, "device_type_source": "test",
+                }})
+                sensor = self.loaded.FritzBoxDeviceConnectionSensor(
+                    coordinator, mac, "role"
+                )
+                self.assertEqual(sensor.entity_id,
+                                 "sensor.fritzbox_network_insight_04b4fe187965_connection_role")
+                self.assertEqual(sensor._attr_unique_id,
+                                 "host_04b4fe187965_connection_role")
+                self.assertEqual(sensor._attr_device_class, "enum")
+                self.assertEqual(set(sensor._attr_options), {
+                    "router", "switch", "repeater", "access_point", "end_device",
+                })
+                self.assertEqual(sensor.native_value, role)
+                self.assertEqual(sensor.extra_state_attributes, {
+                    "device_type_source": "test", "legacy_state": legacy,
+                })
+
+    def test_missing_role_host_has_no_reading(self):
+        sensor = self.loaded.FritzBoxDeviceConnectionSensor(
+            SimpleNamespace(data={}), "04:B4:FE:18:79:65", "role"
+        )
+        self.assertIsNone(sensor.native_value)
+        self.assertEqual(sensor.extra_state_attributes, {})
+
+    def test_evidence_keeps_raw_values(self):
+        for evidence in ("lldp_last_observed", "fdb_reachable_via_port", "avm_mesh"):
+            with self.subTest(evidence=evidence):
+                self.assertEqual(self.reading("evidence", kind="lan",
+                                              evidence=evidence)[0], evidence)
+        self.assertIsNone(self.reading("evidence", kind="wlan")[0])
 
     def test_unique_lldp_establishes_router_lan(self):
         self.assertEqual(self.reading("type")[0], "LAN")

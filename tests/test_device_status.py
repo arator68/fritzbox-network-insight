@@ -1,4 +1,5 @@
 import importlib.util
+import logging
 from pathlib import Path
 import sys
 import unittest
@@ -141,7 +142,8 @@ class ManualStatusTests(unittest.IsolatedAsyncioTestCase):
               "Any": Any, "SnmpResponse": module.SnmpResponse,
               "DiscoveryAdapter": object, "SnmpDeferred": guard["SnmpDeferred"],
               "SnmpTargetChanged": guard["SnmpTargetChanged"],
-              "async_guarded_snmp": guard["async_guarded_snmp"]}
+              "async_guarded_snmp": guard["async_guarded_snmp"],
+              "_LOGGER": logging.getLogger(__name__)}
         exec(compile(ast.fix_missing_locations(ast.Module(body=classes, type_ignores=[])),
                      "<manual discovery>", "exec"), ns)
         response = module.SnmpResponse(IP, STAMP, NOW)

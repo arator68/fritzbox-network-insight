@@ -1,23 +1,24 @@
-# Release checklist – 0.8.1
+# Release checklist – 0.9.0
 
-Status: **Hotfix candidate prepared; practical confirmation and publication pending** (2026-12-22). [Previous 0.8.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/4b0d3a266fe4bfcc50a323f5c0ea7a08d3f40d41/docs/RELEASE_CHECKLIST.md).
+Status: **Release candidate in preparation** (2026-12-29). [Previous 0.8.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/af604fa50e08abaf3464d96f83f01a18e35151a3/docs/RELEASE_CHECKLIST.md).
 
 ## Scope
 
-- Stable baseline: main `4b0d3a266fe4bfcc50a323f5c0ea7a08d3f40d41` (0.8.0).
-- Issue #139: initial data collection raises ValueError when unpacking a three-part device registry identifier. The supplied traceback identifies the registry scan; it does not establish a credential failure.
-- Handle unexpected identifier and connection shapes without guessing extra fields; preserve independent/shared registry evidence rules. Do not remove devices or attached host entities with malformed identifiers through automatic cleanup.
-- No changes to topology, UI, authentication, polling, dependencies or entity identifiers.
+- Published stable baseline: 0.8.1 (main at `78bc5a1cedc4d257c7006925059ea0d4bdcbb3e0` before the release).
+- Include WLAN XML/security hardening (#146, #148, #149), Mesh WLAN signal fallback (#147), prioritized ICMP (#151), WLAN client classification (#154), European translations (#155) and native device-role/connection-evidence state translations (#156).
+- Retain the community links and issue-template configuration already present on main.
+- Document the intentional device-role raw state migration and the compatibility attribute `legacy_state`. No entity ID migration or speculative switch topology changes (#153).
 
 ## Validation and release gates
 
-- [x] Reproduced the reported failure and five related edge cases against the stable baseline.
-- [x] All 91 registry tests and 26 cleanup tests pass locally, including six new regression tests.
-- [ ] Validate and HACS Validation pass on the exact candidate; inspect candidate artifact.
-- [ ] Install candidate with a backup, restart, verify integration setup, existing devices and logs; record practical result and approval for main merge.
-- [ ] Merge into main; confirm main checks and unchanged tested package.
-- [ ] Manually dispatch Validate on main with stable_version = 0.8.1; verify draft/tag/asset and review before publication.
-- [ ] Confirm latest regular release and stable Marketplace update. Ask reporter to verify setup after updating and restarting; leave issue open pending feedback.
-- [ ] Back-merge stable history into develop, retaining its development version.
+- [x] Maintainer reports the recent changes have been running long enough for release (2026-12-29) and requests the stable release.
+- [x] Final feature head `0b2d373631fd0f7ba0a4682152e7ee80fdfb8161`: Validate [2639](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091692), HACS Validation [703](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091430) and Codacy Security Scan [24](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091440) passed. Manual Validate [2640](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290196585) passed and published the test pre-release.
+- [x] PR #156 merged into develop at `af604fa50e08abaf3464d96f83f01a18e35151a3`; compare against the tested feature head shows no file differences.
+- [ ] Validate the exact stable candidate (manifest 0.9.0, main help URLs); verify HACS checks and uploaded ZIP.
+- [ ] Install the candidate on the maintainer's Home Assistant, restart and verify the manifest, topology, cards and filtered core log. Check existing entity IDs and any role-state automations as applicable.
+- [ ] After candidate acceptance, merge the release branch into main and verify identical tree, main Validate and HACS checks.
+- [ ] Manually dispatch Validate on main with stable_version=0.9.0; verify tag, draft and uploaded ZIP.
+- [ ] Publish regular latest release and verify Marketplace discovery, installation and restart.
+- [ ] Back-merge stable changes and advance develop to the next development base atomically.
 
-The reporter's actual registry has not been independently reproduced in a live Home Assistant installation. Unit tests use synthetic records matching the observed error shape.
+Translation wording has not been independently reviewed by native speakers; no independent clean installation or exhaustive entity-registry comparison is claimed.

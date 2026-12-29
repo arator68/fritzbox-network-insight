@@ -1,6 +1,7 @@
 """Authentication regression tests, without a Home Assistant runtime."""
 import ast
 import asyncio
+import logging
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -37,6 +38,7 @@ class RepeaterReaderTests(unittest.TestCase):
             "datetime": datetime, "timezone": timezone,
             "MAX_PAYLOAD_CHARS": 1000000,
             "normalize_mac": lambda mac: mac,
+            "_LOGGER": logging.getLogger(__name__),
         }
         self.read = load_function("repeater_raw_store.py", "fetch_repeater_raw", self.ns)
         self.wlan = load_function("wlan_details.py", "fetch_wlan_devices", self.ns)
@@ -75,9 +77,42 @@ class RepeaterReaderTests(unittest.TestCase):
                 return {"NewEnable": True}
             raise RuntimeError("unsupported")
         self.connection.call_action.side_effect = read
-        self.assertIn("WLANConfiguration2",
-                      self.read("repeater", "user", "secret")["services"])
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            self.assertIn("WLANConfiguration2",
+                          self.read("repeater", "user", "secret")["services"])
+        self.assertTrue(any("WLANConfiguration1/GetInfo unavailable (RuntimeError)"
+                            in message for message in log.output))
+        self.assertFalse(any("unsupported)" in message for message in log.output))
         self.assertGreater(self.connection.call_action.call_count, 1)
+
+    def test_wlan_association_errors_are_logged_and_do_not_stop_later_instances(self):
+        def read(service, action, **kwargs):
+            if service == "WLANConfiguration1":
+                if action == "GetInfo":
+                    return {"NewX_AVM-DE_FrequencyBand": "2400"}
+                if action == "GetTotalAssociations":
+                    return {"NewTotalAssociations": 1}
+            if service == "WLANConfiguration2" and action == "GetInfo":
+                return {}
+            raise RuntimeError("fixture-only-do-not-log")
+        self.connection.call_action.side_effect = read
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            self.assertEqual(self.wlan("repeater", "user", "secret"), {})
+        for expected in ("WLANConfiguration1 association index 0 unavailable (RuntimeError)",
+                         "WLANConfiguration2 association list unavailable (RuntimeError)",
+                         "WLANConfiguration4 device list unavailable (RuntimeError)"):
+            self.assertTrue(any(expected in message for message in log.output), expected)
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
+
+    def test_specific_association_failure_keeps_later_measurement(self):
+        self.connection.call_action.side_effect = [RuntimeError("fixture-only-do-not-log"),
+                                                  {"NewX_AVM-DE_Speed": 72}, {}]
+        with self.assertLogs(__name__, level="DEBUG") as log:
+            observed = self.legacy("repeater", "user", "secret", "00:11:22:33:44:55")
+        self.assertEqual(observed, {"repeater_tr064_associated_speed_mbps": 72})
+        self.assertTrue(any("WLANConfiguration1 specific association unavailable (RuntimeError)"
+                            in message for message in log.output))
+        self.assertFalse(any("fixture-only-do-not-log" in message for message in log.output))
 
 
 def settings(host, password="old", **extra):

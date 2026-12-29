@@ -85,6 +85,13 @@ async def async_setup_entry(
             ("role",) if mac == router_mac(coordinator, entry)
             else ("role", "type") if _is_wlan(host) else CONNECTION_FIELDS
         )
+        if (host or {}).get("interface_type_source") == "avm_mesh":
+            # Keep already registered LAN diagnostics available (with no LAN
+            # reading) instead of deleting them on an inferred WIFI transition.
+            compact = mac.replace(":", "").lower()
+            fields = tuple(field for field in CONNECTION_FIELDS
+                           if field in fields or registry.async_get_entity_id(
+                               "sensor", DOMAIN, f"host_{compact}_connection_{field}"))
         for field in fields:
             identity = (mac, field)
             if identity not in registered_connection_sensors:
@@ -111,7 +118,10 @@ async def async_setup_entry(
                 if len(compact_mac) != 12:
                     continue
                 mac = ":".join(compact_mac[i:i+2] for i in range(0, 12, 2)).upper()
-                if _is_wlan((coordinator.data or {}).get(mac)):
+                host = (coordinator.data or {}).get(mac) or {}
+                # Do not delete existing entities based on a reversible
+                # mesh correction of the TR-064 access type.
+                if _is_wlan(host) and host.get("interface_type_source") != "avm_mesh":
                     registry.async_remove(registered.entity_id)
                     registered_connection_sensors.discard((mac, field))
                 break
@@ -582,6 +592,10 @@ class FritzBoxHostStatusSensor(
             "interface_type": host["interface_type"],
             "seen_in_latest_scan": True,
         }
+        if host.get("interface_type_source") == "avm_mesh":
+            attributes["interface_type_source"] = "avm_mesh"
+            attributes["tr064_interface_type"] = host.get("tr064_interface_type")
+            attributes["interface_type_observed_at"] = host.get("interface_type_observed_at")
         for key in ("status_source", "status_confidence", "online_observations", "switch_port_observations"):
             if host.get(key):
                 attributes[key] = host[key]

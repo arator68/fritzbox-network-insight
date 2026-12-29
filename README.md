@@ -17,7 +17,7 @@ FRITZ!Box Network Insight is a free, open-source custom integration that combine
 
 **Community:** Ask questions, share ideas and showcase your network or dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Please use [Issues](https://github.com/arator68/fritzbox-network-insight/issues) for reproducible bugs. English and German are welcome.
 
-> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.8.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.9.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -40,6 +40,7 @@ Choose Holographic / 3D or retain Classic in the visual card editor. The map off
 - Local FRITZ!Box TR-064 discovery and stable MAC-based identity, even when an IP address or device name changes.
 - IP address, DNS name, manufacturer/OUI, device type, model and hardware/firmware details where available.
 - Online, offline, unknown and not-found states. Optional ICMP checks supplement router information; a missing ping alone does not prove a device is offline.
+- Optional prioritized ICMP checks for up to eight devices can accelerate verified online transitions without changing offline detection.
 - Supported Home Assistant device registry sources (for example Shelly, Tapo, Meross LAN and Dreame) supplement known devices by matching MAC addresses without replacing authoritative observations. TP-Link Easy Smart switch discovery is also supported.
 - Automatic cleanup of permanently removed devices, only after three consecutive successful scans and confirmed MAC absence. Normally powered-off devices are retained.
 
@@ -104,7 +105,7 @@ A read-only overview of infrastructure reachability, data-source results, Wi-Fi 
 - Included Lovelace Network Center, network map and device detail dialogs.
 - Configuration of repeaters, SNMPv3 devices, optional ICMP and targeted LAN port presence checks.
 - Read-only diagnostic actions for topology, device information and switch measurements.
-- German and English configuration, card and entity translations.
+- Configuration, card and entity translations in German, English, Dutch, Italian, French, Polish and Spanish.
 
 Use entities and attributes in dashboards, templates and automations. Individual attributes do not automatically create independent Home Assistant long-term statistics. Device polling is local, with no additional cloud monitoring service; the integration does not modify switch configuration.
 
@@ -181,7 +182,11 @@ Read the [development status](https://github.com/arator68/fritzbox-network-insig
 
 ## Language support and existing entity names
 
+The integration and its cards support German (`de`), English (`en`), Dutch (`nl`), Italian (`it`), French (`fr`), Polish (`pl`) and Spanish (`es`). Documentation is available in English and German; the additional languages link to the English documentation.
+
 FRITZ!Box Network Insight uses Home Assistant's native entity translations. Entity names are resolved using the backend language when first registered; changing only the frontend language does not rename existing entities. Existing names and entity IDs are deliberately preserved so that dashboards and automations continue to work. Do not delete or recreate entities merely to test a language switch.
+
+**Device role – raw state change:** The display is translated; the `*_connection_role` sensor now reports the language-neutral states `router`, `switch`, `repeater`, `access_point`, and `end_device` instead of `Router`, `Switch`, `Repeater`, `Access Point`, and `Endgerät`. The previous string remains available in the `legacy_state` attribute. Automations or templates comparing the raw role state must be updated accordingly. Entity ID, unique ID, and network classification remain unchanged. Connection evidence retains its existing raw states.
 
 ## License
 

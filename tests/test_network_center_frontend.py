@@ -25,7 +25,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -98,7 +98,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -451,6 +451,8 @@ assert.equal(card._metricValue('2,4 GHz'), '2,4 GHz');
 card._hass={locale:{language:'en'}};
 assert.equal(card._t('details'), 'Device information');
 card._hass={language:'it'};
+assert.equal(card._t('details'), 'Informazioni dispositivo');
+card._hass={language:'zz'};
 assert.equal(card._t('details'), 'Device information');
 """
         subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
@@ -462,7 +464,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -522,7 +524,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -592,7 +594,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -691,7 +693,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -757,7 +759,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -809,6 +811,8 @@ assert(english.includes('1000 Mbit/s'));
 assert(!english.includes('Geräteinformationen'));
 assert(!english.includes('Erreichbarkeit'));
 card._hass={language:'fr'};
+assert(card._mapHtml(card._view()).includes('Informations de diagnostic'));
+card._hass={language:'zz'};
 assert(card._mapHtml(card._view()).includes('Diagnostic information'));
 card._hass={language:'de'};
 assert(lan.includes('Erreichbarkeit'));
@@ -856,7 +860,7 @@ const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define
  }};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -907,7 +911,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
 const path=require('path');
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
   const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
   return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -1001,7 +1005,7 @@ const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{},
  CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
 vm.createContext(sandbox);
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });
@@ -1085,7 +1089,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 const registry=new Map();
 const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
 vm.createContext(sandbox);
-const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenterDe|networkCenterEn) from "(.*?)";$/gm,(_,name,relative)=>{
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
 });

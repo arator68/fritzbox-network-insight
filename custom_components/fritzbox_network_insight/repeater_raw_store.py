@@ -1,6 +1,7 @@
 """Read-only TR-064 repeater responses retained only in memory."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlparse
@@ -11,6 +12,7 @@ from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecuri
 from .wlan_details import parse_wlan_list
 
 MAX_PAYLOAD_CHARS = 1_000_000
+_LOGGER = logging.getLogger(__name__)
 
 
 def fetch_repeater_raw(host: str, username: str, password: str, timeout: int = 10) -> dict:
@@ -59,8 +61,10 @@ def fetch_repeater_raw(host: str, username: str, password: str, timeout: int = 1
                 continue
             except (FritzAuthorizationError, FritzSecurityError):
                 raise
-            except Exception:
+            except Exception as err:
                 # Unsupported actions are expected on some FRITZ!OS versions.
+                _LOGGER.debug("Optional repeater %s/%s unavailable (%s)",
+                              service, action, type(err).__name__)
                 continue
         if actions:
             result["services"][service] = actions
@@ -94,7 +98,9 @@ class RepeaterRawStore:
                     continue
                 try:
                     records = parse_wlan_list(xml)
-                except Exception:
+                except Exception as err:
+                    _LOGGER.debug("Cached repeater WLAN device list rejected (%s)",
+                                  type(err).__name__)
                     continue
                 for mac, fields in records.items():
                     values = clients.setdefault(mac, {})

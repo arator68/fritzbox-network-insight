@@ -75,6 +75,36 @@ class DeviceStatusResolver:
         if previous is None or response.observed_monotonic > previous.observed_monotonic:
             self._icmp[mac] = response
 
+    def record_priority_icmp(self, mac, host, response, now):
+        """Keep verified evidence; project only a positive transition immediately.
+
+        Do not reapply the resolver to an older published host list while a new
+        TR-064 scan is collecting data. The normal resolver retains precedence,
+        expiry and offline decisions, and will consume this same evidence.
+        """
+        age = now - response.observed_monotonic
+        previous = self._icmp.get(mac)
+        if (host.get("mac") != mac or host.get("ip_address") != response.ip
+                or not 0 <= age < ICMP_RESPONSE_TTL
+                or (previous is not None and previous.observed_monotonic >= response.observed_monotonic)):
+            return False
+        self.record_icmp(mac, response)
+        if host.get("status_active", host.get("active")) is True:
+            # Don't write new HA states every few seconds for already-online devices.
+            return False
+        observations = dict(host.get("online_observations") or {})
+        observations["icmp"] = self._icmp_observation(response)
+        if "switch_port" in observations:
+            observations["switch_port"] = {**observations["switch_port"], "superseded": True}
+        host.update(status_active=True, status_source="icmp",
+                    status_confidence="observed", online_observations=observations)
+        return True
+
+    @staticmethod
+    def _icmp_observation(response):
+        return {"responded": True, "observed_at": response.observed_at,
+                "ip_address": response.ip, "neighbour_mac_verified": True}
+
     def apply(
         self, hosts: Mapping[str, dict[str, Any]], configured: Mapping[str, Any],
         now: float, *, icmp_selected=(), port_selected=(),
@@ -187,10 +217,7 @@ class DeviceStatusResolver:
                         "recovery_pending": port_state == "up" and valid_loss,
                     }
             if icmp:
-                observations["icmp"] = {
-                    "responded": True, "observed_at": icmp.observed_at,
-                    "ip_address": icmp.ip, "neighbour_mac_verified": True,
-                }
+                observations["icmp"] = self._icmp_observation(icmp)
             from_monitoring = monitoring_response is not None and (
                 discovery_response is None
                 or monitoring_response.observed_monotonic > discovery_response.observed_monotonic)

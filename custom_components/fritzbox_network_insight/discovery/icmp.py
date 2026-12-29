@@ -35,8 +35,8 @@ def local_networks(adapters):
     return result
 
 
-def select_targets(hosts, selected, networks, attempts, now):
-    """Fairly schedule only non-online hosts with unambiguous local IPv4."""
+def select_targets(hosts, selected, networks, attempts, now, *, priority=False):
+    """Fairly schedule unambiguous local IPv4 targets; priority also probes online hosts."""
     addresses = {}
     for mac, host in hosts.items():
         ip = host.get("ip_address")
@@ -45,7 +45,9 @@ def select_targets(hosts, selected, networks, attempts, now):
     candidates = []
     for mac in set(selected):
         host = hosts.get(mac, {})
-        if (host.get("mac") != mac or host.get("status_source") == "snmp"
+        if host.get("mac") != mac:
+            continue
+        if not priority and (host.get("status_source") == "snmp"
                 or (host.get("active") is True and host.get("status_source") != "switch_port")):
             continue
         try:
@@ -59,7 +61,8 @@ def select_targets(hosts, selected, networks, attempts, now):
                       if name and ip in local.network
                       and ip not in (local.ip, local.network.network_address,
                                      local.network.broadcast_address)}
-        if len(interfaces) != 1 or now - attempts.get(mac, float("-inf")) < PROBE_INTERVAL:
+        if len(interfaces) != 1 or (not priority and
+                now - attempts.get(mac, float("-inf")) < PROBE_INTERVAL):
             continue
         candidates.append((mac, str(ip), next(iter(interfaces))))
     return sorted(candidates, key=lambda item: (attempts.get(item[0], float("-inf")), item[0]))[:MAX_TARGETS]
@@ -94,7 +97,7 @@ class IcmpDiscovery:
         self.attempts = {}
         self._permission_warning = False
 
-    async def async_discover(self, hass, hosts, selected):
+    async def async_discover(self, hass, hosts, selected, *, priority=False, on_response=None):
         """Probe selected known hosts; failures are not negative evidence."""
         from homeassistant.components import network
         from icmplib import async_ping, SocketPermissionError
@@ -104,7 +107,8 @@ class IcmpDiscovery:
             return {}
         adapters = await network.async_get_adapters(hass)
         now = monotonic()
-        targets = select_targets(hosts, selected, local_networks(adapters), self.attempts, now)
+        targets = select_targets(hosts, selected, local_networks(adapters), self.attempts, now,
+                                 priority=priority)
         semaphore = asyncio.Semaphore(CONCURRENCY)
 
         async def probe(mac, ip, interface):
@@ -124,6 +128,8 @@ class IcmpDiscovery:
                     if neighbour_matches(table, ip, mac, interface):
                         if self.diagnostics:
                             self.diagnostics.finish("icmp", mac)
+                        if on_response is not None:
+                            on_response(mac, response)
                         return mac, response
                     if self.diagnostics:
                         self.diagnostics.finish("icmp", mac, result="mac_not_verified")
