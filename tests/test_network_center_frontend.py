@@ -260,6 +260,52 @@ assert(overlayClasses.has('fnc-holo-overlays'));
 assert(!overlayClasses.has('fnc-holo-compact'));
 assert(disclosures.every(d=>d.open&&!d.name));
 assert(!rawMapSource.includes('width>=1100'));
+// A wide embedded dashboard with a DNS badge and 4 middle-row devices.
+// A tall status panel extends below the first row but is still clear of
+// the following row and its routed links.
+const embeddedRows=[['a'],['b','c','e','f'],['g','h']];
+const embeddedEdges=[{source:'a',target:'b',medium:'wlan'},
+ {source:'a',target:'c',medium:'wlan'},{source:'a',target:'e',medium:'lan'},
+ {source:'a',target:'f',medium:'lan'},{source:'e',target:'g',medium:'lan'},
+ {source:'e',target:'h',medium:'lan'}];
+card._view=()=>({...view,rows:embeddedRows,edges:embeddedEdges,dns:{items:[{id:'local'}]}});
+card._mapZoom=1;card._mapAutoFit=true;
+overlayFrame.clientWidth=2000;overlayFrame.clientHeight=710;
+overlayPanels[1].offsetHeight=220;
+card._standaloneMap=false;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'),'modal keeps the established conservative check');
+card._standaloneMap=true;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'),'embedded clear corners should open');
+assert(disclosures.every(d=>d.open));
+assert(rawMapSource.includes('.fnc-embedded-map .fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{max-width:min(260px,'));
+const embeddedGraph=card._mapGraph(card._view());
+const geometry=card._graphGeometry(embeddedGraph,1998,708,1);
+const obstacles=card._embeddedMapObstacles(embeddedGraph,geometry,1,0);
+assert(obstacles.length>geometry.positions.size);
+const dns=geometry.positions.get('dns-service:local');
+assert(obstacles.some(o=>o.left===dns.x-geometry.cardWidth/2&&o.top===dns.y));
+// A long edge is routed via the outer gutter; clear device positions
+// alone are not sufficient for placing an overlay.
+embeddedEdges.push({source:'a',target:'h',medium:'lan'});
+overlayPanels[0].offsetHeight=230;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'),'long edge must not be covered');
+embeddedEdges.pop();
+overlayPanels[0].offsetHeight=130;
+overlayPanels[1].offsetHeight=310; // actual intersection with the rightmost middle node
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'));
+overlayPanels[1].offsetHeight=220;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'));
+overlayFrame.clientWidth=700;overlayFrame.clientHeight=380;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'));
+assert(disclosures.every(d=>!d.open));
+card._standaloneMap=false;
+card._mapZoom=1;card._mapAutoFit=false;
 assert(holo.includes('<details class="fnc-holo-disclosure"'));
 assert(holo.includes('<summary>Legende</summary>'));
 assert(rawMapSource.includes('this._mapAutoFit=deviceId===null&&this.config?.map_layout==="holographic"'));
