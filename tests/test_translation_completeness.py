@@ -49,6 +49,27 @@ class TestTranslationCompleteness(unittest.TestCase):
             with self.subTest(locale=locale):
                 self.assert_dictionary(reference, read(locale))
 
+    def test_connection_state_translations(self):
+        roles = {"router", "switch", "repeater", "access_point", "end_device"}
+        evidence = {"lldp_last_observed", "fdb_reachable_via_port",
+                    "avm_mesh", "multiple_confirmed_sources"}
+        for locale in LANGUAGES:
+            path = COMPONENT / "translations" / f"{locale}.json"
+            sensor = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+            with self.subTest(locale=locale):
+                self.assertEqual(set(sensor["connection_role"]["state"]), roles)
+                self.assertEqual(set(sensor["connection_evidence"]["state"]), evidence)
+                for key in roles | evidence:
+                    self.assertRegex(key, r"^[a-z0-9]+(?:[_-][a-z0-9]+)*$")
+        source = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+        english = json.loads((COMPONENT / "translations/en.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, english)
+        german = json.loads((COMPONENT / "translations/de.json").read_text(encoding="utf-8"))
+        self.assertEqual(german["entity"]["sensor"]["connection_role"]["state"], {
+            "router": "Router", "switch": "Switch", "repeater": "Repeater",
+            "access_point": "Access Point", "end_device": "Endgerät",
+        })
+
     def test_network_center(self):
         def read(locale):
             return map_dictionary(COMPONENT / "www" / "translations" / f"{locale}.js")

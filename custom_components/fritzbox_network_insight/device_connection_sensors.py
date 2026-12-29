@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -12,6 +12,17 @@ from .lan_port_metadata import lan_port_reading
 from .coordinator import FritzBoxDataUpdateCoordinator
 
 CONNECTION_FIELDS = ("role", "type", "peer", "switch_port", "port_speed", "evidence")
+
+# Stable, language-neutral enum states. Keep the former state values as an
+# attribute for explicit migration of automations, not as the primary state.
+LEGACY_ROLE_STATES = {
+    "router": "Router",
+    "switch": "Switch",
+    "repeater": "Repeater",
+    "access_point": "Access Point",
+    "end_device": "Endgerät",
+}
+CONNECTION_ROLE_OPTIONS = tuple(LEGACY_ROLE_STATES)
 
 
 class FritzBoxDeviceConnectionSensor(
@@ -33,7 +44,10 @@ class FritzBoxDeviceConnectionSensor(
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, mac)}, connections={("mac", mac)},
         )
-        if field == "port_speed":
+        if field == "role":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = list(CONNECTION_ROLE_OPTIONS)
+        elif field == "port_speed":
             self._attr_native_unit_of_measurement = "Mbit/s"
 
     @property
@@ -43,7 +57,13 @@ class FritzBoxDeviceConnectionSensor(
             return None, {}
         if self._field == "role":
             kind = str(host.get("device_type") or "").strip().lower()
-            return {"router": "Router", "switch": "Switch", "repeater": "Repeater", "access_point": "Access Point", "access point": "Access Point"}.get(kind, "Endgerät"), {"device_type_source": host.get("device_type_source")}
+            if kind == "access point":
+                kind = "access_point"
+            role = kind if kind in LEGACY_ROLE_STATES else "end_device"
+            return role, {
+                "device_type_source": host.get("device_type_source"),
+                "legacy_state": LEGACY_ROLE_STATES[role],
+            }
         snapshot, connection = self.coordinator.get_device_connection_view(self._mac)
         kind = connection.get("connection_type")
         # The router itself may lack an interface_type in the TR-064 host list.

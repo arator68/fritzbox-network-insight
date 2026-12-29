@@ -183,6 +183,8 @@ The integration and its cards support German (`de`), English (`en`), Dutch (`nl`
 
 FRITZ!Box Network Insight uses Home Assistant's native entity translations. Entity names are resolved using the backend language when first registered; changing only the frontend language does not rename existing entities. Existing names and entity IDs are deliberately preserved so that dashboards and automations continue to work. Do not delete or recreate entities merely to test a language switch.
 
+**Device role – raw state change:** The display is translated; the `*_connection_role` sensor now reports the language-neutral states `router`, `switch`, `repeater`, `access_point`, and `end_device` instead of `Router`, `Switch`, `Repeater`, `Access Point`, and `Endgerät`. The previous string remains available in the `legacy_state` attribute. Automations or templates comparing the raw role state must be updated accordingly. Entity ID, unique ID, and network classification remain unchanged. Connection evidence retains its existing raw states.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](https://github.com/arator68/fritzbox-network-insight/blob/main/LICENSE). Independent community project; not an official AVM or TP-Link integration.

@@ -118,7 +118,14 @@
         "name": "Connected to"
       },
       "connection_role": {
-        "name": "Device role"
+        "name": "Device role",
+        "state": {
+          "end_device": "End device",
+          "router": "Router",
+          "switch": "Switch",
+          "repeater": "Repeater",
+          "access_point": "Access point"
+        }
       },
       "connection_type": {
         "name": "Connection type"
@@ -133,7 +140,13 @@
         "name": "Switch port speed"
       },
       "connection_evidence": {
-        "name": "Connection evidence"
+        "name": "Connection evidence",
+        "state": {
+          "lldp_last_observed": "LLDP – last observed",
+          "fdb_reachable_via_port": "FDB – reachable via switch port",
+          "avm_mesh": "AVM Mesh",
+          "multiple_confirmed_sources": "Multiple confirmed sources"
+        }
       },
       "router_download_rate": {
         "name": "Download throughput"
