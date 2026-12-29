@@ -167,6 +167,15 @@ type: custom:fritz-network-insight-map-card
 
 Select the appropriate integration instance in the card editor when necessary. The card uses the integration's read-only topology data; no independent topology inference is performed in the frontend.
 
+In the visual editor, use **Display mode** to choose the existing Network Center or **Network map only**. Map mode displays the topology directly on the dashboard with zoom, fit, component navigation and device details. The map height is configurable from 300 to 1200 px (default: 620 px). Both map layouts and all existing holographic options remain available. Existing cards keep the Network Center view unless explicitly changed.
+
+```yaml
+type: custom:fritz-network-insight-map-card
+display_mode: map
+map_layout: holographic
+height: 620
+```
+
 The optional [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) and [Network Health](docs/NETWORK_HEALTH_CARD.md) guides explain their additional dashboard resources and visual editors.
 
 ## Development and quality checks

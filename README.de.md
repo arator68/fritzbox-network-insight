@@ -166,6 +166,15 @@ type: custom:fritz-network-insight-map-card
 
 Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte stellt die Topologiedaten der Integration dar, ohne selbst eine Topologie zu berechnen.
 
+Im Karteneditor lässt sich unter **Darstellungsmodus** zwischen dem bisherigen Network Center und **Nur Netzwerk-Map** wechseln. Im Map-Modus wird die Netzwerktopologie direkt im Dashboard angezeigt, einschließlich Zoom, Einpassen, Komponenten- und Gerätedetails. Die Kartenhöhe ist von 300 bis 1200 px einstellbar (Standard: 620 px). Beide Map-Layouts und alle bestehenden holografischen Optionen bleiben verfügbar. Bestehende Karten behalten ohne Änderung den Network-Center-Modus.
+
+```yaml
+type: custom:fritz-network-insight-map-card
+display_mode: map
+map_layout: holographic
+height: 620
+```
+
 Die Anleitungen für [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) und [Gesundheitsübersicht](docs/NETWORK_HEALTH_CARD.md) erklären die zusätzlichen Dashboard-Ressourcen und visuellen Karteneditoren.
 
 ## Entwicklung und Qualitätssicherung
