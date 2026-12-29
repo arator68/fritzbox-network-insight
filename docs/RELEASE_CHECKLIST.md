@@ -1,6 +1,6 @@
 # Release checklist – 0.9.0
 
-Status: **Release candidate in preparation** (2026-12-29). [Previous 0.8.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/af604fa50e08abaf3464d96f83f01a18e35151a3/docs/RELEASE_CHECKLIST.md).
+Status: **Published stable release** (2026-12-29). [Previous 0.8.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/af604fa50e08abaf3464d96f83f01a18e35151a3/docs/RELEASE_CHECKLIST.md).
 
 ## Scope
 
@@ -14,11 +14,12 @@ Status: **Release candidate in preparation** (2026-12-29). [Previous 0.8.1 check
 - [x] Maintainer reports the recent changes have been running long enough for release (2026-12-29) and requests the stable release.
 - [x] Final feature head `0b2d373631fd0f7ba0a4682152e7ee80fdfb8161`: Validate [2639](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091692), HACS Validation [703](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091430) and Codacy Security Scan [24](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091440) passed. Manual Validate [2640](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290196585) passed and published the test pre-release.
 - [x] PR #156 merged into develop at `af604fa50e08abaf3464d96f83f01a18e35151a3`; compare against the tested feature head shows no file differences.
-- [ ] Validate the exact stable candidate (manifest 0.9.0, main help URLs); verify HACS checks and uploaded ZIP.
-- [ ] Install the candidate on the maintainer's Home Assistant, restart and verify the manifest, topology, cards and filtered core log. Check existing entity IDs and any role-state automations as applicable.
-- [ ] After candidate acceptance, merge the release branch into main and verify identical tree, main Validate and HACS checks.
-- [ ] Manually dispatch Validate on main with stable_version=0.9.0; verify tag, draft and uploaded ZIP.
-- [ ] Publish regular latest release and verify Marketplace discovery, installation and restart.
-- [ ] Back-merge stable changes and advance develop to the next development base atomically.
+- [x] Exact stable candidate `bc4cb26a8a996c1ffa277171b711d386a8599550`: Validate [2642](https://github.com/arator68/fritzbox-network-insight/actions/runs/52463199528) (940 tests, Hassfest and candidate archive), HACS 705, PR Validate 2643 and HACS 706 passed.
+- [x] Maintainer's candidate runtime acceptance, before and after the Home Assistant Core 2026.12.3 → 2026.12.4 update: successful restarts, no matching errors in filtered Core logs, working Network Map and Network Center, consistent infrastructure and endpoint views. All seven infrastructure nodes online; 66 end devices. Partial SNMP result corresponds to an offline scanner. Manifest on disk, all entity IDs and role-state automations were not exhaustively audited.
+- [x] PR #157 merged to main at `c827ef5f058b12b1867856d832c0ed9282b54cc9`; candidate comparison shows no file differences. Validate [2644](https://github.com/arator68/fritzbox-network-insight/actions/runs/52466887735) and HACS [707](https://github.com/arator68/fritzbox-network-insight/actions/runs/52466887835) succeeded.
+- [x] Manually dispatched Validate [2645](https://github.com/arator68/fritzbox-network-insight/actions/runs/52467092973) on main with `stable_version=0.9.0`: succeeded. Draft tag 0.9.0 at the validated commit, release notes and attached `fritzbox_network_insight.zip` verified in GitHub.
+- [x] [Published 0.9.0](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.9.0) on 2026-12-29 and verified its Latest label.
+- [ ] Verify Marketplace discovery, installation and restart of the published package.
+- [ ] Merge the post-release synchronization PR into develop (prepared with next development base `0.10.0-dev.1`); verify its CI and generated prerelease.
 
 Translation wording has not been independently reviewed by native speakers; no independent clean installation or exhaustive entity-registry comparison is claimed.
