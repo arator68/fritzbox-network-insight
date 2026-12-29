@@ -145,6 +145,7 @@
           "lldp_last_observed": "LLDP – laatst waargenomen",
           "fdb_reachable_via_port": "FDB – bereikbaar via switchpoort",
           "avm_mesh": "AVM Mesh",
+          "avm_mesh_segment": "AVM Mesh – afgeleid LAN-segment",
           "multiple_confirmed_sources": "Meerdere bevestigde bronnen"
         }
       },

@@ -52,7 +52,7 @@ class TestTranslationCompleteness(unittest.TestCase):
     def test_connection_state_translations(self):
         roles = {"router", "switch", "repeater", "access_point", "end_device"}
         evidence = {"lldp_last_observed", "fdb_reachable_via_port",
-                    "avm_mesh", "multiple_confirmed_sources"}
+                    "avm_mesh", "avm_mesh_segment", "multiple_confirmed_sources"}
         for locale in LANGUAGES:
             path = COMPONENT / "translations" / f"{locale}.json"
             sensor = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
