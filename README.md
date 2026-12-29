@@ -15,7 +15,9 @@
 
 FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
 
-> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.8.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+**Community:** Ask questions, share ideas and showcase your network or dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Please use [Issues](https://github.com/arator68/fritzbox-network-insight/issues) for reproducible bugs. English and German are welcome.
+
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.9.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -38,6 +40,7 @@ Choose Holographic / 3D or retain Classic in the visual card editor. The map off
 - Local FRITZ!Box TR-064 discovery and stable MAC-based identity, even when an IP address or device name changes.
 - IP address, DNS name, manufacturer/OUI, device type, model and hardware/firmware details where available.
 - Online, offline, unknown and not-found states. Optional ICMP checks supplement router information; a missing ping alone does not prove a device is offline.
+- Optional prioritized ICMP checks for up to eight devices can accelerate verified online transitions without changing offline detection.
 - Supported Home Assistant device registry sources (for example Shelly, Tapo, Meross LAN and Dreame) supplement known devices by matching MAC addresses without replacing authoritative observations. TP-Link Easy Smart switch discovery is also supported.
 - Automatic cleanup of permanently removed devices, only after three consecutive successful scans and confirmed MAC absence. Normally powered-off devices are retained.
 

@@ -1,24 +1,24 @@
-# Release checklist – 0.8.1
+# Release checklist – 0.9.0
 
-Status: **0.8.1 published; reporter feedback and Marketplace confirmation pending** (2026-12-22). [Previous 0.8.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/e2a1db7544f4a574c1f917c7b093e4ffc81b6a3e/docs/RELEASE_CHECKLIST.md).
+Status: **Release candidate in preparation** (2026-12-29). [Previous 0.8.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/af604fa50e08abaf3464d96f83f01a18e35151a3/docs/RELEASE_CHECKLIST.md).
 
 ## Scope
 
-- Stable baseline: main `4b0d3a266fe4bfcc50a323f5c0ea7a08d3f40d41` (0.8.0).
-- Issue #139: initial data collection raises ValueError when unpacking a three-part device registry identifier. The supplied traceback identifies the registry scan; it does not establish a credential failure.
-- Handle unexpected identifier and connection shapes without guessing extra fields; preserve independent/shared registry evidence rules. Do not remove devices or attached host entities with malformed identifiers through automatic cleanup.
-- No changes to topology, UI, authentication, polling, dependencies or entity identifiers.
+- Published stable baseline: 0.8.1 (main at `78bc5a1cedc4d257c7006925059ea0d4bdcbb3e0` before the release).
+- Include WLAN XML/security hardening (#146, #148, #149), Mesh WLAN signal fallback (#147), prioritized ICMP (#151), WLAN client classification (#154), European translations (#155) and native device-role/connection-evidence state translations (#156).
+- Retain the community links and issue-template configuration already present on main.
+- Document the intentional device-role raw state migration and the compatibility attribute `legacy_state`. No entity ID migration or speculative switch topology changes (#153).
 
 ## Validation and release gates
 
-- [x] Reproduced the reported failure and five related edge cases against the stable baseline.
-- [x] All 91 registry tests and 26 cleanup tests pass locally, including six new regression tests.
-- [x] Candidate `cb3a7b0d4149ea2619a50f61d35bca05417b0907`: Validate 51130536932 and HACS Validation 51130536863 passed; PR Validate 51130580989 and HACS Validation 51130581266 passed. Candidate artifact 17578041293 references the exact head; archive bytes were not independently downloaded by the assistant.
-- [x] Maintainer confirmed restart and on-disk manifest 0.8.1. Screenshots show working Network Map and Switch Monitor, 74 devices (68 online, 6 offline), 7 infrastructure components, 0 unassigned, router 1/1, repeaters/AP 3/3, switches 3/3, DNS responding (30.8 ms), AVM current, SNMP 3/4. Filtered integration log had no matches. Backup and exhaustive entity-ID comparison were not independently confirmed. Evidence recorded in PR #140.
-- [x] PR #140 merged into main at `157a8eb2fe59052b8f3dc20037e226fea79bb266`; its tree is identical to the validated candidate. Main Validate 51132195151 and HACS Validation 51132195258 succeeded.
-- [x] Manual Validate 51132608085 succeeded; stable tag and ZIP asset verified. Maintainer published regular release 0.8.1 on 2026-12-22 at 18:13:11 UTC; GitHub latest confirms the published release. Asset digest (GitHub-reported): `sha256:bfc47b239585fc80f0b36d664402441b92fabf49d01ff3fc6c761aa92a3c0879`.
-- [x] Reporter notified via issue #139 comment 7962292442 and asked to retry after installing 0.8.1 and restarting HA. Issue remains open.
-- [ ] Verify stable Marketplace discovery/installation and reporter confirmation.
-- Back-merge retains the existing `0.9.0-dev.1` manifest and develop help links. Development validation pending.
+- [x] Maintainer reports the recent changes have been running long enough for release (2026-12-29) and requests the stable release.
+- [x] Final feature head `0b2d373631fd0f7ba0a4682152e7ee80fdfb8161`: Validate [2639](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091692), HACS Validation [703](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091430) and Codacy Security Scan [24](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091440) passed. Manual Validate [2640](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290196585) passed and published the test pre-release.
+- [x] PR #156 merged into develop at `af604fa50e08abaf3464d96f83f01a18e35151a3`; compare against the tested feature head shows no file differences.
+- [ ] Validate the exact stable candidate (manifest 0.9.0, main help URLs); verify HACS checks and uploaded ZIP.
+- [ ] Install the candidate on the maintainer's Home Assistant, restart and verify the manifest, topology, cards and filtered core log. Check existing entity IDs and any role-state automations as applicable.
+- [ ] After candidate acceptance, merge the release branch into main and verify identical tree, main Validate and HACS checks.
+- [ ] Manually dispatch Validate on main with stable_version=0.9.0; verify tag, draft and uploaded ZIP.
+- [ ] Publish regular latest release and verify Marketplace discovery, installation and restart.
+- [ ] Back-merge stable changes and advance develop to the next development base atomically.
 
-The reporter's actual registry has not been independently reproduced in a live Home Assistant installation. Unit tests use synthetic records matching the observed error shape.
+Translation wording has not been independently reviewed by native speakers; no independent clean installation or exhaustive entity-registry comparison is claimed.
