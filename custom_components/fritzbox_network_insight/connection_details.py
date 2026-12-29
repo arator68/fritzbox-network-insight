@@ -1,6 +1,7 @@
 """Per-device connection view derived from the existing combined topology."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any, Mapping
 
@@ -11,12 +12,15 @@ class ConnectionIndex:
     """Index one topology snapshot, preserving observation order and duplicates.
 
     The index is local to a batch of projections, not a persistent cache.
-    No connection selection or new evidence is introduced here.
+    Indexes existing evidence and validates LLDP/FDB path candidates.
     """
 
     def __init__(self, snapshot: Mapping[str, Any]) -> None:
         self.names = {}
         self.router_macs = set()
+        self.switch_macs = set()
+        self.fdb_ports = defaultdict(set)
+        self.fdb_interfaces = defaultdict(set)
         self.direct = defaultdict(list)
         self.reachable = defaultdict(list)
         self.mesh = defaultdict(list)
@@ -28,6 +32,8 @@ class ConnectionIndex:
             if mac is None:
                 continue
             self.names[mac] = node.get("name") or mac
+            if node.get("device_type") == "switch":
+                self.switch_macs.add(mac)
             if str(node.get("mesh_role") or "").lower() == "master":
                 self.router_macs.add(mac)
         for link in snapshot.get("direct_links", []):
@@ -47,6 +53,14 @@ class ConnectionIndex:
             source = normalize_mac(link.get("source_mac"))
             if target is not None and source is not None:
                 self.reachable[target].append((source, link))
+                name = link.get("interface_name")
+                # Include absent interface labels in the ambiguity check.
+                # A partially mapped observation cannot establish uniqueness.
+                if isinstance(name, str) and name.strip():
+                    self.fdb_ports[source].add(name)
+                    self.fdb_interfaces[(source, target)].add(name)
+                else:
+                    self.fdb_interfaces[(source, target)].add(None)
         for link in snapshot.get("mesh_links", []):
             if not isinstance(link, Mapping):
                 continue
@@ -62,6 +76,81 @@ class ConnectionIndex:
                 peer_port = link.get("target_interface")
                 self.uplinks[(source, remote)].append((local_port, peer_port))
                 self.uplinks[(remote, source)].append((peer_port, local_port))
+
+    @staticmethod
+    def _port_candidates(link, ports):
+        """Map local LLDP identifiers to observed FDB interface names."""
+        def canonical(value):
+            return "".join(str(value or "").casefold().split())
+
+        local_id = canonical(link.get("source_port_id"))
+        number = canonical(link.get("source_port_number"))
+        named = {port for port in ports if local_id and canonical(port) == local_id}
+        numbered = {
+            port for port in ports
+            if number.isdecimal()
+            and (canonical(port) == number or canonical(port).rsplit("/", 1)[-1] == number)
+        }
+        # A local LLDP number is not a bridge-port ID. An exact interface
+        # label is stronger, but conflicting identifiers remain ambiguous.
+        return named | numbered, bool(named)
+
+    def lldp_fdb_attachment(self, switch, client, port, upstream, router_port):
+        """Refine a reported LAN path when AVM does not know the switch.
+
+        Matched LLDP identifies the router-facing interface. FDB only
+        identifies reachability away from it; this does not prove a cable.
+        """
+        if upstream not in self.router_macs or switch not in self.switch_macs:
+            return False
+        ports = self.fdb_ports.get(switch, set())
+        if not port or self.fdb_interfaces.get((switch, client)) != {port}:
+            return False
+        uplinks = [
+            link for source, remote, link in self.direct.get(switch, ())
+            if source == switch and remote == upstream
+        ]
+        if len(uplinks) != 1:
+            return False
+        link = uplinks[0]
+        matches, exact = self._port_candidates(link, ports)
+        if len(matches) != 1:
+            return False
+        uplink = next(iter(matches))
+        if port == uplink:
+            return False
+
+        learned_router_ports = self.fdb_interfaces.get((switch, upstream), set())
+        if learned_router_ports and learned_router_ports != {uplink}:
+            return False
+        # Without a named interface match, require independent FDB evidence
+        # for the router MAC; a numeric suffix alone may be an opaque index.
+        if not exact and not learned_router_ports:
+            return False
+
+        def avm_lan_port(value):
+            match = re.fullmatch(r"LAN\s*:?\s*(\d+)", str(value or "").strip(), re.I)
+            return int(match.group(1)) if match else None
+
+        reported = avm_lan_port(router_port)
+        lldp_reported = avm_lan_port(link.get("target_port_id"))
+        if reported is not None and lldp_reported is not None and reported != lldp_reported:
+            return False
+
+        # Do not replace a proven different direct neighbor or flatten a
+        # port with a known downstream component into switch-attached clients.
+        if any(
+            (remote if source == client else source) != switch
+            for source, remote, _ in self.direct.get(client, ())
+        ):
+            return False
+        for source, remote, neighbor in self.direct.get(switch, ()):
+            if source != switch or remote in (client, upstream):
+                continue
+            candidates, _ = self._port_candidates(neighbor, ports)
+            if port in candidates:
+                return False
+        return True
 
 
 def connection_details(
@@ -199,11 +288,25 @@ def connection_details(
             if not port or switch == target or switch == selected["connected_to_mac"]:
                 continue
             uplinks = index.uplinks.get((switch, selected["connected_to_mac"]), ())
-            if len(uplinks) != 1:
-                continue
-            uplink, router_port = uplinks[0]
-            if not uplink or not router_port or router_port != selected.get("peer_port") or port == uplink:
-                continue
+            if uplinks:
+                # Preserve the existing AVM/FDB path and its ambiguity checks.
+                if len(uplinks) != 1:
+                    continue
+                uplink, router_port = uplinks[0]
+                if not uplink or not router_port or router_port != selected.get("peer_port") or port == uplink:
+                    continue
+            else:
+                # A non-AVM switch may have no reported Mesh LAN link at all.
+                # A matched LLDP uplink also establishes a path to the router.
+                if len(active_mesh) != 1 or any(
+                    item["link_state"] == "CONNECTED" and item["link_type"] != "LAN"
+                    for item in mesh_links
+                ):
+                    continue
+                if not index.lldp_fdb_attachment(
+                    switch, target, port, selected["connected_to_mac"], selected.get("peer_port")
+                ):
+                    continue
             candidates.append((switch, port))
         if len(set(candidates)) == 1:
             if missing_interface_lan:
