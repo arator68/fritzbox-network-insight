@@ -101,6 +101,34 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("bridge_port_numbers", result["interfaces"][0])
         self.assertEqual(result["interfaces"][1]["bridge_port_numbers"], [6])
 
+    async def test_self_indexed_bridge_mapping_matches_fdb_projection(self):
+        from importlib import import_module
+        reader = import_module(PKG + ".discovery.fdb")
+        projection = import_module(PKG + ".switch_port_devices")
+        index = 12713988
+        name = "gigabitEthernet 1/0/4"
+        async def column(base):
+            if base == m.COLUMNS["if_name"][0]:
+                return [(f"{base}.{index}", name)], "ok"
+            if base == m.BRIDGE_PORT_IF_INDEX:
+                return [(f"{base}.{index}", str(index))], "ok"
+            return [], "empty"
+        result = await m.collect_standard_monitoring(AsyncMock(return_value=(12345, "ok")), column)
+        row = result["interfaces"][0]
+        self.assertEqual(row["bridge_port_numbers"], [4])
+        self.assertEqual(row["bridge_port_raw_indices"], [index])
+        interfaces = {index: {**row, "interface_scope": "physical_connector"}}
+        suffix = "1.2.0.0.0.0.1"
+        links = reader.correlate_q_fdb(
+            [(suffix, "4")], [(suffix, "3")], [(str(index), str(index))], [(str(index), name)])
+        link = {"source_mac": MAC, "target_mac": links[0]["mac"], **links[0]}
+        snapshot = {"reachable_via_port": [link]}
+        self.assertEqual(projection.build_port_devices(
+            snapshot, MAC, interfaces, {}, lldp_ok=False, fdb_ok=True)[index]["fdb"]["count"], 1)
+        snapshot = {"reachable_via_port": [{**link, "bridge_port": "5"}]}
+        self.assertEqual(projection.build_port_devices(
+            snapshot, MAC, interfaces, {}, lldp_ok=False, fdb_ok=True), {})
+
     async def test_no_valid_data_is_not_zero(self):
         result = await m.collect_standard_monitoring(AsyncMock(return_value=(None, "snmp_error")),
                                                       AsyncMock(return_value=([], "empty")))

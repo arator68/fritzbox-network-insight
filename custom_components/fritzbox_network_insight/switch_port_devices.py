@@ -63,7 +63,8 @@ def build_port_devices(snapshot, mac, interfaces, labels, *, lldp_ok, fdb_ok):
                 continue
             # An independently reported bridge mapping, when available,
             # must not contradict the exact interface name.
-            bridge_ports = interfaces[index].get("bridge_port_numbers")
+            bridge_ports = ((interfaces[index].get("bridge_port_numbers") or [])
+                            + (interfaces[index].get("bridge_port_raw_indices") or []))
             if bridge_ports and str(link.get("bridge_port")) not in {str(p) for p in bridge_ports}:
                 continue
             reachable[index].add(peer)
