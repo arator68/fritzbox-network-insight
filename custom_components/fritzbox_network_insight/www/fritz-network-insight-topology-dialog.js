@@ -5,8 +5,7 @@
   if (!Card || customElements.get("fritz-network-insight-topology-dialog")) return;
   class TopologyDialog extends Card {
     setConfig(config) {
-      super.setConfig(config);
-      this._standaloneMap = true;
+      super.setConfig({...config,display_mode:"map"});
     }
   }
   customElements.define("fritz-network-insight-topology-dialog", TopologyDialog);
