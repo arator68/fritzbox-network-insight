@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Mapping
 
-from .lldp_matcher import normalize_mac
+from .lldp_matcher import normalize_mac, port_name_without_medium
 from .device_connections import resolve_device_connections
 
 
@@ -164,7 +164,7 @@ def build_internal_graph(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         # Match a numeric LLDP port to the terminal physical interface
         # component, e.g. "8" to "gigabitEthernet 1/0/8".
         if port_number.isdecimal() and "/" in name:
-            return name.rsplit("/", 1)[-1] == port_number
+            return port_name_without_medium(name).rsplit("/", 1)[-1] == port_number
         return False
 
     # Enrich learned MACs with existing identities and independent WLAN evidence.

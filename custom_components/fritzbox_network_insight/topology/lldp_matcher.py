@@ -12,6 +12,21 @@ from typing import Any
 _MAC = re.compile(r"^[0-9A-F]{12}$")
 
 
+# An explicitly reported port-medium suffix is metadata, not part of the
+# numeric port path used to compare LLDP and FDB observations.
+_COPPER_PORT = re.compile(
+    r"((?:[a-z0-9][a-z0-9.-]*ethernet|ethernet|eth|ge|xe|te|tw|gi|fa|port)\s*"
+    r"[0-9]+(?:/[0-9]+){0,3})\s*:\s*copper",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def port_name_without_medium(name: str) -> str:
+    """Remove only the recognized copper suffix from a complete port label."""
+    match = _COPPER_PORT.fullmatch(name.strip())
+    return match.group(1) if match else name
+
+
 def normalize_mac(value: Any) -> str | None:
     """Normalize common human-readable MAC representations."""
     if not isinstance(value, str):

@@ -178,6 +178,29 @@ class InternalGraphTests(unittest.TestCase):
         self.assertEqual(groups["49160"]["devices"][0]["connection_class"], "lldp_confirmed_lan")
         self.assertFalse(groups["49153"]["direct_connection_inferred"])
 
+    def test_numeric_lldp_matches_copper_port_without_losing_raw_name(self):
+        data = snapshot()
+        data["direct_links"] = [
+            {"source_mac": SWITCH, "target_mac": ROUTER, "source_port_number": "1"},
+            {"source_mac": SWITCH, "target_mac": OTHER, "source_port_number": "8"},
+        ]
+        data["reachable_via_port"] = [
+            {"source_mac": SWITCH, "target_mac": ROUTER, "bridge_port": "12037",
+             "vlan_id": "1", "interface_name": "gigabitEthernet 1/0/1 : copper"},
+            {"source_mac": SWITCH, "target_mac": OTHER, "bridge_port": "12074",
+             "vlan_id": "1", "interface_name": "Tw1/0/8"},
+        ]
+        groups = {g["bridge_port"]: g for g in build_internal_graph(data)["fdb_port_groups"]}
+        self.assertEqual(groups["12037"]["lldp_neighbors"][0]["mac"], ROUTER)
+        self.assertEqual(groups["12074"]["lldp_neighbors"][0]["mac"], OTHER)
+        self.assertEqual(groups["12037"]["interface_names"], ["gigabitEthernet 1/0/1 : copper"])
+        data["reachable_via_port"].append(
+            {"source_mac": SWITCH, "target_mac": CLIENT, "bridge_port": "12099",
+             "vlan_id": "1", "interface_name": "gigabitEthernet 2/0/1 : copper"})
+        groups = {g["bridge_port"]: g for g in build_internal_graph(data)["fdb_port_groups"]}
+        self.assertFalse(groups["12037"]["lldp_neighbors"])
+        self.assertFalse(groups["12099"]["lldp_neighbors"])
+
     def test_ambiguous_numeric_lldp_port_does_not_assign_neighbor(self):
         data = snapshot()
         data["reachable_via_port"] = [

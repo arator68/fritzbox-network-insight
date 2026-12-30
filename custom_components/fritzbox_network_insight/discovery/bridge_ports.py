@@ -4,10 +4,12 @@ import re
 
 # An explicit Ethernet/port label or a complete numeric slot/port path.
 # Plain numeric interface names, VLANs, LAGs and arbitrary suffixes do not
-# establish a physical port number.
+# establish a physical port number. Accept the reported copper medium suffix
+# only on an explicit port label, not a bare numeric path.
 _PORT = re.compile(
-    r"(?:(?:[a-z0-9][a-z0-9.-]*ethernet|ethernet|eth|ge|xe|te|gi|fa|port)\s*"
-    r"([0-9]+(?:/[0-9]+){0,3})|([0-9]+(?:/[0-9]+){1,3}))",
+    r"(?:(?:[a-z0-9][a-z0-9.-]*ethernet|ethernet|eth|ge|xe|te|tw|gi|fa|port)\s*"
+    r"([0-9]+(?:/[0-9]+){0,3})(?:\s*:\s*copper)?|"
+    r"([0-9]+(?:/[0-9]+){1,3}))",
     re.IGNORECASE | re.ASCII,
 )
 

@@ -24,6 +24,37 @@ class LabelsTests(unittest.TestCase):
         self.assertEqual(labels[49180], ("switch_physical_port", "28"))
         self.assertEqual(labels[1], ("switch_if_status", "Vlan-interface1"))
 
+    def test_reported_tp_link_names_keep_physical_evidence_requirement(self):
+        for names in (
+            [f"Tw1/0/{p}" for p in range(1, 25)]
+            + [f"Te1/0/{p}" for p in range(25, 29)],
+            [f"gigabitEthernet 1/0/{p} : copper" for p in range(1, 9)],
+        ):
+            rows = {12000 + port * 37: {"if_name": name, "if_connector_present": True}
+                    for port, name in enumerate(names, 1)}
+            self.assertEqual(m.interface_labels(rows), {
+                index: ("switch_physical_port", str(port))
+                for port, index in enumerate(rows, 1)})
+            for row in rows.values():
+                row.pop("if_connector_present")
+            self.assertEqual(m.interface_labels(rows), {
+                index: ("switch_if_status", row["if_name"]) for index, row in rows.items()})
+
+    def test_new_names_preserve_ambiguity_and_reject_unverified_suffixes(self):
+        rows = {11: {"if_name": "Tw1/0/4", "if_connector_present": True},
+                22: {"if_name": "gigabitEthernet 2/0/4 : copper", "if_connector_present": True},
+                33: {"if_name": "Tw1/0/6", "if_description": "Tw1/0/7",
+                     "if_connector_present": True},
+                44: {"if_name": "gigabitEthernet 1/0/8 : fiber", "if_connector_present": True},
+                55: {"if_name": "Vlan1/0/9 : copper", "if_connector_present": True},
+                66: {"if_name": "1/0/10 : copper", "if_connector_present": True},
+                77: {"if_name": "Tw1/0/11 : arbitrary", "if_connector_present": True}}
+        labels = m.interface_labels(rows)
+        self.assertEqual(labels[11], ("switch_physical_port", "1/0/4"))
+        self.assertEqual(labels[22], ("switch_physical_port", "2/0/4"))
+        for index in (33, 44, 55, 66, 77):
+            self.assertEqual(labels[index], ("switch_if_status", rows[index]["if_name"]))
+
     def test_no_physical_evidence_or_unrecognized_name(self):
         rows = {10: {"if_name": "Ethernet 1/0/1", "if_type": 6},
                 20: {"if_name": "Vlan-interface1", "if_connector_present": True},
