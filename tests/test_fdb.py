@@ -53,6 +53,55 @@ class TestFdb(unittest.TestCase):
         legacy = fdb.correlate_fdb([(suffix[2:], "4")], [], bridge, names)
         self.assertEqual(legacy[0]["if_index"], "12713988")
 
+    def test_reported_tp_link_port_name_formats(self):
+        # Synthetic, non-consecutive indices; no model-specific offset.
+        for names in (
+            [f"Tw1/0/{p}" for p in range(1, 25)]
+            + [f"Te1/0/{p}" for p in range(25, 29)],
+            [f"gigabitEthernet 1/0/{p} : copper" for p in range(1, 9)],
+        ):
+            with self.subTest(names=names):
+                interfaces = [(str(12000 + p * 37), name)
+                              for p, name in enumerate(names, 1)]
+                bridge = [(index, index) for index, _ in reversed(interfaces)]
+                for port, (index, name) in enumerate(interfaces, 1):
+                    suffix = f"1.2.0.0.0.0.{port}"
+                    for rows in (
+                        fdb.correlate_q_fdb([(suffix, str(port))], [], bridge, interfaces),
+                        fdb.correlate_fdb([(suffix[2:], str(port))], [], bridge, interfaces),
+                    ):
+                        self.assertEqual(len(rows), 1)
+                        self.assertEqual(rows[0]["bridge_port"], str(port))
+                        self.assertEqual(rows[0]["if_index"], index)
+                        self.assertEqual(rows[0]["interface_name"], name)
+                        self.assertEqual(rows[0]["bridge_port_mapping_source"],
+                                         "self_indexed_if_name")
+
+    def test_new_formats_do_not_bypass_alias_safeguards(self):
+        exact = [("12037", "12037"), ("12074", "12074")]
+        suffix = "1.2.0.0.0.0.4"
+        for names in (
+            [("12037", "Tw1/0/4"), ("12074", "Tw2/0/4")],
+            [("12037", "gigabitEthernet 1/0/4 : copper"),
+             ("12074", "gigabitEthernet 2/0/4 : copper")],
+            [("12037", "Tw1/0/4 : arbitrary")],
+            [("12037", "gigabitEthernet 1/0/4 : fiber")],
+            [("12037", "Vlan1/0/4 : copper")],
+            [("12037", "1/0/4 : copper")],
+            [("12037", "LAG1/0/4 : copper")],
+            [("12037", "Tw1/0/4"), ("12037", "Tw1/0/5")],
+            [("12099", "Tw1/0/4")],
+        ):
+            with self.subTest(names=names):
+                row = fdb.correlate_q_fdb([(suffix, "4")], [], exact, names)[0]
+                self.assertEqual(row["if_index"], "")
+                self.assertNotIn("bridge_port_mapping_source", row)
+        names = [("12037", "Tw1/0/4"), ("12074", "Te1/0/8")]
+        row = fdb.correlate_q_fdb([(suffix, "4")], [],
+                                  exact + [("4", "12074")], names)[0]
+        self.assertEqual(row["if_index"], "12074")
+        self.assertNotIn("bridge_port_mapping_source", row)
+
     def test_no_alias_for_ambiguous_names_or_unobserved_indices(self):
         suffix = "1.144.9.208.121.5.67"
         bridge = [("12713988", "12713988"), ("12714000", "12714000")]

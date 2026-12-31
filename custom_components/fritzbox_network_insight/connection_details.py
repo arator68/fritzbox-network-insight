@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any, Mapping
 
 from .device import normalize_mac
+from .topology.lldp_matcher import port_name_without_medium
 
 
 class ConnectionIndex:
@@ -93,7 +94,7 @@ class ConnectionIndex:
         numbered = {
             port for port in ports
             if number.isdecimal()
-            and (canonical(port) == number or canonical(port).rsplit("/", 1)[-1] == number)
+            and (canonical(port) == number or canonical(port_name_without_medium(port)).rsplit("/", 1)[-1] == number)
         }
         # A local LLDP number is not a bridge-port ID. An exact interface
         # label is stronger, but conflicting identifiers remain ambiguous.
