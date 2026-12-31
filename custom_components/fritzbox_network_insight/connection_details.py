@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from .device import normalize_mac
 from .topology.lldp_matcher import port_name_without_medium
+from .topology.cascaded_fdb import resolve_cascaded_fdb
 
 
 class ConnectionIndex:
@@ -23,6 +24,7 @@ class ConnectionIndex:
         self.access_point_macs = set()
         self.fdb_ports = defaultdict(set)
         self.fdb_interfaces = defaultdict(set)
+        self.fdb_vlans = defaultdict(set)
         self.direct = defaultdict(list)
         self.reachable = defaultdict(list)
         self.mesh = defaultdict(list)
@@ -58,6 +60,9 @@ class ConnectionIndex:
             source = normalize_mac(link.get("source_mac"))
             if target is not None and source is not None:
                 self.reachable[target].append((source, link))
+                vlan = link.get("vlan_id")
+                if vlan is not None and str(vlan).strip():
+                    self.fdb_vlans[(source, target)].add(str(vlan))
                 name = link.get("interface_name")
                 # Include absent interface labels in the ambiguity check.
                 # A partially mapped observation cannot establish uniqueness.
@@ -100,7 +105,126 @@ class ConnectionIndex:
         # label is stronger, but conflicting identifiers remain ambiguous.
         return named | numbered, bool(named)
 
-    def lldp_fdb_attachment(self, switch, client, port, upstream, router_port):
+    def _unique_fdb_port(self, switch, client):
+        ports = self.fdb_interfaces.get((switch, client), set())
+        if len(ports) == 1:
+            return next(iter(ports))
+        return None
+
+    def _port_neighbors(self, switch, port):
+        """Known LLDP neighbors on a mapped local interface."""
+        return {
+            remote for source, remote, link in self.direct.get(switch, ())
+            if source == switch
+            and port in self._port_candidates(link, self.fdb_ports.get(switch, ()))[0]
+        }
+
+    def _root_facing_port(self, switch):
+        """Use a unique master FDB path, or a confirmed rooted switch neighbor."""
+        if switch not in self.switch_macs or len(self.router_macs) != 1:
+            return None
+        root = next(iter(self.router_macs))
+        learned = self.fdb_interfaces.get((switch, root), set())
+        if learned:
+            port = self._unique_fdb_port(switch, root)
+            return port if port and self._lldp_port_agrees(switch, root, port) else None
+        # The downstream switch may not have learned the master MAC.
+        # A matched LLDP neighbor can anchor the direction if both FDBs
+        # independently distinguish the upstream and downstream ports.
+        candidates = set()
+        for source, remote, _ in self.direct.get(switch, ()):
+            peer = remote if source == switch else source
+            if peer not in self.switch_macs:
+                continue
+            peer_root = self._unique_fdb_port(peer, root)
+            peer_down = self._unique_fdb_port(peer, switch)
+            port = self._unique_fdb_port(switch, peer)
+            if (peer_root and peer_down and port and peer_root != peer_down
+                    and self._lldp_port_agrees(peer, root, peer_root)
+                    and self._lldp_port_agrees(peer, switch, peer_down)
+                    and self._lldp_port_agrees(switch, peer, port)):
+                candidates.add((peer, port))
+        return next(iter(candidates))[1] if len(candidates) == 1 else None
+
+    def switch_peer_direction(self, switch, peer, reported_port):
+        """Classify a learned peer relative to a uniquely mapped master port."""
+        if switch not in self.switch_macs:
+            return None
+        uplink = self._root_facing_port(switch)
+        port = self._unique_fdb_port(switch, peer)
+        if not uplink or not port or not self._lldp_port_agrees(switch, peer, port):
+            return None
+        matches, _ = self._port_candidates(
+            {"source_port_id": reported_port}, self.fdb_ports.get(switch, ()),
+        )
+        if matches and matches != {port}:
+            return None
+        return "upstream" if port == uplink else "downstream"
+
+    def _lldp_port_agrees(self, switch, peer, expected):
+        for source, remote, link in self.direct.get(switch, ()):
+            if (remote if source == switch else source) != peer:
+                continue
+            local = link if source == switch else {"source_port_id": link.get("target_port_id")}
+            matches, _ = self._port_candidates(local, self.fdb_ports.get(switch, ()))
+            if matches and matches != {expected}:
+                return False
+        return True
+
+    def rooted_lldp_upstream(self, switch, connections):
+        """Select only a confirmed neighbor on the known master-facing port."""
+        uplink = self._root_facing_port(switch)
+        if not uplink:
+            return None
+        candidates = []
+        for item in connections:
+            peer = item["connected_to_mac"]
+            if peer not in self.switch_macs | self.router_macs:
+                continue
+            learned = self.fdb_interfaces.get((switch, peer), set())
+            local_matches, _ = self._port_candidates(
+                {"source_port_id": item["connected_to_port"]},
+                self.fdb_ports.get(switch, ()),
+            )
+            if learned and learned != {uplink}:
+                continue
+            if local_matches and local_matches != {uplink}:
+                continue
+            if (learned == {uplink} or local_matches == {uplink}) and self._lldp_port_agrees(switch, peer, uplink):
+                candidates.append(item)
+        return candidates[0] if len(candidates) == 1 else None
+
+    def mesh_cascade_agrees(self, client, root, anchor, downstream, links):
+        """Additional LAN peers must belong to the independently resolved path.
+
+        This does not turn an AVM peer into a physical link or override an
+        unrelated, duplicate or contradictory association.
+        """
+        peers = [item["connected_to_mac"] for item in links]
+        if (root not in self.router_macs or len(self.router_macs) != 1
+                or len(peers) != len(set(peers)) or root not in peers
+                or not downstream):
+            return False
+        path = {anchor} | downstream[2]
+        for item in links:
+            peer = item["connected_to_mac"]
+            if peer == root:
+                continue
+            if peer not in path:
+                return False
+            port = self._unique_fdb_port(peer, client)
+            if not port:
+                return False
+            # AVM may report opaque labels; only mapped interfaces can
+            # contradict the FDB ingress, not an unknown virtual port.
+            matches, _ = self._port_candidates(
+                {"source_port_id": item["peer_port"]}, self.fdb_ports.get(peer, ()),
+            )
+            if matches and matches != {port}:
+                return False
+        return True
+
+    def lldp_fdb_attachment(self, switch, client, port, upstream, router_port, *, downstream=None):
         """Refine a reported LAN path when AVM does not know the switch.
 
         Matched LLDP identifies the router-facing interface. FDB only
@@ -145,7 +269,7 @@ class ConnectionIndex:
         # Do not replace a proven different direct neighbor or flatten a
         # port with a known downstream component into switch-attached clients.
         if any(
-            (remote if source == client else source) != switch
+            (remote if source == client else source) != (downstream[0] if downstream else switch)
             for source, remote, _ in self.direct.get(client, ())
         ):
             return False
@@ -153,7 +277,7 @@ class ConnectionIndex:
             if source != switch or remote in (client, upstream):
                 continue
             candidates, _ = self._port_candidates(neighbor, ports)
-            if port in candidates:
+            if port in candidates and (not downstream or remote not in downstream[2]):
                 return False
         return True
 
@@ -260,6 +384,18 @@ def connection_details(
         if item["link_state"] == "CONNECTED" and item["link_type"] == "LAN"
     ]
     router_macs = index.router_macs
+    # An AVM LAN link is bidirectional, not an upstream declaration. A
+    # known switch learning a repeater on a different port than the master
+    # must not select that repeater as its parent. Keep the raw mesh links.
+    downstream_lan = [
+        item for item in active_mesh
+        if item["connected_to_mac"] in index.access_point_macs
+        and index.switch_peer_direction(
+            target, item["connected_to_mac"], item["connected_to_port"],
+        ) == "downstream"
+    ]
+    if downstream_lan:
+        active_mesh = [item for item in active_mesh if item not in downstream_lan]
 
     def downstream_wlan(item):
         """An AP-side association is not the repeater's own WLAN uplink."""
@@ -294,6 +430,8 @@ def connection_details(
                         if item["connected_to_mac"] == selected["connected_to_mac"]]
             if len(matching) == 1:
                 selected = matching[0]
+        elif not candidates and downstream_lan:
+            selected = index.rooted_lldp_upstream(target, connections)
         elif not candidates and len(connections) == 1:
             selected = connections[0]
     # Refine AVM LAN attachment only when the switch is on the same
@@ -301,17 +439,56 @@ def connection_details(
     # A missing TR-064 interface must not disable an otherwise unambiguous
     # AVM LAN/FDB refinement. Only infer the medium if that refinement succeeds.
     # An explicit interface or conflicting active mesh medium is not overridden.
+    # A repeater can report the master plus the very switch through
+    # which the master is reachable. Accept this only after the entire
+    # FDB cascade and every additional mesh peer have been validated.
+    possible_redundant_mesh = (
+        target in index.access_point_macs
+        and selected is not None
+        and selected["connected_to_mac"] in router_macs
+        and len(active_mesh) > 1
+    )
     missing_interface_lan = (
         not interface
-        and len(active_mesh) == 1
+        and (len(active_mesh) == 1 or possible_redundant_mesh)
         and not conflicting_mesh_medium
     )
     if (kind == "lan" or missing_interface_lan) and selected and selected["evidence"] == "avm_mesh":
         candidates = []
+        # AVM may already name a switch as the logical parent instead of
+        # the master. Only refine further if FDB also maps its direction
+        # toward the known master and the reported client port agrees.
+        peer = selected["connected_to_mac"]
+        if (peer in index.switch_macs and len(router_macs) == 1
+                and len(active_mesh) == 1 and not conflicting_mesh_medium):
+            root = next(iter(router_macs))
+            ingress = index._unique_fdb_port(peer, target)
+            uplink = index._unique_fdb_port(peer, root)
+            reported = selected.get("peer_port")
+            port_matches, _ = index._port_candidates(
+                {"source_port_id": reported, "source_port_number": reported},
+                index.fdb_ports.get(peer, ()),
+            )
+            if ingress and uplink and uplink != ingress and (not reported or port_matches == {ingress}):
+                downstream = resolve_cascaded_fdb(index, peer, target, ingress, root)
+                if downstream:
+                    candidates.append(downstream[:2])
         for entry in reachable:
             switch = entry["switch_mac"]
             port = entry["interface_name"]
             if not port or switch == target or switch == selected["connected_to_mac"]:
+                continue
+            downstream = (
+                resolve_cascaded_fdb(index, switch, target, port, selected["connected_to_mac"])
+                if (len(active_mesh) == 1 or possible_redundant_mesh)
+                and not conflicting_mesh_medium else None
+            )
+            verified_mesh_path = len(active_mesh) == 1 or (
+                possible_redundant_mesh and index.mesh_cascade_agrees(
+                    target, selected["connected_to_mac"], switch, downstream, active_mesh,
+                )
+            )
+            if possible_redundant_mesh and not verified_mesh_path:
                 continue
             uplinks = index.uplinks.get((switch, selected["connected_to_mac"]), ())
             if uplinks:
@@ -324,13 +501,14 @@ def connection_details(
             else:
                 # A non-AVM switch may have no reported Mesh LAN link at all.
                 # A matched LLDP uplink also establishes a path to the router.
-                if len(active_mesh) != 1 or conflicting_mesh_medium:
+                if not verified_mesh_path or conflicting_mesh_medium:
                     continue
                 if not index.lldp_fdb_attachment(
-                    switch, target, port, selected["connected_to_mac"], selected.get("peer_port")
+                    switch, target, port, selected["connected_to_mac"], selected.get("peer_port"),
+                    downstream=downstream,
                 ):
                     continue
-            candidates.append((switch, port))
+            candidates.append(downstream[:2] if downstream else (switch, port))
         if len(set(candidates)) == 1:
             if missing_interface_lan:
                 result["connection_type"] = "lan"
