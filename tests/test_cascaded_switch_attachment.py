@@ -79,6 +79,126 @@ class CascadedSwitchAttachmentTests(unittest.TestCase):
         self.assertEqual(result["selected_connection"]["peer_port"], port)
         return result
 
+    def setup_repeater_cascade(self):
+        repeater = mac(9)
+        port = "gigabitEthernet 1/0/3 : copper"
+        self.hosts[repeater] = {"name": "Repeater", "device_type": "repeater",
+                                "interface_type": "Ethernet", "active": True}
+        self.mesh["links"] = [row for row in self.mesh["links"] if row["target_mac"] != T]
+        self.mesh["links"].extend([mesh_link(R, repeater),
+                                   mesh_link(T, repeater, port=port)])
+        self.lldp[S].append(lldp(T, A_DOWN, 15, B_UP))
+        self.fdb[S].append(fdb(repeater, A_DOWN))
+        self.fdb[T].append(fdb(repeater, port))
+        return repeater, port
+
+    def test_issue_161_repeater_below_cascaded_switch(self):
+        repeater, port = self.setup_repeater_cascade()
+        # With an AVM uplink on the first switch the old resolver stops
+        # there instead of descending to T; this reproduces both reported
+        # erroneous parent assignments.
+        self.mesh["links"].append(mesh_link(R, S, local=A_UP))
+        result = self.assert_parent(repeater, T, port)
+        self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
+        self.assertEqual(result["connections"], [])
+        self.assertEqual({row["connected_to_mac"] for row in result["mesh_reported_connections"]}, {R, T})
+        switch = self.assert_parent(T, S, A_DOWN)
+        self.assertEqual(switch["connection_evidence"], "lldp_last_observed")
+        self.assertEqual({row["connected_to_mac"] for row in switch["mesh_reported_connections"]}, {repeater})
+        self.assert_parent(C, T, B_END)
+        snapshot = self.snapshot()
+        published = connections.PublishedConnectionViews()
+        published.publish(self.hosts, snapshot)
+        self.assertEqual(published.view(repeater)[1], result)
+        view = center.build_network_center(self.hosts, snapshot, {}, self.mesh)
+        nodes = {node["id"]: node for node in view["nodes"]}
+        self.assertEqual(nodes[repeater]["peer"]["mac"], T)
+        self.assertEqual(nodes[T]["peer"]["mac"], S)
+        self.assertEqual(view["layout_rows"], [[R], [S], [T], [repeater]])
+        self.assertEqual({frozenset((e["source"], e["target"])) for e in view["component_edges"]},
+                         {frozenset((R, S)), frozenset((S, T)), frozenset((T, repeater))})
+        edge = next(e for e in view["component_edges"] if {e["source"], e["target"]} == {T, repeater})
+        self.assertFalse(edge["physical_link_confirmed"])
+
+    def test_repeater_below_another_switch_level_with_parallel_repeater(self):
+        repeater, port = self.setup_repeater_cascade()
+        other_repeater = mac(10)
+        self.hosts[other_repeater] = {"name": "Other repeater", "device_type": "repeater",
+                                     "interface_type": "Ethernet", "active": True}
+        self.mesh["links"].append(mesh_link(R, other_repeater, port="LAN:2"))
+        self.assert_parent(repeater, T, port)
+        view = center.build_network_center(self.hosts, self.snapshot(), {}, self.mesh)
+        self.assertEqual(len(view["layout_rows"]), 4)
+        self.assertEqual(set(view["layout_rows"][1]), {S, other_repeater})
+        self.assertEqual(view["layout_rows"][2:], [[T], [repeater]])
+
+    def test_repeater_extra_peer_on_conflicting_port_blocks_refinement(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.mesh["links"][-1]["source_interface"] = B_END
+        self.assert_parent(repeater, R, "LAN:1")
+
+    def test_repeater_duplicate_active_link_remains_ambiguous(self):
+        repeater, _ = self.setup_repeater_cascade()
+        snapshot = self.snapshot()
+        snapshot["mesh_links"].append(dict(snapshot["mesh_links"][-1]))
+        self.assertEqual(connections.connection_details(
+            repeater, self.hosts[repeater], snapshot)["connected_to_mac"], R)
+
+    def test_switch_missing_master_mac_can_use_confirmed_rooted_neighbor(self):
+        repeater, port = self.setup_repeater_cascade()
+        self.fdb[T] = [row for row in self.fdb[T] if row["target_mac"] != R]
+        self.assert_parent(T, S, A_DOWN)
+        self.assert_parent(repeater, T, port)
+
+    def test_switch_conflicting_mapped_mesh_port_is_not_discarded(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.mesh["links"][-1]["source_interface"] = B_UP
+        self.assert_parent(T, repeater, None)
+
+    def test_switch_genuine_upstream_repeater_is_not_discarded(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.fdb[T] = [dict(row, interface_name=B_UP) if row["target_mac"] == repeater else row
+                       for row in self.fdb[T]]
+        self.assert_parent(T, repeater, None)
+
+    def test_switch_also_has_confirmed_downstream_neighbor(self):
+        repeater, port = self.setup_repeater_cascade()
+        self.lldp[T] = [lldp(repeater, port, 3)]
+        self.assert_parent(T, S, A_DOWN)
+        self.assertEqual(self.assert_parent(repeater, T, port)["connection_evidence"],
+                         "lldp_last_observed")
+
+    def test_repeater_unrelated_extra_mesh_peer_blocks_refinement(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.mesh["links"].append(mesh_link(OTHER, repeater))
+        self.assert_parent(repeater, R, "LAN:1")
+
+    def test_repeater_ambiguous_endpoint_blocks_refinement(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.fdb[T].append(fdb(repeater, B_END, bridge_port="2"))
+        self.assert_parent(repeater, R, "LAN:1")
+
+    def test_repeater_with_actual_wlan_uplink_blocks_refinement(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.mesh["links"].append(dict(mesh_link(R, repeater, port="AP:1", local="UPLINK:1"),
+                                       link_type="WLAN"))
+        self.assert_parent(repeater, R, "LAN:1")
+
+    def test_switch_does_not_discard_peer_without_unique_root_direction(self):
+        repeater, _ = self.setup_repeater_cascade()
+        self.fdb[T].append(fdb(R, B_END, bridge_port="2"))
+        self.assert_parent(T, repeater, None)
+
+    def test_repeater_cascade_reversed_mesh_orientation(self):
+        repeater, port = self.setup_repeater_cascade()
+        self.mesh["links"] = [
+            dict(row, source_mac=row["target_mac"], target_mac=row["source_mac"],
+                 source_interface=row["target_interface"], target_interface=row["source_interface"])
+            for row in reversed(self.mesh["links"])
+        ]
+        self.assert_parent(repeater, T, port)
+        self.assert_parent(T, S, A_DOWN)
+
     def test_issue_161_without_downstream_lldp(self):
         result = self.assert_parent(C, T, B_END)
         self.assertEqual(result["connection_evidence"], "fdb_reachable_via_port")
