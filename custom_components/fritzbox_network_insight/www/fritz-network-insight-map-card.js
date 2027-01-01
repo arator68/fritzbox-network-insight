@@ -1,10 +1,10 @@
-import networkCenterDe from "./translations/de.js?v=123-map-mode1";
-import networkCenterEn from "./translations/en.js?v=123-map-mode1";
-import networkCenterNl from "./translations/nl.js?v=123-map-mode1";
-import networkCenterIt from "./translations/it.js?v=123-map-mode1";
-import networkCenterFr from "./translations/fr.js?v=123-map-mode1";
-import networkCenterPl from "./translations/pl.js?v=123-map-mode1";
-import networkCenterEs from "./translations/es.js?v=123-map-mode1";
+import networkCenterDe from "./translations/de.js?v=124-full-map1";
+import networkCenterEn from "./translations/en.js?v=124-full-map1";
+import networkCenterNl from "./translations/nl.js?v=124-full-map1";
+import networkCenterIt from "./translations/it.js?v=124-full-map1";
+import networkCenterFr from "./translations/fr.js?v=124-full-map1";
+import networkCenterPl from "./translations/pl.js?v=124-full-map1";
+import networkCenterEs from "./translations/es.js?v=124-full-map1";
 const NETWORK_CENTER_TRANSLATIONS={de:networkCenterDe,en:networkCenterEn,nl:networkCenterNl,it:networkCenterIt,fr:networkCenterFr,pl:networkCenterPl,es:networkCenterEs};
 
 function networkCenterLanguage(hass){
@@ -63,11 +63,13 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(!this._stateInitialized){
       this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();
       this._selectedComponent=null;this._selectedDns=null;this._mapZoom=1;this._mapAutoFit=this._standaloneMap;
+      this._mapScope="infrastructure";this._mapShowOffline=true;this._mapSearch="";
       this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;
     }else if(entryChanged||modeChanged){
       this._closeMap(false);this._stopMapResize();
       this._selectedComponent=null;this._selectedDevice=null;this._selectedDns=null;this._deviceReturn=null;
       this._mapZoom=1;this._mapAutoFit=this._standaloneMap;this._infoDiagnosticsOpen=false;
+      this._mapScope="infrastructure";this._mapShowOffline=true;this._mapSearch="";
       this._embeddedContent=null;this._embeddedMarkup=null;
       if(entryChanged){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();}
     }else if(previousLayout!==this.config.map_layout&&this._standaloneMap){
@@ -156,9 +158,21 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       groups:new Map(v.groups.map(g=>[g.component_id,lookup(g.device_ids)])),
       groupInfo:new Map(v.groups.map(g=>[g.component_id,g])),
       other:lookup(v.unassigned_ids),offline:lookup(v.offline_ids),stats:v.stats,networkStatus:v.network_status||{},dns:v.dns||{},
-      edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},unassignedCount:v.unassigned_count};
+      edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},fullView:v.full_view,unassignedCount:v.unassigned_count};
   }
   _mapGraph(view){
+    // Full-view node IDs, rows, and edges are supplied by the backend. The
+    // offline switch only filters the presentation; it never creates links.
+    const all=view.fullView;
+    if(!this._selectedComponent&&this._mapScope==="all"&&all&&Array.isArray(all.node_ids)&&Array.isArray(all.edges)&&Array.isArray(all.layout_rows)){
+      const hidden=new Set(this._mapShowOffline===false?all.offline_ids||[]:[]);
+      const byId=new Map(view.nodes.map(n=>[n.id,n]));
+      const ids=new Set(all.node_ids.filter(id=>!hidden.has(id)&&byId.has(id)));
+      return {full:true,nodes:Array.from(ids,id=>byId.get(id)),
+        edges:all.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)),
+        rows:all.layout_rows.map(row=>row.filter(id=>ids.has(id))).filter(row=>row.length),
+        dnsServers:view.dns?.items||[]};
+    }
     if(!this._selectedComponent)return {nodes:view.components,edges:view.edges,rows:view.rows,dnsServers:view.dns?.items||[]};
     const detail=view.detailViews?.[this._selectedComponent];
     if(!detail)return null;
@@ -271,12 +285,30 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       positions,detailRoot:root,detailCenter:center*zoom,levelGap:levelGap*zoom,
       detailSingle:single};
   }
+  _fullMapGeometry(rows,zoom=1){
+    // A fixed world-space grid avoids moving cards at each zoom or resize.
+    const holo=this.config?.map_layout==="holographic";
+    const cardWidth=240,cardHeight=holo?174:110,gap=44,levelGap=76,padding=32;
+    const columns=Math.max(1,...rows.map(row=>row.length));
+    const width=2*padding+columns*cardWidth+(columns-1)*gap;
+    const height=2*padding+Math.max(1,rows.length)*cardHeight+Math.max(0,rows.length-1)*levelGap;
+    const positions=new Map();
+    for(const [level,row] of rows.entries()){
+      const span=row.length*cardWidth+Math.max(0,row.length-1)*gap;
+      row.forEach((id,index)=>positions.set(id,{
+        x:((width-span)/2+cardWidth/2+index*(cardWidth+gap))*zoom,
+        y:(padding+level*(cardHeight+levelGap))*zoom,level
+      }));
+    }
+    return {width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
+      cardHeight:cardHeight*zoom,fontSize:14*zoom,positions,rail:12*zoom,levelGap:levelGap*zoom};
+  }
   _graphGeometry(graph,width,height,zoom=this._mapZoom||1){
     if(this._selectedComponent)return this._detailMapGeometry(graph.rows,width,height,zoom);
     // DNS service badges participate only in drawing layout, never graph edges.
     const dnsIds=(graph.dnsServers||[]).map(row=>"dns-service:"+row.id);
     const rows=dnsIds.length?[...(graph.rows.length?[[...dnsIds,...graph.rows[0]],...graph.rows.slice(1)]:[dnsIds])]:graph.rows;
-    return this._mapGeometry(rows,width,height,zoom);
+    return graph.full?this._fullMapGeometry(rows,zoom):this._mapGeometry(rows,width,height,zoom);
   }
   _mapPath(edge,geometry){
     const base=this._mapCardPath(edge,geometry);
@@ -506,6 +538,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const geometry=this._graphGeometry(graph,viewport.clientWidth,viewport.clientHeight,1);
     if(this._mapAutoFit)this._mapZoom=this._autoFitScale(geometry,viewport.clientWidth,viewport.clientHeight);
     const zoom=this._mapZoom||1;
+    if(graph.full)viewport._fniFullGeometry=geometry;
     // Scale the entire drawing uniformly, including labels, padding, icons
     // and strokes. The clipped stage owns the actual scrollable dimensions.
     stage.style.width=geometry.width*zoom+"px";
@@ -544,17 +577,18 @@ class FritzNetworkInsightMapCard extends HTMLElement {
           if(next!==undefined&&path.getAttribute?.("d")!==next)path.setAttribute("d",next);
         }
       }
-      if(this.config?.animate_connections!==false)this._prepareMapMotion(canvas);
+      if(!graph.full&&this.config?.animate_connections!==false)this._prepareMapMotion(canvas);
     }
     const label=root.querySelector("[data-zoom-label]");
     if(label)label.textContent=Math.round((this._mapZoom||1)*100)+" %";
     const minus=root.querySelector('[data-map-zoom="out"]');
     const plus=root.querySelector('[data-map-zoom="in"]');
-    if(minus)minus.disabled=zoom<=.5;
-    if(plus)plus.disabled=zoom>=2;
+    if(minus)minus.disabled=zoom<=(graph.full?this._fullMinZoom(viewport,geometry):.5);
+    if(plus)plus.disabled=zoom>=(graph.full?3:2);
     const fit=root.querySelector('[data-map-zoom="fit"]');
     if(fit)fit.setAttribute("aria-pressed",String(Boolean(this._mapAutoFit)));
     if(this._mapAutoFit){viewport.scrollLeft=0;viewport.scrollTop=0;}
+    if(graph.full)this._updateFullMinimap(root,viewport);
   }
   _prepareMapMotion(canvas){
     // Read SVG geometry once per changed path, never during an animation frame.
@@ -624,11 +658,214 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._fitMap(root);
   }
   _changeMapZoom(action,root){
+    const viewport=root?.querySelector?.(".fnc-map-scroll");
+    if(viewport?._fniFullGeometry&&action!=="fit"){
+      const bounds=viewport.getBoundingClientRect();
+      this._zoomFullMap(root,(this._mapZoom||1)*(action==="in"?1.25:.8),
+        bounds.left+viewport.clientWidth/2,bounds.top+viewport.clientHeight/2);
+      return;
+    }
     const current=this._mapZoom||1;
     this._mapAutoFit=action==="fit";
     if(this._mapAutoFit)this._mapZoom=1;
     else this._mapZoom=Math.max(.5,Math.min(2,Math.round((current+(action==="in"?.25:-.25))*100)/100));
     this._fitMap(root);
+  }
+  _fullMinZoom(viewport,geometry){
+    return Math.min(.06,this._autoFitScale(geometry,viewport.clientWidth,viewport.clientHeight));
+  }
+  _zoomFullMap(root,requested,x,y,targetX=x,targetY=y){
+    const viewport=root.querySelector(".fnc-map-scroll");
+    const geometry=viewport?._fniFullGeometry;
+    const stage=viewport?.querySelector(".fnc-map-stage");
+    const canvas=stage?.querySelector(".fnc-map-canvas");
+    if(!geometry||!canvas||!Number.isFinite(requested)||!viewport.clientWidth||!viewport.clientHeight)return;
+    const old=this._mapZoom||1,zoom=Math.max(this._fullMinZoom(viewport,geometry),Math.min(3,requested));
+    const before=stage.getBoundingClientRect();
+    const worldX=(x-before.left)/old,worldY=(y-before.top)/old;
+    this._mapAutoFit=false;this._mapZoom=zoom;
+    // Transform only. No path measurements, DOM rebuild or topology work
+    // during wheel and pinch events.
+    stage.style.width=geometry.width*zoom+"px";
+    stage.style.height=geometry.height*zoom+"px";
+    canvas.style.transform="scale("+zoom+")";
+    const after=stage.getBoundingClientRect();
+    viewport.scrollLeft+=after.left+worldX*zoom-targetX;
+    viewport.scrollTop+=after.top+worldY*zoom-targetY;
+    if(root.querySelector("[data-zoom-label]"))root.querySelector("[data-zoom-label]").textContent=Math.round(zoom*100)+" %";
+    const minus=root.querySelector('[data-map-zoom="out"]'),plus=root.querySelector('[data-map-zoom="in"]');
+    if(minus)minus.disabled=zoom<=this._fullMinZoom(viewport,geometry);
+    if(plus)plus.disabled=zoom>=3;
+    root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+    this._updateFullMinimap(root,viewport);
+  }
+  _updateFullMinimap(root,viewport){
+    const geometry=viewport?._fniFullGeometry,mini=root.querySelector("[data-map-minimap]");
+    const stage=viewport?.querySelector(".fnc-map-stage");
+    if(!geometry||!mini||!stage||!viewport.getBoundingClientRect)return;
+    const z=this._mapZoom||1,bounds=viewport.getBoundingClientRect(),drawing=stage.getBoundingClientRect();
+    const x=Math.max(0,(bounds.left-drawing.left)/z),y=Math.max(0,(bounds.top-drawing.top)/z);
+    const w=Math.min(geometry.width-x,viewport.clientWidth/z-(Math.max(0,drawing.left-bounds.left)/z));
+    const h=Math.min(geometry.height-y,viewport.clientHeight/z-(Math.max(0,drawing.top-bounds.top)/z));
+    const windowRect=mini.querySelector?.("[data-minimap-window]");
+    if(windowRect)for(const [key,value] of Object.entries({x,y,width:Math.max(0,w),height:Math.max(0,h)}))
+      windowRect.setAttribute(key,String(value));
+  }
+  _fullMapSearchMatches(view){
+    const query=(this._mapSearch||"").trim().toLowerCase();
+    if(!query)return [];
+    return (this._mapGraph(view)?.nodes||[]).filter(n=>
+      [n.name,n.ip_address,n.mac,n.dns_name].some(value=>
+        String(value??"").toLowerCase().includes(query)));
+  }
+  _fullMapSearchOptions(view){
+    const matches=this._fullMapSearchMatches(view);
+    return '<option value="">'+this._esc(this._t(this._mapSearch?.trim()&&!matches.length?"no_devices":"search_results"))+'</option>'+
+      matches.map(n=>'<option value="'+this._esc(n.id)+'">'+
+        this._esc(n.name+(n.ip_address?" · "+n.ip_address:""))+'</option>').join("");
+  }
+  _centerFullMapNode(root,id){
+    const viewport=root.querySelector(".fnc-map-scroll"),geometry=viewport?._fniFullGeometry;
+    const stage=viewport?.querySelector(".fnc-map-stage"),position=geometry?.positions.get(id);
+    if(!position||!stage)return;
+    const old=this._mapZoom||1,bounds=viewport.getBoundingClientRect(),drawing=stage.getBoundingClientRect();
+    this._zoomFullMap(root,Math.max(old,1),drawing.left+position.x*old,
+      drawing.top+(position.y+geometry.cardHeight/2)*old,bounds.left+viewport.clientWidth/2,
+      bounds.top+viewport.clientHeight/2);
+    for(const node of viewport.querySelectorAll("[data-map-node]")){
+      node.classList.toggle("fnc-map-found",node.dataset.mapNode===id);
+      if(node.dataset.mapNode===id)node.focus?.({preventScroll:true});
+    }
+  }
+  _bindFullMapSearch(root){
+    const search=root.querySelector("[data-full-map-search]"),results=root.querySelector("[data-full-map-results]");
+    if(!search||!results)return;
+    search.addEventListener("input",()=>{
+      this._mapSearch=search.value;results.innerHTML=this._fullMapSearchOptions(this._view());
+    });
+    search.addEventListener("keydown",event=>{
+      if(event.key!=="Enter")return;
+      event.preventDefault();
+      const first=this._fullMapSearchMatches(this._view())[0];
+      if(first)this._centerFullMapNode(root,first.id);
+    });
+    results.addEventListener("change",()=>{if(results.value)this._centerFullMapNode(root,results.value);});
+  }
+  _bindMapFullscreen(root){
+    const button=root.querySelector("[data-map-fullscreen]");
+    if(!button)return;
+    const update=()=>{
+      const active=this.ownerDocument?.fullscreenElement===root;
+      root.querySelector("[data-map-fullscreen]")?.setAttribute("aria-pressed",String(active));
+    };
+    if(!root._fniFullscreenBound){
+      root._fniFullscreenBound=true;root.addEventListener("fullscreenchange",update);
+    }
+    button.addEventListener("click",async()=>{
+      const feedback=root.querySelector("[data-fullscreen-feedback]");
+      try{
+        if(this.ownerDocument.fullscreenElement===root)await this.ownerDocument.exitFullscreen();
+        else await root.requestFullscreen();
+        if(feedback)feedback.textContent="";
+      }catch(_){if(feedback)feedback.textContent=this._t("map_fullscreen_unavailable");}
+      update();
+    });
+    update();
+  }
+  _selectMapScope(scope){
+    if(scope!=="all"&&scope!=="infrastructure")return;
+    if(scope==="all"&&!this._view().fullView)return;
+    if(this._mapScope===scope)return;
+    this._mapScope=scope;
+    this._selectedComponent=null;this._selectedDevice=null;this._selectedDns=null;
+    this._deviceReturn=null;
+    this._mapZoom=1;this._mapAutoFit=true;this._mapSearch="";
+    const viewport=this._deviceMapRoot()?.querySelector(".fnc-map-scroll");
+    if(viewport){viewport.scrollLeft=0;viewport.scrollTop=0;}
+    this._renderDeviceMap();
+  }
+  _bindFullMapGestures(root){
+    const viewport=root.querySelector(".fnc-full-map-scroll");
+    if(!viewport||viewport._fniGesturesBound)return;
+    viewport._fniGesturesBound=true;
+    const pointers=new Map();
+    let dragging=false,blockClick=false;
+    const point=e=>({x:e.clientX,y:e.clientY});
+    const pair=()=>{
+      const [a,b]=Array.from(pointers.values());
+      return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}:null;
+    };
+    const finish=e=>{
+      if(e.type==="lostpointercapture"&&e.target!==viewport)return;
+      if(!pointers.delete(e.pointerId))return;
+      if(pointers.size)return;
+      if(dragging)blockClick=true;
+      dragging=false;viewport._fniDragging=false;
+      viewport.classList.remove("fnc-map-dragging");
+      if(this._deferredMapRender){
+        this._deferredMapRender=false;this._renderDeviceMap();
+      }
+    };
+    viewport.addEventListener("scroll",()=>this._updateFullMinimap(root,viewport),{passive:true});
+    viewport.addEventListener("wheel",e=>{
+      if(!viewport._fniFullGeometry)return;
+      const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1;
+      const dx=e.deltaX*unit,dy=e.deltaY*unit;
+      // Browsers expose pinch-to-zoom as ctrl+wheel. Discrete mouse-wheel
+      // steps zoom; smooth two-axis/trackpad scrolling pans.
+      const stepped=e.deltaMode!==0||(Math.abs(dy)>=50&&!dx&&Number.isInteger(dy));
+      e.preventDefault();
+      if(e.ctrlKey||stepped&&!e.shiftKey){
+        this._zoomFullMap(root,(this._mapZoom||1)*Math.exp(-Math.max(-240,Math.min(240,dy))*.0025),e.clientX,e.clientY);
+      }else{
+        this._mapAutoFit=false;
+        viewport.scrollLeft+=e.shiftKey&&!dx?dy:dx;
+        viewport.scrollTop+=e.shiftKey&&!dx?0:dy;
+        root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+      }
+    },{passive:false});
+    viewport.addEventListener("pointerdown",e=>{
+      if(!pointers.size)blockClick=false;
+      if(e.pointerType==="mouse"&&(e.button!==0||e.target.closest?.("button")))return;
+      if(pointers.size>=2)return;
+      if(!pointers.size){blockClick=false;dragging=false;}
+      pointers.set(e.pointerId,{...point(e),startX:e.clientX,startY:e.clientY});
+      if(e.pointerType==="mouse")viewport.setPointerCapture?.(e.pointerId);
+      if(pointers.size===2){
+        dragging=true;blockClick=true;viewport._fniDragging=true;
+        for(const id of pointers.keys())try{viewport.setPointerCapture?.(id);}catch(_){}
+      }
+    });
+    viewport.addEventListener("pointermove",e=>{
+      const previous=pointers.get(e.pointerId);
+      if(!previous)return;
+      const oldPair=pair(),next=point(e);
+      pointers.set(e.pointerId,{...previous,...next});
+      const newPair=pair();
+      if(!dragging&&Math.hypot(next.x-previous.startX,next.y-previous.startY)<5)return;
+      if(!dragging){
+        dragging=true;viewport._fniDragging=true;blockClick=true;
+        try{viewport.setPointerCapture?.(e.pointerId);}catch(_){}
+      }
+      viewport.classList.add("fnc-map-dragging");
+      e.preventDefault();
+      if(oldPair&&newPair&&oldPair.d>0&&newPair.d>0){
+        this._zoomFullMap(root,(this._mapZoom||1)*newPair.d/oldPair.d,
+          oldPair.x,oldPair.y,newPair.x,newPair.y);
+      }else{
+        this._mapAutoFit=false;
+        viewport.scrollLeft+=previous.x-next.x;
+        viewport.scrollTop+=previous.y-next.y;
+        root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+      }
+    });
+    viewport.addEventListener("pointerup",finish);
+    viewport.addEventListener("pointercancel",finish);
+    viewport.addEventListener("lostpointercapture",finish);
+    viewport.addEventListener("click",e=>{
+      if(blockClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}
+      blockClick=false;
+    },true);
   }
   _deviceInfoHtml(view){
     const esc=v=>this._esc(v),t=(k,p)=>this._t(k,p);
@@ -836,6 +1073,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>'+t("back_overview")+'</button><h3>'+esc(selected.name)+' · '+t("assigned")+'</h3>':'<h3>'+t("topology_heading")+'</h3>';
     if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-tools">'+heading+'</div><p>'+t("missing_details")+'</p></div>';
     const holographic=this.config?.map_layout==="holographic";
+    const full=Boolean(graph.full);
     const geometry=this._graphGeometry(graph,900,450,1);
     const zoom=this._mapZoom||1;
     const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
@@ -844,7 +1082,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(!p)return "";
       const component=Boolean(g);
       const isSelected=selected?.id===id;
-      const action=component?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
+      const action=component&&!full?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
       const status=n.online===true?t("online"):n.online===false?t("offline"):'';
       const signal=component?'':this._signalIcon(n);
       const detail=component?'<small>'+t(g.device_count===1?"device_count":"devices_count",{count:g.device_count})+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
@@ -854,7 +1092,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
        const state=holographic?' data-holo-status="'+(n.online===true?"online":n.online===false?"offline":"unknown")+'"':"";
       return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+state+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+icon+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
-    const animateConnections=this.config?.animate_connections!==false;
+    const animateConnections=!full&&this.config?.animate_connections!==false;
     const mergedDetail=holographic&&Boolean(selected);
     const merged=mergedDetail?this._mergedHolographicPaths(graph,geometry):{};
     const mergedLines=Object.entries(merged).filter(([,path])=>path).map(([kind,path])=>{
@@ -867,8 +1105,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(!path)return "";
       // The backend owns both endpoints and the connection medium.
       // Evidence is retained in the tooltip; reported LAN is still LAN.
-      if(holographic&&e.medium!=="lan"&&e.medium!=="wlan")return "";
-      const kind=holographic?e.medium:(e.physical_link_confirmed?"confirmed":"reported");
+      if(!full&&holographic&&e.medium!=="lan"&&e.medium!=="wlan")return "";
+      const kind=holographic?(e.medium==="lan"||e.medium==="wlan"?e.medium:"unknown"):(e.physical_link_confirmed?"confirmed":"reported");
       const base='<path class="'+kind+'" data-edge-index="'+index+'" d="'+path+'"'+(mergedDetail?' data-holo-motion-source=""':'')+'><title>'+esc(e.evidence)+'</title></path>';
       const halo=holographic&&!mergedDetail&&this.config?.holographic_glow!==false?'<path class="fnc-holo-edge-halo '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/><path class="fnc-holo-edge-halo inner '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/>':"";
       return halo+base+(!holographic&&animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
@@ -879,8 +1117,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(!path)return "";
       return '<span class="fnc-holo-motion '+e.medium+'" data-motion-edge="'+index+'" aria-hidden="true"></span>';
     }).join(""):"";
-    const panels=holographic&&!selected?this._holographicPanels(view):{top:"",bottom:""};
-    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div>'+(panels.top||panels.bottom?'<div class="fnc-map-frame">':'')+panels.top+'<div class="fnc-map-scroll" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+mergedLines+graph.edges.map(line).join("")+'</svg>'+pulses+graph.nodes.map(node).join("")+(graph.dnsServers||[]).map(row=>this._dnsMapNode(row,geometry,holographic)).join("")+'</div></div></div>'+panels.bottom+(panels.top||panels.bottom?'</div>':'')+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
+    const panels=holographic&&!selected&&!full?this._holographicPanels(view):{top:"",bottom:""};
+    const scopes=!selected&&view.fullView?'<div class="fnc-map-scopes"><button type="button" data-map-scope="infrastructure" aria-pressed="'+!full+'">'+t("map_infrastructure")+'</button><button type="button" data-map-scope="all" aria-pressed="'+full+'">'+t("all")+'</button></div>':"";
+    const offline=full?'<label class="fnc-map-offline"><input type="checkbox" data-map-offline'+(this._mapShowOffline!==false?' checked':'')+'>'+t("offline_devices")+'</label>':"";
+    const search=full?'<div class="fnc-full-search"><input type="search" data-full-map-search aria-label="'+t("search")+'" placeholder="'+t("search")+'" value="'+esc(this._mapSearch||"")+'"><select data-full-map-results aria-label="'+t("search_results")+'">'+this._fullMapSearchOptions(view)+'</select></div>':"";
+    const fullscreen=full&&this.ownerDocument?.fullscreenEnabled?'<button type="button" class="fnc-map-fullscreen" data-map-fullscreen aria-pressed="false">'+t("map_fullscreen")+'</button><span data-fullscreen-feedback role="status"></span>':"";
+    const statuses=full?new Map(graph.nodes.map(n=>[n.id,n.online])):null;
+    const mini=full?'<svg class="fnc-map-minimap" data-map-minimap role="img" aria-label="'+t("map_minimap")+'" viewBox="0 0 '+w+' '+h+'">'+
+      Array.from(positions,([id,p])=>'<rect x="'+(p.x-cardWidth/2)+'" y="'+p.y+'" width="'+cardWidth+'" height="'+cardHeight+'" rx="6" fill="'+(statuses.get(id)===false?'#e98787':'#65cee6')+'"/>').join("")+
+      '<rect data-minimap-window x="0" y="0" width="'+w+'" height="'+h+'" fill="#ffffff15" stroke="#fff" vector-effect="non-scaling-stroke" stroke-width="1.5"/></svg>':"";
+    const controls=scopes+offline+search+fullscreen+mini;
+    const content='<div class="fnc-map-tools">'+heading+controls+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div>'+(panels.top||panels.bottom?'<div class="fnc-map-frame">':'')+panels.top+'<div class="fnc-map-scroll'+(full?' fnc-full-map-scroll':'')+'" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+mergedLines+graph.edges.map(line).join("")+'</svg>'+pulses+graph.nodes.map(node).join("")+(graph.dnsServers||[]).map(row=>this._dnsMapNode(row,geometry,holographic)).join("")+'</div></div></div>'+panels.bottom+(panels.top||panels.bottom?'</div>':'')+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
     return '<div class="fnc-map-page'+(holographic?' fnc-holographic'+(this.config.holographic_glow!==false?' fnc-holo-glow':'')+(this.config.holographic_grid!==false?' fnc-holo-grid':''):'')+'">'+content+'</div>';
   }
   _openMap(deviceId=null){
@@ -972,7 +1219,11 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(markup===this[cacheKey]){if(observe)this._observeMap(content);return;}
     const left=content.scrollLeft,top=content.scrollTop;
     const mapScroll=content.querySelector(".fnc-map-scroll");
+    if(mapScroll?._fniDragging){this._deferredMapRender=true;return;}
     const graphLeft=mapScroll?.scrollLeft||0,graphTop=mapScroll?.scrollTop||0;
+    const oldSearch=content.querySelector("[data-full-map-search]");
+    const searchFocused=oldSearch?.matches?.(":focus");
+    const selection=searchFocused?[oldSearch.selectionStart,oldSearch.selectionEnd]:null;
     const oldFrame=content.querySelector(".fnc-map-frame.fnc-holo-compact");
     const openPanels=oldFrame?Array.from(oldFrame.querySelectorAll(".fnc-holo-disclosure[open]")).map(d=>d.dataset.holoKey):[];
     content.innerHTML=markup;
@@ -984,10 +1235,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this[cacheKey]=markup;
     this._bindMapClicks(content);
     this._bindDeviceClicks(content);
+    this._bindFullMapGestures(content);
+    this._bindFullMapSearch(content);
+    this._bindMapFullscreen(content);
     content.scrollLeft=left;content.scrollTop=top;
     const newMapScroll=content.querySelector(".fnc-map-scroll");
     if(observe)this._observeMap(content);
     if(newMapScroll){newMapScroll.scrollLeft=graphLeft;newMapScroll.scrollTop=graphTop;}
+    if(searchFocused){
+      const search=content.querySelector("[data-full-map-search]");
+      search?.focus?.({preventScroll:true});if(selection&&search)search.setSelectionRange?.(...selection);
+    }
   }
   _selectMapComponent(id){
     this._selectedComponent=id;
@@ -1050,7 +1308,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     force(".fnc-card,.fnc-wrap,.fnc-map-dialog",{"background-color":palette.background,color:palette.text});
     force(".fnc-stat",{"background-color":palette.background,color:palette.text,"border-color":palette.border});
     force(".fnc-stat strong,.fnc-group-head b",{"color":palette.accent});
-    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node:not([data-holo-status]),.fnc-map-close,.fnc-map-back,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
+    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node:not([data-holo-status]),.fnc-map-close,.fnc-map-back,.fnc-map-zoom button,.fnc-map-scopes button,.fnc-map-fullscreen,.fnc-full-search input,.fnc-full-search select",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
     force(".fnc-group-head strong,.fnc-device strong",{color:palette.text});
     force(".fnc-group-head small,.fnc-device small",{color:palette.text==="\x231f2937"?"#526277":"#a6bce1"});
     force(".fnc-wrap h2,.fnc-wrap h3",{"color":heading});
@@ -1072,6 +1330,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       '.fnc-holo-disclosure{min-width:0;max-width:100%;flex:0 1 auto}.fnc-holo-disclosure>summary{cursor:pointer;box-sizing:border-box;color:#e0f7ff;background:#102a3d;border:1px solid #28617a;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{pointer-events:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure>summary{display:none}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact{box-sizing:border-box;padding-top:38px;padding-bottom:38px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-panels{position:absolute;left:8px;right:8px;flex-wrap:nowrap;align-items:flex-start;z-index:3;gap:8px;pointer-events:none}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-top)){padding-top:0}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-bottom)){padding-bottom:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-top{top:4px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom{bottom:4px;align-items:flex-end}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure{flex:0 1 auto;max-width:calc((100% - 8px)/2);position:relative;pointer-events:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure>summary{padding:7px 9px;width:fit-content;max-width:100%;font-size:12px}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-panel{position:absolute;left:0;top:calc(100% + 4px);width:min(260px,var(--fnc-holo-popup-width,80vw));max-width:min(260px,var(--fnc-holo-popup-width,80vw));max-height:var(--fnc-holo-popup-height,40vh);overflow:auto;box-shadow:0 4px 16px #0008}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"]>.fnc-holo-panel,.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]>.fnc-holo-panel{left:auto;right:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom .fnc-holo-panel{top:auto;bottom:calc(100% + 4px)}.fnc-map-frame.fnc-holo-compact .fnc-holo-summary small{overflow-wrap:normal;word-break:normal;hyphens:auto}.fnc-map-dialog-content>.fnc-holographic:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-frame{flex:1 1 0;min-height:120px}.fnc-map-dialog-content .fnc-holographic .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}'+
       '.fnc-holographic .fnc-map-canvas>svg>path[data-holo-merged]{pointer-events:none}.fnc-holographic .fnc-map-canvas>svg>path[data-holo-motion-source]{opacity:0;pointer-events:stroke}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo{stroke-width:9;stroke:#63dfff;opacity:.07;pointer-events:none}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.inner{stroke-width:5;opacity:.16}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.wlan{stroke:#ffd38b;stroke-dasharray:6 5}.fnc-holo-motion{position:absolute;left:-2.5px;top:-2.5px;width:5px;height:5px;border-radius:50%;background:#b2f6ff;pointer-events:none;visibility:hidden;will-change:transform;z-index:0}.fnc-holo-motion.wlan{background:#ffe0a6}@media(prefers-reduced-motion:reduce){.fnc-holo-motion{display:none!important}}'+
       '.fnc-embedded-map{height:var(--fnc-embedded-height,620px);min-width:0;box-sizing:border-box;overflow:auto;overflow-x:hidden}.fnc-embedded-map>.fnc-map-page:has(.fnc-map-scroll){height:100%;min-height:0}.fnc-embedded-map .fnc-map-page>.fnc-map-frame{flex:1 1 0;min-height:120px}.fnc-embedded-map .fnc-map-page>.fnc-map-scroll,.fnc-embedded-map .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}.fnc-embedded-map .fnc-map-tools{flex-wrap:wrap}.fnc-embedded-map .fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{max-width:min(260px,calc((100% - 8px)/2))}.fnc-embedded-map .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-embedded-map .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-embedded-map .fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"]>.fnc-holo-panel,.fnc-embedded-map .fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]>.fnc-holo-panel{left:auto;right:0}'+
+      '.fnc-full-search{display:flex;gap:4px;flex-wrap:wrap;min-width:0}.fnc-full-search input,.fnc-full-search select,.fnc-map-fullscreen{box-sizing:border-box;font:inherit;font-size:12px;padding:7px;min-width:0;max-width:180px;border:1px solid #394454;border-radius:7px;background:#222c3a;color:#e7eaf0}.fnc-holographic .fnc-map-canvas>svg>path.unknown{stroke:#94a3b8;stroke-dasharray:3 5;opacity:.7}.fnc-map-minimap{display:block;width:132px;height:58px;max-width:100%;border:1px solid #23566c;border-radius:6px;background:#0a1c2a;flex:none}.fnc-map-fullscreen{cursor:pointer}.fnc-map-found{outline:3px solid #f6cf73!important;outline-offset:3px}.fnc-embedded-map:fullscreen,.fnc-map-dialog-content:fullscreen{height:100%!important;width:100%;padding:12px;box-sizing:border-box;background:#071522}.fnc-map-dialog-content:fullscreen>.fnc-map-page:has(.fnc-map-scroll){height:100%;min-height:0}.fnc-map-dialog-content:fullscreen .fnc-map-scroll{flex:1 1 0;height:auto}.fnc-map-scopes{display:flex;gap:4px;flex-wrap:wrap;flex:none}.fnc-map-scopes button{font:inherit;font-size:12px;padding:7px 10px;border:1px solid #394454;border-radius:7px;cursor:pointer}.fnc-map-scopes button[aria-pressed="true"]{outline:2px solid #03a9f4;outline-offset:-2px;font-weight:600}.fnc-map-offline{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;cursor:pointer}.fnc-full-map-scroll{touch-action:none;overscroll-behavior:contain;cursor:grab}.fnc-full-map-scroll.fnc-map-dragging,.fnc-full-map-scroll.fnc-map-dragging *{cursor:grabbing!important;user-select:none}'+
       '';
   }
   _renderEmbeddedMap(view){
@@ -1261,6 +1520,10 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     root.querySelectorAll("[data-device-back]").forEach(b=>b.addEventListener("click",()=>this._backMapDevice()));
     root.querySelectorAll("[data-info-diagnostics]").forEach(d=>d.addEventListener("toggle",()=>{if(d.isConnected)this._infoDiagnosticsOpen=d.open;}));
     root.querySelectorAll("[data-map-zoom]").forEach(b=>b.addEventListener("click",()=>this._changeMapZoom(b.dataset.mapZoom,root)));
+    root.querySelectorAll("[data-map-scope]").forEach(b=>b.addEventListener("click",()=>this._selectMapScope(b.dataset.mapScope)));
+    root.querySelectorAll("[data-map-offline]").forEach(b=>b.addEventListener("change",()=>{
+      this._mapShowOffline=b.checked;this._mapAutoFit=true;this._renderDeviceMap();
+    }));
   }
   _bindDeviceClicks(root){
     root.querySelectorAll("[data-device]").forEach(b=>b.addEventListener("click",()=>{

@@ -89,6 +89,40 @@ class NetworkCenterTests(unittest.TestCase):
         self.assertFalse(nodes[W]["signal"]["derived_grade"])
         self.assertIsNone(nodes[E]["signal"])
 
+    def test_full_map_contains_every_device_with_only_resolver_edges(self):
+        view = self.view()
+        full = view["full_view"]
+        expected = [n["id"] for n in view["nodes"]]
+        self.assertCountEqual(full["node_ids"], expected)
+        self.assertCountEqual([mac for row in full["layout_rows"] for mac in row], expected)
+        self.assertEqual(full["offline_ids"], [O])
+        expected_edges = [*view["component_edges"]]
+        for detail in view["detail_views"].values():
+            expected_edges.extend(detail["edges"])
+        self.assertEqual(full["edges"], expected_edges)
+        self.assertFalse(any(O in (edge["source"], edge["target"]) or
+                             U in (edge["source"], edge["target"]) for edge in full["edges"]))
+        self.assertTrue(any(edge["source"] == S and edge["target"] == E and
+                            edge["evidence"] == "fdb_reachable_via_port"
+                            for edge in full["edges"]))
+        self.assertEqual(self.view()["full_view"], full)
+
+    def test_full_map_large_group_and_unassigned_rows(self):
+        components = [R]
+        online = [f"01:00:00:00:00:{i:02x}" for i in range(35)]
+        offline = [f"02:00:00:00:00:{i:02x}" for i in range(17)]
+        nodes = {R: {"online": True}}
+        nodes.update({mac: {"online": True} for mac in online})
+        nodes.update({mac: {"online": False} for mac in offline})
+        edges = [{"source": R, "target": mac, "medium": "wlan"} for mac in online]
+        full = model._full_map_view(nodes, components, [],
+                                    {R: {"node_ids": [R, *online], "edges": edges}},
+                                    [R], [], offline)
+        self.assertCountEqual([mac for row in full["layout_rows"] for mac in row], nodes)
+        self.assertLessEqual(max(map(len, full["layout_rows"])), 12)
+        self.assertEqual(full["edges"], edges)
+        self.assertEqual(full["offline_ids"], offline)
+
     def test_map_icon_is_independent_of_topology_and_status(self):
         before = self.view()
         self.hosts[W].update({

@@ -169,6 +169,8 @@ Select the appropriate integration instance in the card editor when necessary. T
 
 In the visual editor, use **Display mode** to choose the existing Network Center or **Network map only**. Map mode displays the topology directly on the dashboard with zoom, fit, component navigation and device details. The map height is configurable from 300 to 1200 px (default: 620 px). Both map layouts and all existing holographic options remain available. Existing cards keep the Network Center view unless explicitly changed.
 
+Use **Infrastructure / All devices** in the network map toolbar to switch between the original component overview and the full backend-provided network. The full view includes unassigned and offline devices without inventing their connections; offline devices can be hidden. Drag the map background, use the mouse wheel to zoom, use smooth touchpad scrolling to pan, or pinch with two fingers; individual touchscreens support one-finger dragging and two-finger pinch zoom. The toolbar also includes fit, device search by name/IP/MAC, a minimap and full screen where the browser supports it. Search results center a device; click its symbol for details. Zoom and scroll stay fixed across data updates unless the map's actual topology changes. Animated connection pulses are disabled only in the full view to reduce rendering load. Input hardware and browser wheel events can differ; the zoom buttons are always available.
+
 ```yaml
 type: custom:fritz-network-insight-map-card
 display_mode: map

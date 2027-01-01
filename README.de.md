@@ -168,6 +168,8 @@ Wähle bei Bedarf im Karteneditor den passenden Integrationseintrag. Die Karte s
 
 Im Karteneditor lässt sich unter **Darstellungsmodus** zwischen dem bisherigen Network Center und **Nur Netzwerk-Map** wechseln. Im Map-Modus wird die Netzwerktopologie direkt im Dashboard angezeigt, einschließlich Zoom, Einpassen, Komponenten- und Gerätedetails. Die Kartenhöhe ist von 300 bis 1200 px einstellbar (Standard: 620 px). Beide Map-Layouts und alle bestehenden holografischen Optionen bleiben verfügbar. Bestehende Karten behalten ohne Änderung den Network-Center-Modus.
 
+Mit **Infrastruktur / Alle Geräte** in der Map-Werkzeugleiste wechselst du zwischen der bisherigen Komponentenübersicht und dem vollständigen, vom Backend bereitgestellten Netz. Auch nicht zugeordnete und Offline-Geräte werden ohne erfundene Verbindungen dargestellt; Offline-Geräte sind ausblendbar. Ziehe die freie Kartenfläche mit der Maus, zoome mit dem Mausrad oder nutze sanftes Touchpad-Scrollen zum Verschieben und die Zwei-Finger-Zoomgeste. Auf Touchscreens verschiebst du die Karte mit einem Finger und zoomst mit zwei Fingern. Zusätzlich stehen Einpassen, Gerätesuche nach Name/IP/MAC, eine Übersichtskarte und (sofern vom Browser unterstützt) Vollbild zur Verfügung. Suchergebnisse zentrieren das Gerät; ein Klick öffnet seine Details. Zoom und Ausschnitt bleiben bei Datenaktualisierungen erhalten, solange sich die tatsächliche Topologie nicht ändert. Bewegte Verbindungspulse sind nur in der Gesamtansicht deaktiviert, um die Darstellung großer Netze zu entlasten. Maus- und Touchpad-Ereignisse unterscheiden sich je nach Gerät und Browser; Zoom-Schaltflächen stehen immer zur Verfügung.
+
 ```yaml
 type: custom:fritz-network-insight-map-card
 display_mode: map

@@ -303,6 +303,36 @@ def _component_detail_views(nodes, groups):
     return result
 
 
+def _full_map_view(nodes, components, component_edges, detail_views, routers,
+                   unassigned, offline):
+    """Project the existing resolver results for a complete map.
+
+    Unassigned/offline end devices are shown without fabricated links.
+    The row batches are only visual placement, never topology resolution.
+    """
+    edges = [*component_edges]
+    assigned = []
+    for component in components:
+        detail = detail_views[component]
+        assigned.extend(detail["node_ids"][1:])
+        edges.extend(detail["edges"])
+
+    # Keep connected devices near their already assigned components. Limit
+    # row width so a large single WLAN group is still reasonably navigable.
+    rows = []
+    for row in _layout_rows([*components, *assigned], edges, routers):
+        rows.extend(row[i:i + 12] for i in range(0, len(row), 12))
+    for ids in (unassigned, offline):
+        rows.extend(ids[i:i + 8] for i in range(0, len(ids), 8))
+
+    return {
+        "node_ids": list(nodes),
+        "edges": edges,
+        "layout_rows": rows,
+        "offline_ids": [mac for mac, node in nodes.items() if node["online"] is False],
+    }
+
+
 def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
                          router_names=None, wlan_views=None):
     """Project a single coordinator snapshot, independent of HA sensor states."""
@@ -451,13 +481,16 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
     routers = [mac for mac in components if nodes[mac]["kind"] == "router"]
     counts = {kind: sum(n["kind"] == kind for n in nodes.values())
               for kind in ("router", "switch", "repeater", "access_point")}
+    detail_views = _component_detail_views(nodes, groups)
     return {
         "schema_version": 1,
         "nodes": list(nodes.values()), "component_ids": components,
         "groups": list(groups.values()), "offline_ids": offline,
         "unassigned_ids": unassigned, "unassigned_count": len(unassigned),
         "component_edges": edges, "layout_rows": _layout_rows(components, edges, routers),
-        "detail_views": _component_detail_views(nodes, groups),
+        "detail_views": detail_views,
+        "full_view": _full_map_view(nodes, components, edges, detail_views, routers,
+                                    unassigned, offline),
         "stats": {"total": len(nodes), "connections": connection_count,
                   "components": len(components),
                   "online": sum(n["online"] is True for n in nodes.values()),

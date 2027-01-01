@@ -15,6 +15,97 @@ class NetworkCenterFrontendTests(unittest.TestCase):
                               "sensor.fritzbox_network_insight_"):
                 self.assertNotIn(forbidden, source, name)
 
+    def test_full_map_backend_projection_and_gestures(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({display_mode:'map',map_layout:'holographic'});
+card._hass={language:'de'};
+const nodes=[{id:'a',kind:'router',name:'Router',online:true},
+ {id:'b',kind:'device',name:'PC',online:true},{id:'c',kind:'device',name:'Offline',online:false},
+ {id:'d',kind:'device',name:'Unknown',online:null}];
+const link={source:'a',target:'b',medium:'lan',evidence:'backend-only',physical_link_confirmed:false};
+card._data={network_center:{schema_version:1,nodes,component_ids:['a'],
+ groups:[{component_id:'a',device_count:1,device_ids:['b']}],offline_ids:['c'],unassigned_ids:['d'],
+ unassigned_count:1,component_edges:[],layout_rows:[['a']],stats:{total:4},
+ full_view:{node_ids:['a','b','c','d'],edges:[link],layout_rows:[['a'],['b'],['d'],['c']],offline_ids:['c']}}};
+let view=card._view();assert.equal(card._mapGraph(view).nodes.length,1);
+assert(card._mapHtml(view).includes('data-map-scope="all"'));
+card._mapScope='all';
+const g=card._mapGraph(view),snapshot=JSON.stringify(card._data);
+assert.equal(g.nodes.length,4);assert.equal(g.edges.length,1);assert.equal(g.edges[0],link);
+let html=card._mapHtml(view);assert(html.includes('fnc-full-map-scroll'));
+assert(html.includes('data-map-node="a" data-device="a"'));
+assert(html.includes('data-map-node="d"'));assert(html.includes('data-map-node="c"'));
+assert(!html.includes('data-motion-edge'));
+assert(html.includes('data-map-minimap'));assert(html.includes('data-full-map-search'));
+card._mapSearch='offline';assert.equal(card._fullMapSearchMatches(view)[0].id,'c');
+assert(card._fullMapSearchOptions(view).includes('Offline'));
+card._mapShowOffline=false;assert.equal(card._fullMapSearchMatches(view).length,0);
+card._mapShowOffline=true;card._mapSearch='';
+card._mapShowOffline=false;assert.equal(card._mapGraph(view).nodes.length,3);
+assert.equal(card._mapGraph(view).edges[0],link);card._mapShowOffline=true;
+const geometry=card._graphGeometry(g,800,400,1);
+const same=card._graphGeometry(g,1500,700,1);assert.equal(same.width,geometry.width);assert.equal(same.height,geometry.height);
+assert.equal(JSON.stringify([...same.positions]),JSON.stringify([...geometry.positions]));
+assert.equal(JSON.stringify(card._data),snapshot);
+// Mock native scroll geometry: zoom is anchored to the point under the cursor.
+const handlers={},canvas={style:{}},stage={style:{},querySelector:()=>canvas,
+ getBoundingClientRect:()=>({left:10-viewport.scrollLeft,top:20-viewport.scrollTop})};
+const viewport={_fniFullGeometry:geometry,clientWidth:300,clientHeight:250,scrollLeft:40,scrollTop:80,
+ querySelector:()=>stage,getBoundingClientRect:()=>({left:10,top:20}),
+ addEventListener:(type,fn)=>handlers[type]=fn,setPointerCapture(){},classList:{add(){},remove(){}}};
+const controls={};
+const root={querySelector:s=>s==='.fnc-map-scroll'||s==='.fnc-full-map-scroll'?viewport:
+ controls[s]||(controls[s]={setAttribute(k,v){this[k]=v}})};
+card._mapZoom=1;
+card._zoomFullMap(root,2,110,120);
+assert.equal(card._mapZoom,2);assert.equal(canvas.style.transform,'scale(2)');
+assert.equal(viewport.scrollLeft,180);assert.equal(viewport.scrollTop,260);
+card._bindFullMapGestures(root);assert(handlers.wheel);assert(handlers.pointermove);
+function e(overrides={}){
+ return {pointerId:1,pointerType:'mouse',button:0,target:{closest:()=>false},
+  clientX:100,clientY:100,preventDefault(){this.prevented=true;},
+  stopImmediatePropagation(){this.stopped=true;},...overrides};
+}
+const oldZoom=card._mapZoom;
+handlers.wheel(e({deltaX:0,deltaY:-100,deltaMode:0,ctrlKey:false,shiftKey:false}));
+assert(card._mapZoom>oldZoom);assert.equal(card._mapAutoFit,false);
+const left=viewport.scrollLeft,top=viewport.scrollTop;
+handlers.wheel(e({deltaX:12,deltaY:14,deltaMode:0,ctrlKey:false,shiftKey:false}));
+assert.equal(viewport.scrollLeft,left+12);assert.equal(viewport.scrollTop,top+14);
+handlers.pointerdown(e());
+const dragTop=viewport.scrollTop;
+handlers.pointermove(e({clientY:60}));
+assert.equal(viewport.scrollTop,dragTop+40);assert(viewport._fniDragging);
+handlers.pointerup(e());assert(!viewport._fniDragging);
+const ignored=e({detail:1});handlers.click(ignored);assert(ignored.stopped);
+// Starting another tap must not suppress a legitimate device click.
+handlers.pointerdown(e({target:{closest:()=>true}}));
+const tap=e({detail:1});handlers.click(tap);assert(!tap.stopped);
+// Two touch points zoom around their midpoint, not around the page origin.
+card._mapZoom=1;
+handlers.pointerdown(e({pointerType:'touch',pointerId:1,clientX:80,clientY:100}));
+handlers.pointerdown(e({pointerType:'touch',pointerId:2,clientX:120,clientY:100}));
+handlers.pointermove(e({pointerType:'touch',pointerId:2,clientX:160,clientY:100}));
+assert.equal(card._mapZoom,2);
+handlers.pointerup(e({pointerType:'touch',pointerId:1}));
+handlers.pointercancel(e({pointerType:'touch',pointerId:2}));
+assert(!viewport._fniDragging);
+// A stale backend can still render the original infrastructure view safely.
+delete card._data.network_center.full_view;view=card._view();
+assert.equal(card._mapGraph(view).nodes.length,1);assert(!card._mapHtml(view).includes('data-map-scope="all"'));
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
     def test_map_card_subscribes_without_polling_or_service_calls(self):
         source = (WWW / "fritz-network-insight-map-card.js").read_text()
         card_source = source.split("class FritzNetworkInsightMapCardEditor")[0]
@@ -220,8 +311,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=123-map-mode1'));
-assert(rawMapSource.includes('translations/en.js?v=123-map-mode1'));
+assert(rawMapSource.includes('translations/de.js?v=124-full-map1'));
+assert(rawMapSource.includes('translations/en.js?v=124-full-map1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
