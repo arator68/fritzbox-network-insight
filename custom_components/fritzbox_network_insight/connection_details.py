@@ -319,7 +319,9 @@ def connection_details(
             peer_port = link.get("target_port_id")
         elif target == remote:
             peer = source
-            local_port = link.get("target_port_id")
+            local_port = link.get("target_port_description") if (
+                link.get("match_method") == "exact_port_mac"
+            ) else link.get("target_port_id")
             peer_port = link.get("source_port_id")
         else:
             continue
@@ -430,6 +432,28 @@ def connection_details(
                         if item["connected_to_mac"] == selected["connected_to_mac"]]
             if len(matching) == 1:
                 selected = matching[0]
+        elif (kind == "lan" and target in index.access_point_macs
+              and not conflicting_mesh_medium and not upstream
+              and len(candidates) == 2 and len(connections) == 1
+              and len(index.direct.get(target, ())) == 1):
+            # A mesh report may include a second switch on the repeater's
+            # same LAN interface. Refine only with the independently
+            # matched LLDP port MAC AND the switch's observed ingress.
+            source, remote, link = index.direct[target][0]
+            direct_peer = connections[0]
+            peer_port = direct_peer["peer_port"]
+            if (remote == target and source in index.switch_macs
+                    and link.get("match_method") == "exact_port_mac"
+                    and peer_port and index._unique_fdb_port(source, target) == peer_port
+                    and all(item["connected_to_mac"] in index.switch_macs
+                            and item["connected_to_port"] == direct_peer["connected_to_port"]
+                            for item in candidates)
+                    and len({item["connected_to_mac"] for item in candidates}) == 2
+                    and any(item["connected_to_mac"] == source and item["peer_port"] == peer_port
+                            for item in candidates)
+                    and all(not item["peer_port"] for item in candidates
+                            if item["connected_to_mac"] != source)):
+                selected = direct_peer
         elif not candidates and downstream_lan:
             selected = index.rooted_lldp_upstream(target, connections)
         elif not candidates and len(connections) == 1:

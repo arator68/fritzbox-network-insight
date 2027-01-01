@@ -18,6 +18,7 @@ FIELDS = frozenset({
     "source_mac", "source_port_number", "source_port_id",
     "target_chassis_mac", "target_mac", "target_name", "target_port_id",
     "match_status", "evidence", "observed_at",
+    "match_method", "target_port_id_subtype", "target_port_description",
 })
 
 

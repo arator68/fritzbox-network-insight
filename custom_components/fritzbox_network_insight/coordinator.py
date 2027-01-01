@@ -560,7 +560,7 @@ class FritzBoxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                 self._device_status.record_snmp(response_mac, response)
         result_details = dict(details or {})
         matched = None
-        # Match only exact LLDP chassis MACs against known FRITZ!Box hosts.
+        # Match exact LLDP chassis or narrowly verified repeater port MACs.
         # This is an observation annotation, not an inferred network edge.
         if (mac is not None and "snmp" in protocols
                 and result_details.get("lldp_status") in {"ok", "empty"}
