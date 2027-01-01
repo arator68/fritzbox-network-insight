@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import unittest
 
+from translation_test_helpers import resolve_source_strings
+
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/fritzbox_network_insight"
 SENSOR_KEYS = {"device_count", "host_status", "lldp_topology", "fdb_topology", "combined_topology", "manual_discovery_result"}
 BUTTON_KEYS = {"manual_discovery"}
@@ -12,7 +14,7 @@ DISCOVERY_STATES = {"not_started", "responded", "no_response", "no_targets", "no
 
 class TranslationTests(unittest.TestCase):
     def test_all_languages_cover_entities_and_states(self):
-        english = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))
+        english = resolve_source_strings(json.loads((ROOT / "strings.json").read_text(encoding="utf-8")))
         self.assertEqual(english, json.loads((ROOT / "translations/en.json").read_text(encoding="utf-8")))
         for path in (ROOT / "strings.json", ROOT / "translations/en.json", ROOT / "translations/de.json"):
             data = json.loads(path.read_text(encoding="utf-8"))

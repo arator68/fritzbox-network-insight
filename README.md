@@ -17,7 +17,7 @@ FRITZ!Box Network Insight is a free, open-source custom integration that combine
 
 **Community:** Ask questions, share ideas and showcase your network or dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Please use [Issues](https://github.com/arator68/fritzbox-network-insight/issues) for reproducible bugs. English and German are welcome.
 
-> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.9.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.10.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 

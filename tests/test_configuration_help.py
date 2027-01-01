@@ -8,6 +8,8 @@ import unittest
 from urllib.parse import unquote
 from string import Formatter
 
+from translation_test_helpers import resolve_source_strings
+
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "custom_components" / "fritzbox_network_insight"
 HELP = runpy.run_path(str(ROOT / "configuration_help.py"))
@@ -40,7 +42,7 @@ class ConfigurationHelpTests(unittest.TestCase):
         self.en = read(ROOT / "translations/en.json")
 
     def test_bilingual_help_coverage(self):
-        self.assertEqual(self.en, read(ROOT / "strings.json"))
+        self.assertEqual(self.en, resolve_source_strings(read(ROOT / "strings.json")))
         for language in (self.de, self.en):
             steps = language["options"]["step"]
             for key in HELP_STEPS:
