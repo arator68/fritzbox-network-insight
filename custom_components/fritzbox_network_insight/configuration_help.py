@@ -1,6 +1,6 @@
 """Shared documentation URL for native Home Assistant flow descriptions."""
 
-DOCS_URL = "https://github.com/arator68/fritzbox-network-insight/blob/main/docs/"
+DOCS_URL = "https://github.com/arator68/fritzbox-network-insight/blob/develop/docs/"
 
 
 def help_placeholders():
