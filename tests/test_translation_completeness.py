@@ -5,6 +5,8 @@ import re
 import subprocess
 import unittest
 
+from translation_test_helpers import resolve_source_strings
+
 
 COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_network_insight"
 LANGUAGES = ("de", "en", "nl", "it", "fr", "pl", "es")
@@ -52,21 +54,9 @@ class TestTranslationCompleteness(unittest.TestCase):
     def test_source_reference_resolution(self):
         # Hassfest's source catalog can use references, but custom integration
         # runtime translations must contain the actual localized text.
-        source = flatten(json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8")))
-        english = flatten(json.loads((COMPONENT / "translations/en.json").read_text(encoding="utf-8")))
-        prefix = "[%key:component::fritzbox_network_insight::"
-        resolved = {}
-        for key, value in source.items():
-            with self.subTest(key=key):
-                if value.startswith(prefix):
-                    self.assertTrue(value.endswith("%]"))
-                    target = value[len(prefix):-2].replace("::", ".")
-                    self.assertIn(target, source)
-                    value = source[target]
-                    self.assertNotIn("[%key:", value, "References must not be chained")
-                self.assertNotIn("[%key:", value)
-                resolved[key] = value
-        self.assertEqual(resolved, english)
+        source = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+        english = json.loads((COMPONENT / "translations/en.json").read_text(encoding="utf-8"))
+        self.assertEqual(resolve_source_strings(source), english)
         for locale in LANGUAGES:
             translations = flatten(json.loads(
                 (COMPONENT / "translations" / f"{locale}.json").read_text(encoding="utf-8")
