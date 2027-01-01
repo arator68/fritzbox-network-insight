@@ -14,16 +14,16 @@
         "title": "Reauthenticate FRITZ!Box",
         "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
         "data": {
-          "username": "Username",
-          "password": "Password"
+          "username": "[%key:component::fritzbox_network_insight::config::step::user::data::username%]",
+          "password": "[%key:component::fritzbox_network_insight::config::step::user::data::password%]"
         }
       },
       "reconfigure": {
         "title": "Change FRITZ!Box credentials",
-        "description": "Enter new credentials for the existing FRITZ!Box. Its address, devices, entities and options remain unchanged. The credentials are verified via TR-064 before saving.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#fritzbox-connection)",
+        "description": "[%key:component::fritzbox_network_insight::config::step::reauth_confirm::description%]",
         "data": {
-          "username": "Username",
-          "password": "Password"
+          "username": "[%key:component::fritzbox_network_insight::config::step::user::data::username%]",
+          "password": "[%key:component::fritzbox_network_insight::config::step::user::data::password%]"
         }
       }
     },
@@ -34,7 +34,7 @@
     "abort": {
       "already_configured": "This FRITZ!Box is already configured.",
       "reauth_successful": "Credentials updated. The integration will reload.",
-      "reconfigure_successful": "Credentials updated. The integration will reload."
+      "reconfigure_successful": "[%key:component::fritzbox_network_insight::config::abort::reauth_successful%]"
     }
   },
   "entity": {
@@ -322,7 +322,7 @@
         "description": "Enter the local address and valid TR-064 credentials of the repeater. When editing, leaving the password field empty retains the saved password.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
         "data": {
           "host": "Repeater address",
-          "username": "Username",
+          "username": "[%key:component::fritzbox_network_insight::config::step::user::data::username%]",
           "password": "Repeater password",
           "enabled": "Enabled"
         },
@@ -344,7 +344,7 @@
         "title": "Test repeater connection",
         "description": "Connection to {host} successful. Found {count} WLAN clients in the device list.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
         "data": {
-          "back": "Back"
+          "back": "[%key:component::fritzbox_network_insight::options::step::fritzbox::data::back%]"
         }
       },
       "repeater_discovery": {
@@ -352,7 +352,7 @@
         "description": "Choose an automatically detected repeater that is not configured yet, then enter its credentials. If no device is offered, return to repeater management and add it manually.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-repeaters)",
         "data": {
           "host": "Discovered repeater",
-          "back": "Back"
+          "back": "[%key:component::fritzbox_network_insight::options::step::fritzbox::data::back%]"
         },
         "data_description": {
           "host": "The detected address is carried into the next form."
@@ -367,7 +367,7 @@
           "priv_protocol": "Privacy protocol",
           "auth_password": "Authentication password",
           "priv_password": "Privacy password",
-          "enabled": "Enabled",
+          "enabled": "[%key:component::fritzbox_network_insight::options::step::repeater_edit::data::enabled%]",
           "resource_monitoring": "Monitor system resources"
         },
         "description": "Use an SNMPv3 user configured on the device with read access, authentication and privacy (authPriv). Both protocols must match the device settings. When editing, omitted passwords are retained.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
@@ -386,7 +386,7 @@
         "title": "Test SNMP connection",
         "description": "Connection to {device} successful.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
         "data": {
-          "back": "Back"
+          "back": "[%key:component::fritzbox_network_insight::options::step::fritzbox::data::back%]"
         }
       },
       "icmp": {
@@ -431,21 +431,21 @@
         "title": "Select SNMP device",
         "description": "Choose the configured SNMP device for the selected action. Saved credentials apply only to that device.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#manage-snmp-devices)",
         "data": {
-          "mac": "Device"
+          "mac": "[%key:component::fritzbox_network_insight::options::step::snmp_edit::data::mac%]"
         }
       },
       "snmp_test_failed": {
         "title": "Test SNMP connection",
         "description": "Connection to {device} failed.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#troubleshooting)",
         "data": {
-          "back": "Back"
+          "back": "[%key:component::fritzbox_network_insight::options::step::fritzbox::data::back%]"
         }
       },
       "repeater_test_failed": {
         "title": "Test repeater connection",
         "description": "Connection to {host} failed.\n\n[More help in the user guide]({help_base_url}CONFIGURATION.md#troubleshooting)",
         "data": {
-          "back": "Back"
+          "back": "[%key:component::fritzbox_network_insight::options::step::fritzbox::data::back%]"
         }
       }
     },

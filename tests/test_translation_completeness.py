@@ -49,6 +49,32 @@ class TestTranslationCompleteness(unittest.TestCase):
             with self.subTest(locale=locale):
                 self.assert_dictionary(reference, read(locale))
 
+    def test_source_reference_resolution(self):
+        # Hassfest's source catalog can use references, but custom integration
+        # runtime translations must contain the actual localized text.
+        source = flatten(json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8")))
+        english = flatten(json.loads((COMPONENT / "translations/en.json").read_text(encoding="utf-8")))
+        prefix = "[%key:component::fritzbox_network_insight::"
+        resolved = {}
+        for key, value in source.items():
+            with self.subTest(key=key):
+                if value.startswith(prefix):
+                    self.assertTrue(value.endswith("%]"))
+                    target = value[len(prefix):-2].replace("::", ".")
+                    self.assertIn(target, source)
+                    value = source[target]
+                    self.assertNotIn("[%key:", value, "References must not be chained")
+                self.assertNotIn("[%key:", value)
+                resolved[key] = value
+        self.assertEqual(resolved, english)
+        for locale in LANGUAGES:
+            translations = flatten(json.loads(
+                (COMPONENT / "translations" / f"{locale}.json").read_text(encoding="utf-8")
+            ))
+            for key, value in translations.items():
+                with self.subTest(locale=locale, key=key):
+                    self.assertNotIn("[%key:", value)
+
     def test_connection_state_translations(self):
         roles = {"router", "switch", "repeater", "access_point", "end_device"}
         evidence = {"lldp_last_observed", "fdb_reachable_via_port",
@@ -61,9 +87,6 @@ class TestTranslationCompleteness(unittest.TestCase):
                 self.assertEqual(set(sensor["connection_evidence"]["state"]), evidence)
                 for key in roles | evidence:
                     self.assertRegex(key, r"^[a-z0-9]+(?:[_-][a-z0-9]+)*$")
-        source = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
-        english = json.loads((COMPONENT / "translations/en.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, english)
         german = json.loads((COMPONENT / "translations/de.json").read_text(encoding="utf-8"))
         self.assertEqual(german["entity"]["sensor"]["connection_role"]["state"], {
             "router": "Router", "switch": "Switch", "repeater": "Repeater",
