@@ -405,8 +405,9 @@ def optional_registry_plan(entries, entry_id, domain, optional_metrics,
 # Parse an explicit physical interface name, never a vendor/model port table
 # or an arithmetic transformation of ifIndex. Ambiguous names stay unshortened.
 _PORT_NAME = re.compile(
-    r"(?:(?:[a-z][a-z0-9-]*ethernet|ethernet|eth|ge|xe|te|gi|fa|port)\s*)?"
-    r"([0-9]+(?:/[0-9]+){0,3})", re.IGNORECASE | re.ASCII)
+    r"(?:(?:[a-z][a-z0-9-]*ethernet|ethernet|eth|ge|xe|te|tw|gi|fa|port)\s*"
+    r"([0-9]+(?:/[0-9]+){0,3})(?:\s*:\s*copper)?|"
+    r"([0-9]+(?:/[0-9]+){0,3}))", re.IGNORECASE | re.ASCII)
 
 
 def interface_labels(interfaces):
@@ -428,7 +429,7 @@ def interface_labels(interfaces):
             text = row.get(field)
             match = _PORT_NAME.fullmatch(text.strip()) if isinstance(text, str) else None
             if match:
-                observed_paths.add(match.group(1))
+                observed_paths.add(match.group(1) or match.group(2))
         if len(observed_paths) == 1:
             paths[index] = observed_paths.pop()
     terminal_counts = {}

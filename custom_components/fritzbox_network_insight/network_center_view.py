@@ -352,6 +352,9 @@ def build_network_center(hosts, snapshot, details, mesh, *, entity_ids=None,
                     "medium": "lan" if (connection["connection_type"] == "lan" or
                                         selected.get("evidence") == "lldp_last_observed") else None,
                     "physical_link_confirmed": selected.get("evidence") == "lldp_last_observed"}
+            if selected.get("evidence") == "avm_mesh_segment":
+                peer.update(via_segment_mac=selected["via_segment_mac"],
+                            connection_scope=selected["connection_scope"])
         if peer:
             raw_peer = normalize_mac(peer["mac"])
             canonical = normalize_mac(aliases.get(raw_peer, raw_peer))

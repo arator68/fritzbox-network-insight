@@ -1,24 +1,26 @@
-# Release checklist – 0.9.0
+# Release checklist – 0.10.0
 
-Status: **Release candidate in preparation** (2026-12-29). [Previous 0.8.1 checklist](https://github.com/arator68/fritzbox-network-insight/blob/af604fa50e08abaf3464d96f83f01a18e35151a3/docs/RELEASE_CHECKLIST.md).
+Status: **Release candidate in preparation** (2027-01-01). [Previous 0.9.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/c827ef5f058b12b1867856d832c0ed9282b54cc9/docs/RELEASE_CHECKLIST.md).
 
 ## Scope
 
-- Published stable baseline: 0.8.1 (main at `78bc5a1cedc4d257c7006925059ea0d4bdcbb3e0` before the release).
-- Include WLAN XML/security hardening (#146, #148, #149), Mesh WLAN signal fallback (#147), prioritized ICMP (#151), WLAN client classification (#154), European translations (#155) and native device-role/connection-evidence state translations (#156).
-- Retain the community links and issue-template configuration already present on main.
-- Document the intentional device-role raw state migration and the compatibility attribute `legacy_state`. No entity ID migration or speculative switch topology changes (#153).
+- Published stable baseline: 0.9.0 (main at `c827ef5f058b12b1867856d832c0ed9282b54cc9`).
+- Freeze develop at `ac525b1f79e62585d15a52e0ccae672fe14c528a` (0.10.0-dev.2687), including PRs #159, #160, #162, #163, #164, #165 and #166.
+- Include the optional embedded map, verified SNMP switch attachments, bounded LLDP/FDB reads, TP-Link port mapping, repeater uplink refinement, and conservative virtual AVM segment handling.
+- Keep existing identity and evidence rules; make no claim of complete physical topology. Issue #153 remains open pending reporter feedback on the latest development version.
 
 ## Validation and release gates
 
-- [x] Maintainer reports the recent changes have been running long enough for release (2026-12-29) and requests the stable release.
-- [x] Final feature head `0b2d373631fd0f7ba0a4682152e7ee80fdfb8161`: Validate [2639](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091692), HACS Validation [703](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091430) and Codacy Security Scan [24](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290091440) passed. Manual Validate [2640](https://github.com/arator68/fritzbox-network-insight/actions/runs/52290196585) passed and published the test pre-release.
-- [x] PR #156 merged into develop at `af604fa50e08abaf3464d96f83f01a18e35151a3`; compare against the tested feature head shows no file differences.
-- [ ] Validate the exact stable candidate (manifest 0.9.0, main help URLs); verify HACS checks and uploaded ZIP.
-- [ ] Install the candidate on the maintainer's Home Assistant, restart and verify the manifest, topology, cards and filtered core log. Check existing entity IDs and any role-state automations as applicable.
-- [ ] After candidate acceptance, merge the release branch into main and verify identical tree, main Validate and HACS checks.
-- [ ] Manually dispatch Validate on main with stable_version=0.9.0; verify tag, draft and uploaded ZIP.
-- [ ] Publish regular latest release and verify Marketplace discovery, installation and restart.
-- [ ] Back-merge stable changes and advance develop to the next development base atomically.
+- [x] Maintainer requested release preparation on 2027-01-01.
+- [x] Exact develop head: Validate [2687](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763258) (Python and JavaScript checks, unit tests, Hassfest and dev artifact), [HACS Validation 746](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763270) and [Codacy Security Scan 43](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763170) succeeded.
+- [x] Reporter of #161 confirmed 0.10.0-dev.2685: T1500G-8T under SG3428X-M2, repeater below T1500G-8T without redundant upstream line, PS5 at port 1, and 28 and 8 ports in Switch Monitor. Issue closed.
+- [x] Request latest dev test from reporter of #153 on 2027-01-01; confirmation still pending.
+- [ ] Verify exact stable candidate CI, HACS and package.
+- [ ] Maintainer installs exact candidate (without deleting integration), restarts Home Assistant, checks filtered Core logs and Network Center, classic/holographic and embedded map, topology and Switch Monitor.
+- [ ] Review and merge candidate into main; confirm main checks and identical candidate content.
+- [ ] Dispatch Validate on main with stable_version=0.10.0; verify exact tag, draft, notes and ZIP.
+- [ ] Publish approved regular release and verify Latest status.
+- [ ] Verify Marketplace discovery and update without pre-releases, then restart.
+- [ ] Back-merge stable changes into develop and advance its development base.
 
-Translation wording has not been independently reviewed by native speakers; no independent clean installation or exhaustive entity-registry comparison is claimed.
+Independent clean-install and exhaustive registry comparisons are not yet documented. No resolution of issue #153 is asserted. Do not publish before the candidate's practical acceptance and validation gates.

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 – Embedded network map and more reliable switch topology
+
+### Features
+- Optional map-only mode embeds the network map in a dashboard card (with configurable height) using the existing renderer and navigation. The original Network Center and modal map remain available. Improve corner-panel placement in the embedded layout and provide translated configuration labels.
+
+### Topology and switch monitoring
+- Resolve switch attachments from verified LLDP/FDB observations even when AVM does not report the switch as a network component. Decode binary LLDP MAC addresses and bound LLDP and FDB table reads.
+- Improve bridge-port mapping and recognition of reported TP-Link interface names; distinguish logical downstream attachments through cascaded SNMP switches from physical connections. Resolve LAN repeater uplinks independently from their downstream WLAN associations and avoid redundant upstream links where the evidence supports the corrected path.
+- Recognize explicitly reported virtual AVM LAN segments and project logical paths through an independently identified switch only where the current observations uniquely support the association. Do not invent physical cabling, ports or identities.
+- Add regression coverage for table reads, switch ports, cascaded topology, virtual segments and embedded map layouts. The reporter of #161 confirmed the corrected switch/repeater hierarchy, PS5 on port 1, and 28/8-port Switch Monitor displays using 0.10.0-dev.2685. The final develop build 0.10.0-dev.2687 passed Validate, HACS Validation and Codacy Security Scan.
+
+### Updating and limitations
+- Back up Home Assistant, retain the integration entry, registered devices, entities and dashboard resources, and restart Home Assistant after updating. Refresh browser assets if needed.
+- Hardware and available observations limit topology resolution. Issue #153 (TL-SG105E and AVM virtual intermediate nodes) remains open pending independent confirmation; the candidate includes a regression-tested improvement, not a confirmed resolution on the reporter's hardware.
+- No new dependencies or intentional entity-ID migration. See the [release checklist](docs/RELEASE_CHECKLIST.md) for the candidate validation and practical test status.
+
 ## 0.9.0 – Prioritized presence checks, WLAN corrections and seven languages
 
 ### Features

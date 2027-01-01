@@ -89,6 +89,8 @@ class FritzBoxDeviceConnectionSensor(
                 return connection.get("connected_to"), {
                     "connected_to_mac": connection.get("connected_to_mac"),
                     "evidence": connection.get("connection_evidence"),
+                    **{key: link[key] for key in ("via_segment_mac", "connection_scope")
+                       if key in link},
                 }
             return None, {}
 

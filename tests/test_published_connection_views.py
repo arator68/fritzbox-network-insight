@@ -20,6 +20,21 @@ A, B = "00:11:22:33:44:55", "00:11:22:33:44:66"
 
 
 class PublishedConnectionTests(unittest.TestCase):
+    def test_numeric_lldp_port_candidates_with_reported_medium(self):
+        ports = {"gigabitEthernet 1/0/4 : copper", "Tw1/0/5",
+                 "gigabitEthernet 1/0/4 : fiber", "Vlan1/0/4 : copper"}
+        candidates, named = module.ConnectionIndex._port_candidates(
+            {"source_port_number": "4"}, ports)
+        self.assertEqual(candidates, {"gigabitEthernet 1/0/4 : copper"})
+        self.assertFalse(named)
+        candidates, named = module.ConnectionIndex._port_candidates(
+            {"source_port_number": "5"}, ports)
+        self.assertEqual(candidates, {"Tw1/0/5"})
+        ports.add("gigabitEthernet 2/0/4 : copper")
+        candidates, _ = module.ConnectionIndex._port_candidates(
+            {"source_port_number": "4"}, ports)
+        self.assertEqual(len(candidates), 2)
+
     def setUp(self):
         self.hosts = {A: {"interface_type": "Ethernet"}, B: {"interface_type": "802.11"}}
         self.snapshot = {

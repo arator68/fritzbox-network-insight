@@ -57,6 +57,14 @@ vm.runInContext(source,sandbox);
  assert.equal(calls[0].message.entry_id,'a');
  calls[0].callback(valid);
  assert.equal(card._data,valid);
+ card.setConfig({entry_id:'a',display_mode:'map',height:740});
+ assert.equal(calls.length,1);
+ assert.equal(card._data,valid);
+ assert.equal(card.getCardSize(),16);
+ card.setConfig({entry_id:'a'});
+ assert.equal(card.getCardSize(),8);
+ assert.equal(calls.length,1);
+ assert.equal(card._data,valid);
  const count=renders;
  calls[0].callback(valid);
  assert.equal(renders,count);
@@ -212,8 +220,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=122-dns4'));
-assert(rawMapSource.includes('translations/en.js?v=122-dns4'));
+assert(rawMapSource.includes('translations/de.js?v=123-map-mode1'));
+assert(rawMapSource.includes('translations/en.js?v=123-map-mode1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
@@ -252,6 +260,52 @@ assert(overlayClasses.has('fnc-holo-overlays'));
 assert(!overlayClasses.has('fnc-holo-compact'));
 assert(disclosures.every(d=>d.open&&!d.name));
 assert(!rawMapSource.includes('width>=1100'));
+// A wide embedded dashboard with a DNS badge and 4 middle-row devices.
+// A tall status panel extends below the first row but is still clear of
+// the following row and its routed links.
+const embeddedRows=[['a'],['b','c','e','f'],['g','h']];
+const embeddedEdges=[{source:'a',target:'b',medium:'wlan'},
+ {source:'a',target:'c',medium:'wlan'},{source:'a',target:'e',medium:'lan'},
+ {source:'a',target:'f',medium:'lan'},{source:'e',target:'g',medium:'lan'},
+ {source:'e',target:'h',medium:'lan'}];
+card._view=()=>({...view,rows:embeddedRows,edges:embeddedEdges,dns:{items:[{id:'local'}]}});
+card._mapZoom=1;card._mapAutoFit=true;
+overlayFrame.clientWidth=2000;overlayFrame.clientHeight=710;
+overlayPanels[1].offsetHeight=220;
+card._standaloneMap=false;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'),'modal keeps the established conservative check');
+card._standaloneMap=true;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'),'embedded clear corners should open');
+assert(disclosures.every(d=>d.open));
+assert(rawMapSource.includes('.fnc-embedded-map .fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{max-width:min(260px,'));
+const embeddedGraph=card._mapGraph(card._view());
+const geometry=card._graphGeometry(embeddedGraph,1998,708,1);
+const obstacles=card._embeddedMapObstacles(embeddedGraph,geometry,1,0);
+assert(obstacles.length>geometry.positions.size);
+const dns=geometry.positions.get('dns-service:local');
+assert(obstacles.some(o=>o.left===dns.x-geometry.cardWidth/2&&o.top===dns.y));
+// A long edge is routed via the outer gutter; clear device positions
+// alone are not sufficient for placing an overlay.
+embeddedEdges.push({source:'a',target:'h',medium:'lan'});
+overlayPanels[0].offsetHeight=230;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'),'long edge must not be covered');
+embeddedEdges.pop();
+overlayPanels[0].offsetHeight=130;
+overlayPanels[1].offsetHeight=310; // actual intersection with the rightmost middle node
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'));
+overlayPanels[1].offsetHeight=220;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-overlays'));
+overlayFrame.clientWidth=700;overlayFrame.clientHeight=380;
+card._placeHolographicPanels(overlayRoot);
+assert(overlayClasses.has('fnc-holo-compact'));
+assert(disclosures.every(d=>!d.open));
+card._standaloneMap=false;
+card._mapZoom=1;card._mapAutoFit=false;
 assert(holo.includes('<details class="fnc-holo-disclosure"'));
 assert(holo.includes('<summary>Legende</summary>'));
 assert(rawMapSource.includes('this._mapAutoFit=deviceId===null&&this.config?.map_layout==="holographic"'));
@@ -438,6 +492,48 @@ assert(englishOverview.includes('Total devices'));
 assert(englishOverview.includes('Open network map'));
 assert(englishOverview.includes('Network components and assigned devices'));
 assert(!englishOverview.includes('Geräte gesamt'));
+// Embed the same map with no Network Center tiles, search, or dialog button.
+const styles={};
+const embedded={scrollLeft:0,scrollTop:0,innerHTML:'',style:{setProperty:(name,value)=>styles[name]=value},
+ querySelector:()=>null,querySelectorAll:()=>[]};
+card._overviewRoot.querySelector=q=>q==='.fnc-embedded-map'?embedded:null;
+const modeData=card._data;
+card.setConfig({display_mode:'map',map_layout:'holographic',height:740});
+card.render();
+assert.strictEqual(card._data,modeData);
+assert(card._mapAutoFit);
+assert(card._standaloneMap);
+assert.equal(styles['--fnc-embedded-height'],'740px');
+assert(card._overviewRoot.innerHTML.includes('class="fnc-embedded-map"'));
+for(const marker of ['class="fnc-stats"','class="fnc-search"','class="fnc-filter"','class="fnc-map-toggle"','class="fnc-groups"','<footer>']) {
+ assert(!card._overviewRoot.innerHTML.includes(marker),marker);
+}
+assert(embedded.innerHTML.includes('data-map-zoom="fit"'));
+assert(embedded.innerHTML.includes('data-map-node="a"'));
+assert(embedded.innerHTML.includes('fnc-holographic'));
+assert(embedded.innerHTML.includes('holo_legend'));
+card._selectMapComponent('a');assert(embedded.innerHTML.includes('data-map-back'));
+card._openMapDevice('d');assert(embedded.innerHTML.includes('data-device-back'));
+card._backMapDevice();assert(embedded.innerHTML.includes('data-map-back'));
+card._selectMapComponent(null);
+card._changeMapZoom('in',embedded);
+assert.equal(card._mapZoom,1.25);
+card.render();assert.equal(card._mapZoom,1.25);
+card.setConfig({display_mode:'map',map_layout:'classic',height:-10});
+card.render();
+assert.equal(styles['--fnc-embedded-height'],'300px');
+assert(!embedded.innerHTML.includes('fnc-holographic'));
+assert.equal(card._mapZoom,1);
+card.setConfig({display_mode:'map',height:'bad'});
+card.render();
+assert.equal(styles['--fnc-embedded-height'],'620px');
+card.setConfig({});
+card.render();
+assert(!card._standaloneMap);
+assert(card._overviewRoot.innerHTML.includes('class="fnc-stats"'));
+assert(card._overviewRoot.innerHTML.includes('aria-haspopup="dialog"'));
+assert.strictEqual(card._data,modeData);
+
 const englishMap=card._mapHtml(card._view());
 assert(englishMap.includes('Network topology'));
 assert(englishMap.includes('aria-label="Zoom out"'));
@@ -1031,6 +1127,34 @@ vm.runInContext(source,sandbox);
  assert(form.schema[0].selector.select.options[1].label.includes('saved'));
  assert.equal(form.computeLabel({name:'entry_id'}),'Network instance');
  assert.equal(form.computeLabel({name:'animate_connections'}),'Animate connection lines');
+ assert.equal(form.data.display_mode,'network_center');
+ assert(!form.schema.some(x=>x.name==='height'));
+ assert(form.schema.some(x=>x.name==='title'));
+ handler({stopPropagation(){},detail:{value:{display_mode:'map',height:740}}});
+ assert.equal(form.data.display_mode,'map');
+ assert.equal(form.data.height,740);
+ assert.equal(events.at(-1).entry_id,'saved');
+ assert(form.schema.some(x=>x.name==='height'&&x.selector.number.unit_of_measurement==='px'));
+ const slider=form.schema.find(x=>x.name==='height').selector.number;
+ assert.equal(slider.mode,'slider');
+ assert.equal(slider.min,300);
+ assert.equal(slider.max,1200);
+ assert.equal(slider.step,10);
+ const beforeInvalid=events.length;
+ for(const height of ['',null,0,85,1201,NaN]) {
+  handler({stopPropagation(){},detail:{value:{height}}});
+  assert.equal(events.length,beforeInvalid);
+  assert.equal(form.data.height,740);
+ }
+ handler({stopPropagation(){},detail:{value:{height:850}}});
+ assert.equal(form.data.height,850);
+ assert.equal(events.at(-1).height,850);
+ assert(!form.schema.some(x=>x.name==='title'));
+ assert.equal(form.computeLabel({name:'height'}),'Map height');
+ handler({stopPropagation(){},detail:{value:{display_mode:'network_center'}}});
+ assert(!form.schema.some(x=>x.name==='height'));
+ assert.equal(events.at(-1).height,850);
+ events.length=0;
  pending.resolve({response:{entries:[{entry_id:'saved',label:'FRITZ!Box 7590 AX'},{entry_id:'second',label:'FRITZ!Box 7530'}]}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(form.schema[0].selector.select.options.length,3);

@@ -17,7 +17,7 @@ FRITZ!Box Network Insight is a free, open-source custom integration that combine
 
 **Community:** Ask questions, share ideas and showcase your network or dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Please use [Issues](https://github.com/arator68/fritzbox-network-insight/issues) for reproducible bugs. English and German are welcome.
 
-> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.9.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
+> **Release channels:** prefer the latest published regular release for everyday use. This documentation describes version 0.10.0. The `develop` branch may contain newer experimental features. Marketplace distribution, adoption of an existing installation, subsequent updates and manual feature releases have been verified in one Home Assistant installation. Screenshots are from practical tests, with local names and addresses anonymized; the example interface is in German.
 
 ## Network Center – your network at a glance
 
@@ -166,6 +166,15 @@ type: custom:fritz-network-insight-map-card
 ```
 
 Select the appropriate integration instance in the card editor when necessary. The card uses the integration's read-only topology data; no independent topology inference is performed in the frontend.
+
+In the visual editor, use **Display mode** to choose the existing Network Center or **Network map only**. Map mode displays the topology directly on the dashboard with zoom, fit, component navigation and device details. The map height is configurable from 300 to 1200 px (default: 620 px). Both map layouts and all existing holographic options remain available. Existing cards keep the Network Center view unless explicitly changed.
+
+```yaml
+type: custom:fritz-network-insight-map-card
+display_mode: map
+map_layout: holographic
+height: 620
+```
 
 The optional [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) and [Network Health](docs/NETWORK_HEALTH_CARD.md) guides explain their additional dashboard resources and visual editors.
 
