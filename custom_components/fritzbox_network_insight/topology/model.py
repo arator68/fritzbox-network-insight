@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from .lldp_matcher import normalize_mac
+from .lldp_matcher import lan_port_mac, normalize_mac
 
 
 def build_lldp_links(
@@ -36,13 +36,18 @@ def build_lldp_links(
             continue
         matched = normalize_mac(neighbor.get("matched_mac"))
         status = str(neighbor.get("match_status") or "unmatched")
-        verified = status == "matched" and matched == chassis
+        port_match = (
+            neighbor.get("match_method") == "exact_port_mac"
+            and matched is not None and matched != chassis
+            and matched == lan_port_mac(neighbor)
+        )
+        verified = status == "matched" and (matched == chassis or port_match)
         remote_port = str(neighbor.get("port_id") or "")
         identity = (local_number, chassis, remote_port)
         if identity in seen:
             continue
         seen.add(identity)
-        links.append({
+        link = {
             "source_mac": source,
             "source_port_number": local_number,
             "source_port_id": local_port[:128],
@@ -55,7 +60,14 @@ def build_lldp_links(
             ),
             "evidence": "lldp",
             "observed_at": timestamp,
-        })
+        }
+        if verified and port_match:
+            link.update({
+                "match_method": "exact_port_mac",
+                "target_port_id_subtype": "3",
+                "target_port_description": neighbor["port_description"],
+            })
+        links.append(link)
     return links
 
 
