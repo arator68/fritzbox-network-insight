@@ -11,6 +11,7 @@ from typing import Any
 from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
+from homeassistant.const import EntityCategory, UnitOfDataRate
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -69,6 +70,38 @@ FIELDS = {
     **DSL_FIELDS,
     **WAN_BANDWIDTH_FIELDS,
 }
+
+# Keep the original measurements and entity IDs. Additional bandwidth
+# readings should not crowd out the main sensors when the DSL-specific or
+# established maximum-rate sensor already covers the corresponding direction.
+_OPTIONAL_WAN_RATES = {
+    "wan_gross_download_rate", "wan_gross_upload_rate",
+    "wan_tariff_download_rate", "wan_tariff_upload_rate",
+}
+_DSL_RATE_ALTERNATIVES = {
+    "wan_sync_download_rate": "dsl_download_sync",
+    "wan_sync_upload_rate": "dsl_upload_sync",
+    "dsl_download_attainable": "max_download_rate",
+    "dsl_upload_attainable": "max_upload_rate",
+}
+
+
+def _is_optional_bandwidth_metric(metric: str, observations: dict[str, Any]) -> bool:
+    """Choose initial registry defaults, never rewrite an existing entry.
+
+    The sources are kept separate even if their values differ. On DSL, prefer
+    the DSL sync readings and the established WAN maximum-rate sensors in the
+    main entity list when those counterparts actually report a positive rate.
+    A missing or zero counterpart must not hide the only usable measurement.
+    """
+    if metric in _OPTIONAL_WAN_RATES:
+        return True
+    counterpart = _DSL_RATE_ALTERNATIVES.get(metric)
+    if counterpart is None or str(observations.get("wan_access_type", "")).lower() != "dsl":
+        return False
+    value = observations.get(counterpart)
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
 
 def _valid(value: Any, kind: str) -> Any | None:
     if value is None or isinstance(value, bool):
@@ -336,6 +369,14 @@ class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
                 if unit == "s":
                     self._attr_device_class = SensorDeviceClass.DURATION
                 self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+        if unit in ("bit/s", "B/s"):
+            # Keep raw values in their native units for correct statistics
+            # and consumers. HA owns display-unit conversion and preferences.
+            self._attr_suggested_unit_of_measurement = UnitOfDataRate.MEGABITS_PER_SECOND
+            self._attr_suggested_display_precision = 3
+        if _is_optional_bandwidth_metric(metric, self.coordinator.data or {}):
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+            self._attr_entity_registry_enabled_default = False
 
     @property
     def available(self) -> bool:

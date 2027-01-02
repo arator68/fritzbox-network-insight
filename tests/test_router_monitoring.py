@@ -402,7 +402,7 @@ class RouterMonitoringTests(unittest.TestCase):
             self.assertFalse(any(key in values for key in SCOPE["WAN_BANDWIDTH_FIELDS"]))
             self.assertFalse(any("fixture-secret" in message for message in log.output))
 
-    def test_metric_entity_identity_and_units(self):
+    def _metric_entity(self, metric, observations):
         from types import SimpleNamespace
         cls = next(node for node in TREE.body if isinstance(node, ast.ClassDef)
                    and node.name == "FritzBoxRouterMetricSensor")
@@ -416,21 +416,27 @@ class RouterMonitoringTests(unittest.TestCase):
                 return True
 
         class SensorEntity:
-            pass
+            _attr_entity_category = None
+            _attr_entity_registry_enabled_default = True
 
         scope = dict(SCOPE, CoordinatorEntity=CoordinatorEntity, SensorEntity=SensorEntity,
                      DeviceInfo=dict, DOMAIN="fritzbox_network_insight",
+                     EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"),
+                     UnitOfDataRate=SimpleNamespace(MEGABITS_PER_SECOND="Mbit/s"),
                      SensorDeviceClass=SimpleNamespace(DATA_SIZE="size", DATA_RATE="rate",
                                                        DURATION="duration"),
                      SensorStateClass=SimpleNamespace(MEASUREMENT="measurement",
                                                       TOTAL_INCREASING="total_increasing"))
         exec(compile(ast.Module(body=[cls], type_ignores=[]), str(SOURCE), "exec"), scope)
         entity_type = scope["FritzBoxRouterMetricSensor"]
-        router = SimpleNamespace(router_monitoring=SimpleNamespace(data={
+        router = SimpleNamespace(router_monitoring=SimpleNamespace(data=observations))
+        return entity_type(router, None, "AA:BB:CC:DD:EE:FF", metric)
+
+    def test_metric_entity_identity_and_units(self):
+        observations = {
             "dsl_download_sync": 100000000, "dsl_crc_errors": 0, "device_uptime": 60,
             "wan_gross_download_rate": 107500000,
-        }))
-        mac = "AA:BB:CC:DD:EE:FF"
+        }
         for key, unit, state_class, value in (
             ("dsl_download_sync", "bit/s", "measurement", 100000000),
             ("wan_gross_download_rate", "bit/s", "measurement", 107500000),
@@ -440,13 +446,82 @@ class RouterMonitoringTests(unittest.TestCase):
             ("dsl_errored_seconds", "s", "total_increasing", None),
         ):
             with self.subTest(key=key):
-                entity = entity_type(router, None, mac, key)
+                entity = self._metric_entity(key, observations)
                 self.assertEqual(entity._attr_unique_id, f"host_aabbccddeeff_router_{key}")
                 self.assertEqual(entity.entity_id, f"sensor.fritzbox_network_insight_aabbccddeeff_{key}")
                 self.assertEqual(getattr(entity, "_attr_native_unit_of_measurement", None), unit)
                 self.assertEqual(entity._attr_state_class, state_class)
                 self.assertEqual(entity.native_value, value)
                 self.assertEqual(entity.available, value is not None)
+
+    def test_dsl_bandwidth_defaults_keep_primary_rates_and_optional_duplicates(self):
+        observations = {
+            "wan_access_type": "DSL",
+            "dsl_download_sync": 110001000, "dsl_upload_sync": 46720000,
+            "max_download_rate": 113411000, "max_upload_rate": 47010000,
+            "dsl_download_attainable": 113411000, "dsl_upload_attainable": 47010000,
+            "wan_sync_download_rate": 110001000, "wan_sync_upload_rate": 46720000,
+            "wan_gross_download_rate": 109985000, "wan_gross_upload_rate": 46584000,
+            "wan_tariff_download_rate": 110000000, "wan_tariff_upload_rate": 46016000,
+            "wan_l2_download_rate": 107455000, "wan_l2_upload_rate": 45512000,
+            "download_rate": 1082116, "upload_rate": 31377,
+        }
+        optional = {
+            "wan_sync_download_rate", "wan_sync_upload_rate",
+            "wan_gross_download_rate", "wan_gross_upload_rate",
+            "wan_tariff_download_rate", "wan_tariff_upload_rate",
+            "dsl_download_attainable", "dsl_upload_attainable",
+        }
+        for key in observations.keys() - {"wan_access_type"}:
+            with self.subTest(key=key):
+                entity = self._metric_entity(key, observations)
+                self.assertEqual(entity._attr_entity_registry_enabled_default, key not in optional)
+                self.assertEqual(entity._attr_entity_category, "diagnostic" if key in optional else None)
+                self.assertEqual(entity._attr_unique_id, f"host_aabbccddeeff_router_{key}")
+                self.assertEqual(entity.native_value, observations[key])
+                self.assertEqual(entity._attr_suggested_unit_of_measurement, "Mbit/s")
+                self.assertEqual(entity._attr_suggested_display_precision, 3)
+                self.assertEqual(entity._attr_native_unit_of_measurement,
+                                 "B/s" if key in {"download_rate", "upload_rate"} else "bit/s")
+
+    def test_no_dsl_alternative_keeps_wan_sync_enabled(self):
+        for access in ("Ethernet", "X_AVM-DE_Fiber", "Cable", "DSL", None):
+            with self.subTest(access=access):
+                observations = {
+                    "wan_access_type": access,
+                    "wan_sync_download_rate": 250000000,
+                    "dsl_download_sync": 110001000 if access != "DSL" else 0,
+                    "wan_l2_download_rate": 240000000,
+                }
+                for key in ("wan_sync_download_rate", "wan_l2_download_rate"):
+                    entity = self._metric_entity(key, observations)
+                    self.assertTrue(entity._attr_entity_registry_enabled_default)
+                    self.assertIsNone(entity._attr_entity_category)
+
+    def test_optional_defaults_are_direction_specific_and_do_not_change_measurements(self):
+        observations = {
+            "wan_access_type": "DSL", "dsl_download_sync": 110001000,
+            "wan_sync_download_rate": 110000000, "wan_sync_upload_rate": 46720000,
+            "dsl_download_attainable": 113411000, "dsl_upload_attainable": 47010000,
+            "max_upload_rate": 0,
+        }
+        download_sync = self._metric_entity("wan_sync_download_rate", observations)
+        self.assertFalse(download_sync._attr_entity_registry_enabled_default)
+        self.assertEqual(download_sync.native_value, 110000000)
+        for key in ("wan_sync_upload_rate", "dsl_download_attainable", "dsl_upload_attainable"):
+            self.assertTrue(self._metric_entity(key, observations)._attr_entity_registry_enabled_default)
+        # A later measurement does not automatically alter the registration defaults.
+        del observations["dsl_download_sync"]
+        self.assertFalse(download_sync._attr_entity_registry_enabled_default)
+        self.assertEqual(download_sync.native_value, 110000000)
+
+    def test_non_bandwidth_units_and_defaults_stay_unchanged(self):
+        observations = {"dsl_crc_errors": 0, "dsl_download_snr_margin": 7, "uptime": 42}
+        for key in observations:
+            entity = self._metric_entity(key, observations)
+            self.assertTrue(entity._attr_entity_registry_enabled_default)
+            self.assertIsNone(entity._attr_entity_category)
+            self.assertIsNone(getattr(entity, "_attr_suggested_unit_of_measurement", None))
 
     def test_new_router_translations_are_complete(self):
         import json

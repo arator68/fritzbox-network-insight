@@ -64,5 +64,63 @@ Praxistest Stufe 1: Die FRITZ!Box 7590 AX mit FRITZ!OS 8.55 meldete alle 19
 neuen Router-/DSL-Entitäten. DSL-Synchronisationswerte, Störabstand und
 Leitungsdämpfung stimmten mit der DSL-Detailseite überein; die Leitungskapazität
 variierte geringfügig zwischen Messzeitpunkten. Die Internetübersicht meldete
-davon abweichende Datenraten. Die Zuordnung zu den neuen WAN-Datenraten und
-deren tatsächliche Verfügbarkeit sowie die Laufzeitmessung sind noch offen.
+davon abweichende Datenraten.
+
+## Phase 3 — bandwidth entity defaults
+
+The phase 2 field test on a FRITZ!Box 7590 AX / FRITZ!OS 8.55 confirmed that
+the reported L2 rates (107.455 / 45.512 Mbit/s) match the router's Internet
+overview rounded to one decimal place (107.5 / 45.5 Mbit/s). This is an
+observed match for this model and firmware, not a universal mapping for
+other access types. The WAN and DSL sync rates matched in the same test;
+the existing maximum rate and DSL attainable rate also matched.
+
+The new defaults keep the established rates and the L2 readings in the
+main sensor list. WAN gross and tariff rates are optional diagnostic entities.
+On DSL, WAN sync is also optional when the corresponding DSL sync is
+reported as a positive value. DSL attainable rates become optional when
+the corresponding established maximum rate is positive. Each direction
+is evaluated independently from current observations when constructing
+the entity. Non-DSL or missing counterpart observations retain the
+available sync/attainable sensor as a primary entity. The original sensor
+identities and all measured values are retained; no sources are merged,
+and units/rates are not inferred from other measurements.
+
+Optional entities are registered with the diagnostic category and disabled
+by default. Home Assistant applies the enabled default only on initial
+registration. Already registered entities are not forcibly disabled,
+enabled, deleted or renamed; enabled diagnostics appear in the diagnostic
+section of the device page. Users may disable or enable them themselves.
+All bandwidth and current traffic rate sensors suggest Mbit/s with three
+display decimals for new registrations; HA performs the unit conversion
+from unchanged native bit/s or B/s readings. Existing user and registry
+unit preferences are preserved and can be adjusted in entity settings.
+No registry migration, extra polling or topology changes are required.
+
+### Stufe 3 — übersichtliche Datenraten
+
+Der Praxistest mit der FRITZ!Box 7590 AX (FRITZ!OS 8.55) bestätigt:
+Die L2-Raten von 107,455 und 45,512 Mbit/s entsprechen gerundet der
+Internetübersicht (107,5 und 45,5 Mbit/s). WAN- und DSL-Synchronisation
+stimmten ebenfalls überein, genauso die bisherige Maximalrate und die
+DSL-Leitungskapazität. Für andere Anschlussarten wird die Zuordnung zur
+FRITZ!Box-Oberfläche nicht vorausgesetzt.
+
+L2-Raten und bisherige Maximalraten bleiben reguläre Sensoren. Brutto-
+und Tarifraten werden optionale Diagnosesensoren. Bei DSL werden die
+WAN-Synchronisationsraten optional, wenn die jeweils entsprechende
+DSL-Synchronisation positiv vorliegt. Die DSL-Leitungskapazität wird
+optional, wenn die jeweilige bisherige Maximalrate positiv vorliegt.
+Download und Upload werden unabhängig bewertet; fehlt die entsprechende
+Alternative oder ist sie null, bleibt der vorhandene Sensor regulär.
+Alle Messwerte, Quellen und Entitäts-IDs bleiben erhalten.
+
+Optionale Sensoren sind bei der erstmaligen Registrierung standardmäßig
+deaktiviert. Bereits registrierte Entitäten werden nicht zwangsweise
+deaktiviert, aktiviert, gelöscht oder umbenannt; aktive Diagnosesensoren
+erscheinen im Diagnosebereich. Die Aktivierung lässt sich in Home Assistant
+selbst einstellen. Für Datenraten wird Mbit/s mit drei Nachkommastellen
+als Anzeigevorgabe verwendet, ohne die nativen bit/s- oder B/s-Werte zu
+ändern. Bestehende Einheiteneinstellungen bleiben erhalten und können in
+den Entitätseinstellungen angepasst werden. Keine Registry-Migration,
+Zusatzabfrage oder Änderung der Netzwerktopologie.
