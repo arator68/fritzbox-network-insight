@@ -32,6 +32,7 @@ from .network_center_view import build_network_center
 from .network_center_publication import async_register_network_center
 from .network_health_publication import async_register_network_health, HEALTH_HUB
 from .rmon_publication import async_register_rmon, RMON_HUB
+from .router_monitor_publication import async_register_router_monitor, ROUTER_MONITOR_HUB
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -117,6 +118,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             StaticPathConfig(
                 "/fritzbox_network_insight/fritz-network-insight-health-card.js",
                 str(card_path.parent / "fritz-network-insight-health-card.js"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/fritzbox_network_insight/fritz-network-insight-router-card.js",
+                str(card_path.parent / "fritz-network-insight-router-card.js"),
                 cache_headers=False,
             ),
             *[StaticPathConfig(
@@ -381,6 +387,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator.dns_monitoring = DnsMonitoringCoordinator(hass, entry)
     async_register_network_center(hass, coordinator)
     async_register_rmon(hass, coordinator)
+    async_register_router_monitor(hass, coordinator)
     await async_register_network_health(hass, coordinator)
     entry.async_create_background_task(
         hass, coordinator.dns_monitoring.async_refresh(), f"{DOMAIN}_dns_initial",
@@ -446,6 +453,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         rmon_hub = hass.data.get(RMON_HUB)
         if rmon_hub is not None:
             rmon_hub.remove(entry.entry_id)
+        router_hub = hass.data.get(ROUTER_MONITOR_HUB)
+        if router_hub is not None:
+            router_hub.remove(entry.entry_id)
         domain_data = hass.data.get(DOMAIN)
         if domain_data is not None:
             domain_data.pop(entry.entry_id, None)

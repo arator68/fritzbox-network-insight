@@ -176,6 +176,87 @@
       "router_fritz_os": {
         "name": "FRITZ!OS"
       },
+      "router_wan_access_type": {
+        "name": "Type d’accès WAN"
+      },
+      "router_physical_link_status": {
+        "name": "État de la liaison WAN physique"
+      },
+      "router_device_uptime": {
+        "name": "Durée de fonctionnement du routeur"
+      },
+      "router_dsl_status": {
+        "name": "État DSL"
+      },
+      "router_dsl_download_sync": {
+        "name": "Synchronisation DSL descendante"
+      },
+      "router_dsl_upload_sync": {
+        "name": "Synchronisation DSL montante"
+      },
+      "router_dsl_download_attainable": {
+        "name": "Débit DSL descendant atteignable"
+      },
+      "router_dsl_upload_attainable": {
+        "name": "Débit DSL montant atteignable"
+      },
+      "router_dsl_download_snr_margin": {
+        "name": "Marge de bruit DSL descendante"
+      },
+      "router_dsl_upload_snr_margin": {
+        "name": "Marge de bruit DSL montante"
+      },
+      "router_dsl_download_attenuation": {
+        "name": "Atténuation DSL descendante"
+      },
+      "router_dsl_upload_attenuation": {
+        "name": "Atténuation DSL montante"
+      },
+      "router_dsl_crc_errors": {
+        "name": "Erreurs CRC DSL (locales)"
+      },
+      "router_dsl_remote_crc_errors": {
+        "name": "Erreurs CRC DSL (distantes)"
+      },
+      "router_dsl_fec_errors": {
+        "name": "Erreurs FEC DSL (locales)"
+      },
+      "router_dsl_remote_fec_errors": {
+        "name": "Erreurs FEC DSL (distantes)"
+      },
+      "router_dsl_retrains": {
+        "name": "Resynchronisations DSL"
+      },
+      "router_dsl_errored_seconds": {
+        "name": "Secondes avec erreurs DSL"
+      },
+      "router_dsl_severely_errored_seconds": {
+        "name": "Secondes avec erreurs graves DSL"
+      },
+      "router_wan_sync_download_rate": {
+        "name": "Synchronisation WAN descendante"
+      },
+      "router_wan_sync_upload_rate": {
+        "name": "Synchronisation WAN montante"
+      },
+      "router_wan_gross_download_rate": {
+        "name": "Débit brut WAN descendant"
+      },
+      "router_wan_gross_upload_rate": {
+        "name": "Débit brut WAN montant"
+      },
+      "router_wan_tariff_download_rate": {
+        "name": "Débit contractuel WAN descendant"
+      },
+      "router_wan_tariff_upload_rate": {
+        "name": "Débit contractuel WAN montant"
+      },
+      "router_wan_l2_download_rate": {
+        "name": "Débit WAN L2 descendant"
+      },
+      "router_wan_l2_upload_rate": {
+        "name": "Débit WAN L2 montant"
+      },
       "discovery_timestamp": {
         "name": "Dernière découverte d'appareils"
       },

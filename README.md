@@ -99,6 +99,16 @@ A read-only overview of infrastructure reachability, data-source results, Wi-Fi 
 
 [Network Health setup, interpretation and illustrated details](docs/NETWORK_HEALTH_CARD.md)
 
+### Router Monitor (development)
+
+Read-only router overview: WAN session and measured throughput, reported
+L2 bandwidth, synchronization and capacity, DSL line values, observed error
+activity, optional total counters, connection details and a 60-minute
+throughput chart. Uses the independent router metrics
+cycle without additional router queries.
+
+[Router Monitor setup and measured values](docs/ROUTER_MONITOR_CARD.md)
+
 ## What you get in Home Assistant
 
 - Devices and status entities with technical attributes, plus additional relevant sensors where supported.

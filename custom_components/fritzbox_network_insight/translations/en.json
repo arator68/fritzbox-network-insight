@@ -176,6 +176,87 @@
       "router_fritz_os": {
         "name": "FRITZ!OS"
       },
+      "router_wan_access_type": {
+        "name": "WAN access type"
+      },
+      "router_physical_link_status": {
+        "name": "Physical WAN link status"
+      },
+      "router_device_uptime": {
+        "name": "Router uptime"
+      },
+      "router_dsl_status": {
+        "name": "DSL status"
+      },
+      "router_dsl_download_sync": {
+        "name": "DSL downstream sync rate"
+      },
+      "router_dsl_upload_sync": {
+        "name": "DSL upstream sync rate"
+      },
+      "router_dsl_download_attainable": {
+        "name": "DSL attainable downstream rate"
+      },
+      "router_dsl_upload_attainable": {
+        "name": "DSL attainable upstream rate"
+      },
+      "router_dsl_download_snr_margin": {
+        "name": "DSL downstream noise margin"
+      },
+      "router_dsl_upload_snr_margin": {
+        "name": "DSL upstream noise margin"
+      },
+      "router_dsl_download_attenuation": {
+        "name": "DSL downstream attenuation"
+      },
+      "router_dsl_upload_attenuation": {
+        "name": "DSL upstream attenuation"
+      },
+      "router_dsl_crc_errors": {
+        "name": "DSL CRC errors (local)"
+      },
+      "router_dsl_remote_crc_errors": {
+        "name": "DSL CRC errors (remote)"
+      },
+      "router_dsl_fec_errors": {
+        "name": "DSL FEC errors (local)"
+      },
+      "router_dsl_remote_fec_errors": {
+        "name": "DSL FEC errors (remote)"
+      },
+      "router_dsl_retrains": {
+        "name": "DSL retrains"
+      },
+      "router_dsl_errored_seconds": {
+        "name": "DSL errored seconds"
+      },
+      "router_dsl_severely_errored_seconds": {
+        "name": "DSL severely errored seconds"
+      },
+      "router_wan_sync_download_rate": {
+        "name": "WAN sync rate (download)"
+      },
+      "router_wan_sync_upload_rate": {
+        "name": "WAN sync rate (upload)"
+      },
+      "router_wan_gross_download_rate": {
+        "name": "WAN gross rate (download)"
+      },
+      "router_wan_gross_upload_rate": {
+        "name": "WAN gross rate (upload)"
+      },
+      "router_wan_tariff_download_rate": {
+        "name": "WAN tariff rate (download)"
+      },
+      "router_wan_tariff_upload_rate": {
+        "name": "WAN tariff rate (upload)"
+      },
+      "router_wan_l2_download_rate": {
+        "name": "WAN L2 rate (download)"
+      },
+      "router_wan_l2_upload_rate": {
+        "name": "WAN L2 rate (upload)"
+      },
       "discovery_timestamp": {
         "name": "Last device discovery"
       },

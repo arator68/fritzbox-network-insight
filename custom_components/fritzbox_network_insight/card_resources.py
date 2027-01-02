@@ -12,7 +12,7 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 CARD_URLS = tuple(
     f"/{DOMAIN}/fritz-network-insight-{name}-card.js"
-    for name in ("map", "switch", "health")
+    for name in ("map", "switch", "health", "router")
 )
 
 
