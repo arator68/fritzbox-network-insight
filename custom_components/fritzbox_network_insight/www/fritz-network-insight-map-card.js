@@ -1,10 +1,10 @@
-import networkCenterDe from "./translations/de.js?v=123-map-mode1";
-import networkCenterEn from "./translations/en.js?v=123-map-mode1";
-import networkCenterNl from "./translations/nl.js?v=123-map-mode1";
-import networkCenterIt from "./translations/it.js?v=123-map-mode1";
-import networkCenterFr from "./translations/fr.js?v=123-map-mode1";
-import networkCenterPl from "./translations/pl.js?v=123-map-mode1";
-import networkCenterEs from "./translations/es.js?v=123-map-mode1";
+import networkCenterDe from "./translations/de.js?v=124-full-map1";
+import networkCenterEn from "./translations/en.js?v=124-full-map1";
+import networkCenterNl from "./translations/nl.js?v=124-full-map1";
+import networkCenterIt from "./translations/it.js?v=124-full-map1";
+import networkCenterFr from "./translations/fr.js?v=124-full-map1";
+import networkCenterPl from "./translations/pl.js?v=124-full-map1";
+import networkCenterEs from "./translations/es.js?v=124-full-map1";
 const NETWORK_CENTER_TRANSLATIONS={de:networkCenterDe,en:networkCenterEn,nl:networkCenterNl,it:networkCenterIt,fr:networkCenterFr,pl:networkCenterPl,es:networkCenterEs};
 
 function networkCenterLanguage(hass){
@@ -63,11 +63,13 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(!this._stateInitialized){
       this._data=null;this._error="";this._search="";this._filter="all";this._expanded=new Set();
       this._selectedComponent=null;this._selectedDns=null;this._mapZoom=1;this._mapAutoFit=this._standaloneMap;
+      this._mapScope="infrastructure";this._mapShowOffline=true;this._mapSearch="";
       this._selectedDevice=null;this._deviceReturn=null;this._mapDirectDevice=false;this._mapReturnDeviceId=null;this._stateInitialized=true;
     }else if(entryChanged||modeChanged){
       this._closeMap(false);this._stopMapResize();
       this._selectedComponent=null;this._selectedDevice=null;this._selectedDns=null;this._deviceReturn=null;
       this._mapZoom=1;this._mapAutoFit=this._standaloneMap;this._infoDiagnosticsOpen=false;
+      this._mapScope="infrastructure";this._mapShowOffline=true;this._mapSearch="";
       this._embeddedContent=null;this._embeddedMarkup=null;
       if(entryChanged){this._data=null;this._dataSignature=null;this._error="";this._expanded.clear();}
     }else if(previousLayout!==this.config.map_layout&&this._standaloneMap){
@@ -156,9 +158,26 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       groups:new Map(v.groups.map(g=>[g.component_id,lookup(g.device_ids)])),
       groupInfo:new Map(v.groups.map(g=>[g.component_id,g])),
       other:lookup(v.unassigned_ids),offline:lookup(v.offline_ids),stats:v.stats,networkStatus:v.network_status||{},dns:v.dns||{},
-      edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},unassignedCount:v.unassigned_count};
+      edges:v.component_edges,rows:v.layout_rows,detailViews:v.detail_views||{},fullView:v.full_view,unassignedCount:v.unassigned_count};
   }
   _mapGraph(view){
+    // Full-view node IDs, rows, and edges are supplied by the backend. The
+    // offline switch only filters the presentation; it never creates links.
+    const all=view.fullView;
+    if(!this._selectedComponent&&this._mapScope==="all"&&all&&Array.isArray(all.node_ids)&&Array.isArray(all.edges)&&Array.isArray(all.layout_rows)){
+      const hidden=new Set(this._mapShowOffline===false?all.offline_ids||[]:[]);
+      const byId=new Map(view.nodes.map(n=>[n.id,n]));
+      const ids=new Set(all.node_ids.filter(id=>!hidden.has(id)&&byId.has(id)));
+      return {full:true,nodes:Array.from(ids,id=>byId.get(id)),
+        edges:all.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)),
+        rows:all.layout_rows.map(row=>row.filter(id=>ids.has(id))).filter(row=>row.length),
+        // Use the backend's infrastructure rows and explicit groups, not
+        // inferred parent relationships from the full graph.
+        componentRows:view.rows.map(row=>row.filter(id=>ids.has(id))).filter(row=>row.length),
+        groups:new Map(Array.from(view.groups,([id,members])=>[id,members.map(n=>n.id).filter(id=>ids.has(id))])),
+        offlineIds:new Set(view.offline.map(n=>n.id)),
+        dnsServers:view.dns?.items||[]};
+    }
     if(!this._selectedComponent)return {nodes:view.components,edges:view.edges,rows:view.rows,dnsServers:view.dns?.items||[]};
     const detail=view.detailViews?.[this._selectedComponent];
     if(!detail)return null;
@@ -271,16 +290,312 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       positions,detailRoot:root,detailCenter:center*zoom,levelGap:levelGap*zoom,
       detailSingle:single};
   }
+  _fullMapGeometry(graph,componentRows,zoom=1){
+    // Full-view presentation only: a central infrastructure backbone with
+    // adjacent client panels on both sides. Rows, membership and edge media
+    // are published by the backend. Never select a network partner here.
+    const holo=this.config?.map_layout==="holographic";
+    const cardWidth=264,cardHeight=holo?184:116;
+    const clientWidth=194,clientHeight=holo?144:102;
+    const padding=32,gap=20,rowGap=44,maxColumns=7,sideGap=104;
+    const positions=new Map(),blocks=new Map(),owners=new Map(),panels=[],labels=[];
+    const dnsIds=new Set((graph.dnsServers||[]).map(row=>"dns-service:"+row.id));
+    const components=new Set(componentRows.flat().filter(id=>!dnsIds.has(id)));
+    const infrastructure=graph.edges.filter(e=>components.has(e.source)&&components.has(e.target));
+    const kind=e=>e.medium==="lan"?"lan":e.medium==="wlan"?"wlan":"unknown";
+    const localEdges=new Map();
+    for(const edge of graph.edges){
+      for(const [owner,child] of [[edge.source,edge.target],[edge.target,edge.source]]){
+        if(!components.has(owner)||components.has(child))continue;
+        if(!localEdges.has(owner))localEdges.set(owner,new Map());
+        const members=localEdges.get(owner);
+        if(!members.has(child))members.set(child,new Set());
+        members.get(child).add(kind(edge));
+      }
+    }
+    const placed=new Set(),bands=[];
+    const makeWing=(groups,side)=>{
+      const children=[...groups.values()].flat();
+      const sections=[...groups].filter(([,ids])=>ids.length).map(([medium,ids])=>({medium,ids,columns:1}));
+      // Allocate a bounded column count proportionally to the number of
+      // clients per medium, keeping each section entirely separate.
+      let remaining=Math.min(maxColumns,children.length)-sections.length;
+      while(remaining>0){
+        const candidate=[...sections].filter(s=>s.columns<s.ids.length)
+          .sort((a,b)=>b.ids.length/b.columns-a.ids.length/a.columns)[0];
+        if(!candidate)break;
+        candidate.columns++;remaining--;
+      }
+      for(const section of sections){
+        const {columns,ids}=section,rows=Math.ceil(ids.length/columns);
+        section.width=40+columns*clientWidth+(columns-1)*gap+16;
+        section.height=46+rows*clientHeight+(rows-1)*rowGap+16;
+      }
+      const width=sections.reduce((sum,s)=>sum+s.width,0)+Math.max(0,sections.length-1)*gap;
+      return {side,sections,width};
+    };
+    const entry=(id,level,side,split=false)=>{
+      const children=(graph.groups.get(id)||[]).filter(child=>!components.has(child)&&!placed.has(child));
+      const groups=new Map([["lan",[]],["wlan",[]],["unknown",[]]]);
+      for(const child of children){
+        const media=localEdges.get(id)?.get(child);
+        groups.get(media?.size===1?[...media][0]:"unknown").push(child);
+        placed.add(child);
+      }
+      // A large solitary top-level component can use both wings, but a
+      // medium is indivisible: two WLAN panels would imply two networks.
+      // Keep LAN and WLAN on opposite sides and place unknown media on
+      // the less populated side. Only presentation changes.
+      if(split&&children.length>10){
+        const lan=groups.get("lan"),wlan=groups.get("wlan"),unknown=groups.get("unknown");
+        const left=new Map([["lan",lan]]),right=new Map([["wlan",wlan]]);
+        (lan.length<=wlan.length?left:right).set("unknown",unknown);
+        return {id,level,side:0,wings:[makeWing(left,-1),makeWing(right,1)]};
+      }
+      return {id,level,side,wings:[makeWing(groups,side)]};
+    };
+    componentRows.forEach((row,level)=>{
+      const ids=row.filter(id=>!dnsIds.has(id));
+      for(let i=0;i<ids.length;i+=2){
+        // Preserve the supplied row and order; the two wings are only a
+        // spatial subdivision, not an assignment of upstream parents.
+        bands.push(ids[i+1]!==undefined?[entry(ids[i],level,-1),entry(ids[i+1],level,1)]:[entry(ids[i],level,1,level===0&&ids.length===1)]);
+      }
+    });
+    const entries=bands.flat(),wings=entries.flatMap(e=>e.wings);
+    const layout=new Map(bands.flatMap((band,index)=>band.map(e=>[e.id,{band:index,side:e.side}])));
+    const endOf=e=>{
+      const a=layout.get(e.source),b=layout.get(e.target);
+      return a.band<=b.band?b:a;
+    };
+    // Place long routes in lanes ordered by their destination side.
+    // The nearest left exit is on the leftmost lane, and vice versa.
+    // Adjacent bands need no central detour at all.
+    const tracks=new Map([...infrastructure].sort((a,b)=>{
+      const x=endOf(a),y=endOf(b);
+      return x.side-y.side||(x.side<0?x.band-y.band:y.band-x.band);
+    }).map((edge,index)=>[edge,index]));
+    const centered=entries.some(e=>e.side===0);
+    const wingWidth=side=>Math.max(0,...wings.filter(w=>w.side===side).map(w=>w.width));
+    const leftIn=padding+wingWidth(-1)+sideGap+cardWidth;
+    const corridorWidth=Math.max(centered?cardWidth+40:96,96+tracks.size*22),rightIn=leftIn+corridorWidth;
+    const railStart=(leftIn+rightIn-Math.max(0,tracks.size-1)*22)/2;
+    const rightEdge=rightIn+cardWidth+sideGap+wingWidth(1);
+    const looseCount=new Set(graph.rows.flat().filter(id=>!components.has(id)&&!dnsIds.has(id)&&!placed.has(id))).size;
+    const minLooseColumns=Math.min(8,looseCount);
+    const width=Math.max(rightEdge+padding,2*padding+minLooseColumns*clientWidth+Math.max(0,minLooseColumns-1)*gap);
+    const place=(id,x,y,level,component=false)=>positions.set(id,{
+      x,y,level,width:component?cardWidth:clientWidth,
+      height:component?cardHeight:clientHeight,fontSize:component?15:13
+    });
+    const bandBounds=[];
+    let top=padding;
+    bands.forEach((band,bandIndex)=>{
+      let bottom=top+cardHeight,clear=bottom;
+      for(const {id,level,side,wings} of band){
+        const x=side<0?leftIn-cardWidth/2:side>0?rightIn+cardWidth/2:(leftIn+rightIn)/2;
+        place(id,x,top,level,true);placed.add(id);
+        const block={left:x-cardWidth/2,right:x+cardWidth/2,top,bottom:top+cardHeight,center:x,level,side,band:bandIndex};
+        blocks.set(id,block);
+        for(const {side:wingSide,sections} of wings){
+          let edge=side===0?(wingSide<0?leftIn-cardWidth-sideGap:rightIn+cardWidth+sideGap):
+            x+wingSide*(cardWidth/2+sideGap);
+          sections.forEach((section,index)=>{
+            const {medium,ids,columns,width:panelWidth,height:panelHeight}=section;
+            const panelTop=top+52,left=wingSide<0?edge-panelWidth:edge;
+            const rail=edge+wingSide*17,lead=top+46-index*9,firstBranch=panelTop+30;
+            panels.push({x:left,y:panelTop,width:panelWidth,height:panelHeight,medium,owner:id,side:wingSide});
+            labels.push({key:medium==="lan"?"holo_lan":medium==="wlan"?"holo_wlan":"holo_unknown",
+              x:edge+wingSide*39,y:panelTop+24,medium,align:wingSide<0?"end":"start"});
+            ids.forEach((child,i)=>{
+              const r=Math.floor(i/columns),column=i%columns;
+              place(child,edge+wingSide*(40+clientWidth/2+column*(clientWidth+gap)),
+                panelTop+46+r*(clientHeight+rowGap),level);
+              owners.set(child,{id,medium,rail,lead,firstBranch,index,count:sections.length,side:wingSide});
+            });
+            edge+=wingSide*(panelWidth+gap);
+            block.bottom=Math.max(block.bottom,panelTop+panelHeight);
+          });
+        }
+        bottom=Math.max(bottom,block.bottom);
+      }
+      // DNS badges are independent of topology and never get graph edges.
+      // Use the opposite free infrastructure slot when possible.
+      if(bandIndex===0&&band.length===1){
+        let dnsTop=top+(band[0].side===0?cardHeight*.75:0);
+        for(const id of dnsIds){
+          place(id,leftIn-cardWidth/2,dnsTop,band[0].level,true);
+          placed.add(id);dnsTop+=cardHeight+16;
+        }
+        if(dnsIds.size){
+          clear=Math.max(clear,dnsTop-16);
+          bottom=Math.max(bottom,clear);
+        }
+      }
+      bandBounds.push({top,clear,bottom});
+      top=bottom+50;
+    });
+    // DNS-only snapshots and configurations with two first-row components.
+    for(const id of dnsIds)if(!placed.has(id)){
+      place(id,leftIn-cardWidth/2,top,0,true);placed.add(id);top+=cardHeight+16;
+    }
+    const loose=[...new Set(graph.rows.flat())].filter(id=>!placed.has(id));
+    const looseColumns=Math.max(1,Math.min(12,Math.floor((width-2*padding+gap)/(clientWidth+gap))));
+    for(const [key,ids] of [["other",loose.filter(id=>!graph.offlineIds.has(id))],
+      ["offline_devices",loose.filter(id=>graph.offlineIds.has(id))]]){
+      if(!ids.length)continue;
+      labels.push({key,x:padding,y:top+20,align:"start"});
+      top+=42;
+      for(let i=0;i<ids.length;i+=looseColumns){
+        ids.slice(i,i+looseColumns).forEach((id,j)=>place(id,padding+clientWidth/2+j*(clientWidth+gap),top,componentRows.length));
+        top+=clientHeight+rowGap;
+      }
+    }
+    const height=Math.max(cardHeight+2*padding,top+padding);
+    if(zoom!==1){
+      for(const p of positions.values())for(const k of ["x","y","width","height","fontSize"])p[k]*=zoom;
+      for(const b of blocks.values())for(const k of ["left","right","center","top","bottom"])b[k]*=zoom;
+      for(const b of panels)for(const k of ["x","y","width","height"])b[k]*=zoom;
+      for(const b of labels){b.x*=zoom;b.y*=zoom;}
+      for(const owner of owners.values()){owner.rail*=zoom;owner.lead*=zoom;owner.firstBranch*=zoom;}
+      for(const band of bandBounds)for(const k of ["top","clear","bottom"])band[k]*=zoom;
+    }
+    return {full:true,width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
+      cardHeight:cardHeight*zoom,fontSize:15*zoom,positions,blocks,owners,panels,labels,tracks,bandBounds,
+      rail:railStart*zoom,levelGap:rowGap*zoom,unit:zoom};
+  }
   _graphGeometry(graph,width,height,zoom=this._mapZoom||1){
     if(this._selectedComponent)return this._detailMapGeometry(graph.rows,width,height,zoom);
     // DNS service badges participate only in drawing layout, never graph edges.
     const dnsIds=(graph.dnsServers||[]).map(row=>"dns-service:"+row.id);
-    const rows=dnsIds.length?[...(graph.rows.length?[[...dnsIds,...graph.rows[0]],...graph.rows.slice(1)]:[dnsIds])]:graph.rows;
-    return this._mapGeometry(rows,width,height,zoom);
+    const base=graph.full?graph.componentRows:graph.rows;
+    const rows=dnsIds.length?[...(base.length?[[...dnsIds,...base[0]],...base.slice(1)]:[dnsIds])]:base;
+    return graph.full?this._fullMapGeometry(graph,rows,zoom):this._mapGeometry(rows,width,height,zoom);
+  }
+  _roundedFullMapPath(points,radius){
+    // Round only the visual corners of the route, without changing its
+    // endpoints. Keep short bends inside the available drawing gutters.
+    const clean=points.filter((p,i)=>!i||p[0]!==points[i-1][0]||p[1]!==points[i-1][1]);
+    if(clean.length<2)return "";
+    let path="M "+clean[0].join(" ");
+    for(let i=1;i<clean.length-1;i++){
+      const a=clean[i-1],b=clean[i],c=clean[i+1];
+      const ab=Math.hypot(a[0]-b[0],a[1]-b[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]);
+      const r=Math.min(radius,ab/2,bc/2);
+      if(!r){path+=" L "+b.join(" ");continue;}
+      const before=[b[0]+(a[0]-b[0])*r/ab,b[1]+(a[1]-b[1])*r/ab];
+      const after=[b[0]+(c[0]-b[0])*r/bc,b[1]+(c[1]-b[1])*r/bc];
+      path+=" L "+before.join(" ")+" Q "+b.join(" ")+" "+after.join(" ");
+    }
+    return path+" L "+clean.at(-1).join(" ");
+  }
+  _fullMapCardPath(edge,geometry,p,q){
+    const {owners,tracks,unit:u}=geometry;
+    const a=owners.get(edge.target),b=owners.get(edge.source);
+    const owner=a?.id===edge.source?a:b?.id===edge.target?b:null;
+    const anchor=(id,pos,side)=>{
+      const measured=geometry.platformAnchors?.get(id)?.[side];
+      if(measured)return [measured.x,measured.y];
+      const holo=this.config?.map_layout==="holographic";
+      if(side==="back")return [pos.x,pos.y];
+      if(side==="front")return [pos.x,pos.y+pos.height*(holo ? .48 : 1)];
+      return [pos.x+(side==="left"?-1:1)*pos.width*(holo ? .33 : .5),pos.y+pos.height*(holo ? .39 : .5)];
+    };
+    if(owner){
+      const rootId=owner.id,childId=rootId===edge.source?edge.target:edge.source;
+      const root=geometry.positions.get(rootId),child=geometry.positions.get(childId);
+      const from=anchor(rootId,root,owner.side<0?"left":"right"),to=anchor(childId,child,"back");
+      // Nearest panel: take the direct, smooth route to its first
+      // branch. No upward detour to an unnecessary header corridor.
+      from[1]+=((owner.count-1)/2-owner.index)*8*u;
+      const branch=child.y-16*u;
+      if(owner.index===0){
+        const mid=(from[0]+owner.rail)/2;
+        const first=[owner.rail,owner.firstBranch];
+        const curve="M "+from.join(" ")+" C "+[mid,from[1],mid,first[1],...first].join(" ");
+        const rest=this._roundedFullMapPath([first,[owner.rail,branch],[child.x,branch],[child.x,child.y],to],16*u);
+        return curve+rest.slice(("M "+first.join(" ")).length);
+      }
+      // Farther media use their own header corridor, clear of the
+      // nearer panel and its client cards.
+      const exit=root.x+owner.side*(root.width/2+(owner.count-owner.index)*19*u);
+      const mid=(from[0]+exit)/2;
+      const start=[exit,owner.lead];
+      const curve="M "+from.join(" ")+" C "+[mid,from[1],mid,start[1],...start].join(" ");
+      const rest=this._roundedFullMapPath([start,[owner.rail,owner.lead],[owner.rail,branch],
+        [child.x,branch],[child.x,child.y],to],16*u);
+      return curve+rest.slice(("M "+start.join(" ")).length);
+    }
+    const index=tracks.get(edge);
+    if(index!==undefined){
+      // Layout routing only. The backend still supplies the endpoints.
+      // Between consecutive bands use the front and back of the device
+      // platforms, with a direct vertical or gently curved connection.
+      // Only a link passing other bands needs a central transit lane.
+      const railFor=e=>geometry.rail+tracks.get(e)*22*u;
+      const upper=p.y<q.y||(p.y===q.y&&p.x<=q.x);
+      const pId=upper?edge.source:edge.target,qId=upper?edge.target:edge.source;
+      const start=upper?p:q,end=upper?q:p;
+      const sourceBand=geometry.blocks.get(pId).band,targetBand=geometry.blocks.get(qId).band;
+      const opposite=(e,id)=>e.source===id?e.target:e.source;
+      const incident=(id,down)=>{
+        const band=geometry.blocks.get(id).band;
+        return [...tracks.keys()].filter(e=>{
+          if(e.source!==id&&e.target!==id)return false;
+          const other=geometry.blocks.get(opposite(e,id)).band;
+          return down?other>band:other<band;
+        }).sort((a,b)=>{
+          const x=e=>{
+            const peer=opposite(e,id),block=geometry.blocks.get(peer);
+            return Math.abs(block.band-band)===1?geometry.positions.get(peer).x:railFor(e);
+          };
+          return x(a)-x(b)||tracks.get(a)-tracks.get(b);
+        });
+      };
+      const offset=(id,down)=>{
+        const edges=incident(id,down);
+        return (edges.indexOf(edge)-(edges.length-1)/2)*Math.min(16,56/Math.max(1,edges.length-1))*u;
+      };
+      const curve=(x,y,nx,ny)=>{
+        const mid=(y+ny)/2;
+        return " C "+[x,mid,nx,mid,nx,ny].join(" ");
+      };
+      const line=(x,y)=>" L "+x+" "+y;
+      if(sourceBand===targetBand){
+        const from=anchor(pId,start,"right"),to=anchor(qId,end,"left");
+        const peers=[...tracks.keys()].filter(e=>
+          (e.source===pId&&e.target===qId)||(e.source===qId&&e.target===pId));
+        const shift=(peers.indexOf(edge)-(peers.length-1)/2)*Math.min(10,24/Math.max(1,peers.length-1))*u;
+        from[1]+=shift;to[1]+=shift;
+        const mid=(from[0]+to[0])/2;
+        return "M "+from.join(" ")+" C "+[mid,from[1],mid,to[1],...to].join(" ");
+      }
+      const from=anchor(pId,start,"front"),to=anchor(qId,end,"back");
+      from[0]+=offset(pId,true);to[0]+=offset(qId,false);
+      // Fan out below the upper cards and any independent DNS badge.
+      // All departing lines use the same bend height so their order is
+      // preserved instead of producing reversed U-shaped crossings.
+      const bounds=geometry.bandBounds,clear=bounds[sourceBand].clear+8*u;
+      const fanY=clear+(bounds[sourceBand+1].top-clear)*.64;
+      let path="M "+from.join(" ")+line(from[0],clear);
+      if(targetBand===sourceBand+1){
+        return path+curve(from[0],clear,to[0],fanY)+line(...to);
+      }
+      const rail=railFor(edge);
+      // Start the final bend as soon as the preceding infrastructure
+      // cards are clear, rather than making a sharp last-minute turn.
+      const approach=bounds[targetBand-1].clear+8*u,entry=end.y-8*u;
+      return path+curve(from[0],clear,rail,fanY)+line(rail,approach)
+        +curve(rail,approach,to[0],entry)+line(...to);
+    }
+    // Defensive rendering of a future supplied edge outside a group.
+    // Do not synthesize missing relationships.
+    const from=anchor(edge.source,p,"back"),to=anchor(edge.target,q,"back");
+    return "M "+from.join(" ")+" C "+from[0]+" "+(from[1]-30*u)+", "+to[0]+" "+(to[1]-30*u)+", "+to.join(" ");
   }
   _mapPath(edge,geometry){
     const base=this._mapCardPath(edge,geometry);
-    if(!base||this.config?.map_layout!=="holographic")return base;
+    if(!base||geometry.full||this.config?.map_layout!=="holographic")return base;
     const anchors=geometry.platformAnchors;
     if(!anchors)return base;
     const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
@@ -319,6 +634,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const p=geometry.positions.get(edge.source),q=geometry.positions.get(edge.target);
     if(!p||!q)return "";
     const h=geometry.cardHeight;
+    if(geometry.full){const path=this._fullMapCardPath(edge,geometry,p,q);if(path)return path;}
     if(geometry.detailRoot&&(edge.source===geometry.detailRoot||edge.target===geometry.detailRoot)){
       const root=edge.source===geometry.detailRoot?p:q;
       const child=root===p?q:p;
@@ -347,7 +663,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   _mergedHolographicPaths(graph,geometry){
     // Visual union of the existing absolute SVG paths, separately per medium.
     // Preserve each original edge for its tooltip and motion path.
-    const result={lan:"",wlan:""};
+    const result=geometry.full?{lan:"",wlan:"",unknown:""}:{lan:"",wlan:""};
     for(const medium of Object.keys(result)){
       const intervals=new Map(),other=new Set();
       const segment=(x,y,nx,ny)=>{
@@ -361,11 +677,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         }else other.add("M "+x+" "+y+" L "+nx+" "+ny);
       };
       for(const edge of graph.edges){
-        if(edge.medium!==medium)continue;
+        const kind=geometry.full&&!["lan","wlan"].includes(edge.medium)?"unknown":edge.medium;
+        if(kind!==medium)continue;
         const path=this._mapPath(edge,geometry);
         let x=0,y=0;
-        // _mapPath emits only M, L, C, V, H with absolute coordinates.
-        for(const match of path.matchAll(/([MLCVH])\s*([^MLCVH]*)/g)){
+        // Full-map bends also use absolute quadratic curves.
+        for(const match of path.matchAll(/([MLCVHQ])\s*([^MLCVHQ]*)/g)){
           const v=match[2].trim().split(/[\s,]+/).map(Number);
           if(!v.every(Number.isFinite))continue;
           switch(match[1]){
@@ -374,6 +691,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
             case "V": segment(x,y,x,v[0]);y=v[0];break;
             case "H": segment(x,y,v[0],y);x=v[0];break;
             case "C": other.add("M "+x+" "+y+" C "+v.join(" "));x=v[4];y=v[5];break;
+            case "Q": other.add("M "+x+" "+y+" Q "+v.join(" "));x=v[2];y=v[3];break;
           }
         }
       }
@@ -388,6 +706,19 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         emit();
       }
       result[medium]=Array.from(other).join(" ");
+    }
+    return result;
+  }
+  _mergedFullMapPaths(graph,geometry){
+    // Client panels share strokes per medium; distinct infrastructure
+    // relations retain their own paths even where they run in parallel.
+    const result={};
+    const clients=graph.edges.filter(e=>!geometry.tracks.has(e));
+    for(const [medium,d] of Object.entries(this._mergedHolographicPaths({edges:clients},geometry)))
+      result["client:"+medium]=d;
+    for(const medium of ["lan","wlan","unknown"]){
+      result["infrastructure:"+medium]=graph.edges.filter(e=>geometry.tracks.has(e)&&
+        (["lan","wlan"].includes(e.medium)?e.medium:"unknown")===medium).map(e=>this._mapPath(e,geometry)).join(" ");
     }
     return result;
   }
@@ -506,6 +837,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const geometry=this._graphGeometry(graph,viewport.clientWidth,viewport.clientHeight,1);
     if(this._mapAutoFit)this._mapZoom=this._autoFitScale(geometry,viewport.clientWidth,viewport.clientHeight);
     const zoom=this._mapZoom||1;
+    if(graph.full)viewport._fniFullGeometry=geometry;
     // Scale the entire drawing uniformly, including labels, padding, icons
     // and strokes. The clipped stage owns the actual scrollable dimensions.
     stage.style.width=geometry.width*zoom+"px";
@@ -518,19 +850,26 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     for(const node of canvas.querySelectorAll("[data-map-node]")){
       const p=geometry.positions.get(node.dataset.mapNode);
       if(!p)continue;
-      Object.assign(node.style,{left:(p.x-geometry.cardWidth/2)+"px",top:p.y+"px",
-        width:geometry.cardWidth+"px",height:geometry.cardHeight+"px",fontSize:geometry.fontSize+"px"});
+      Object.assign(node.style,{left:(p.x-(p.width??geometry.cardWidth)/2)+"px",top:p.y+"px",
+        width:(p.width??geometry.cardWidth)+"px",height:(p.height??geometry.cardHeight)+"px",fontSize:(p.fontSize??geometry.fontSize)+"px"});
     }
     for(const node of canvas.querySelectorAll("[data-dns-node]")){
       const p=geometry.positions.get("dns-service:"+node.dataset.dnsNode);
       if(!p)continue;
-      Object.assign(node.style,{left:(p.x-geometry.cardWidth/2)+"px",top:p.y+"px",
-        width:geometry.cardWidth+"px",height:geometry.cardHeight+"px",fontSize:geometry.fontSize+"px"});
+      Object.assign(node.style,{left:(p.x-(p.width??geometry.cardWidth)/2)+"px",top:p.y+"px",
+        width:(p.width??geometry.cardWidth)+"px",height:(p.height??geometry.cardHeight)+"px",fontSize:(p.fontSize??geometry.fontSize)+"px"});
     }
     if(this.config?.map_layout==="holographic")geometry.platformAnchors=this._measurePlatformAnchors(canvas,zoom);
     for(const path of canvas.querySelectorAll("[data-edge-index]")){
       const edge=graph.edges[Number(path.dataset.edgeIndex)];
       if(edge){const next=this._mapPath(edge,geometry);if(path.getAttribute?.("d")!==next)path.setAttribute("d",next);}
+    }
+    if(graph.full){
+      const merged=this._mergedFullMapPaths(graph,geometry);
+      for(const path of canvas.querySelectorAll("[data-full-merged]")){
+        const next=merged[path.dataset.fullMerged];
+        if(next!==undefined&&path.getAttribute?.("d")!==next)path.setAttribute("d",next);
+      }
     }
     if(this.config?.map_layout==="holographic"){
       for(const halo of canvas.querySelectorAll("[data-halo-edge]")){
@@ -544,17 +883,18 @@ class FritzNetworkInsightMapCard extends HTMLElement {
           if(next!==undefined&&path.getAttribute?.("d")!==next)path.setAttribute("d",next);
         }
       }
-      if(this.config?.animate_connections!==false)this._prepareMapMotion(canvas);
+      if(!graph.full&&this.config?.animate_connections!==false)this._prepareMapMotion(canvas);
     }
     const label=root.querySelector("[data-zoom-label]");
     if(label)label.textContent=Math.round((this._mapZoom||1)*100)+" %";
     const minus=root.querySelector('[data-map-zoom="out"]');
     const plus=root.querySelector('[data-map-zoom="in"]');
-    if(minus)minus.disabled=zoom<=.5;
-    if(plus)plus.disabled=zoom>=2;
+    if(minus)minus.disabled=zoom<=(graph.full?this._fullMinZoom(viewport,geometry):.5);
+    if(plus)plus.disabled=zoom>=(graph.full?3:2);
     const fit=root.querySelector('[data-map-zoom="fit"]');
     if(fit)fit.setAttribute("aria-pressed",String(Boolean(this._mapAutoFit)));
     if(this._mapAutoFit){viewport.scrollLeft=0;viewport.scrollTop=0;}
+    if(graph.full)this._updateFullMinimap(root,viewport);
   }
   _prepareMapMotion(canvas){
     // Read SVG geometry once per changed path, never during an animation frame.
@@ -624,11 +964,214 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._fitMap(root);
   }
   _changeMapZoom(action,root){
+    const viewport=root?.querySelector?.(".fnc-map-scroll");
+    if(viewport?._fniFullGeometry&&action!=="fit"){
+      const bounds=viewport.getBoundingClientRect();
+      this._zoomFullMap(root,(this._mapZoom||1)*(action==="in"?1.25:.8),
+        bounds.left+viewport.clientWidth/2,bounds.top+viewport.clientHeight/2);
+      return;
+    }
     const current=this._mapZoom||1;
     this._mapAutoFit=action==="fit";
     if(this._mapAutoFit)this._mapZoom=1;
     else this._mapZoom=Math.max(.5,Math.min(2,Math.round((current+(action==="in"?.25:-.25))*100)/100));
     this._fitMap(root);
+  }
+  _fullMinZoom(viewport,geometry){
+    return Math.min(.06,this._autoFitScale(geometry,viewport.clientWidth,viewport.clientHeight));
+  }
+  _zoomFullMap(root,requested,x,y,targetX=x,targetY=y){
+    const viewport=root.querySelector(".fnc-map-scroll");
+    const geometry=viewport?._fniFullGeometry;
+    const stage=viewport?.querySelector(".fnc-map-stage");
+    const canvas=stage?.querySelector(".fnc-map-canvas");
+    if(!geometry||!canvas||!Number.isFinite(requested)||!viewport.clientWidth||!viewport.clientHeight)return;
+    const old=this._mapZoom||1,zoom=Math.max(this._fullMinZoom(viewport,geometry),Math.min(3,requested));
+    const before=stage.getBoundingClientRect();
+    const worldX=(x-before.left)/old,worldY=(y-before.top)/old;
+    this._mapAutoFit=false;this._mapZoom=zoom;
+    // Transform only. No path measurements, DOM rebuild or topology work
+    // during wheel and pinch events.
+    stage.style.width=geometry.width*zoom+"px";
+    stage.style.height=geometry.height*zoom+"px";
+    canvas.style.transform="scale("+zoom+")";
+    const after=stage.getBoundingClientRect();
+    viewport.scrollLeft+=after.left+worldX*zoom-targetX;
+    viewport.scrollTop+=after.top+worldY*zoom-targetY;
+    if(root.querySelector("[data-zoom-label]"))root.querySelector("[data-zoom-label]").textContent=Math.round(zoom*100)+" %";
+    const minus=root.querySelector('[data-map-zoom="out"]'),plus=root.querySelector('[data-map-zoom="in"]');
+    if(minus)minus.disabled=zoom<=this._fullMinZoom(viewport,geometry);
+    if(plus)plus.disabled=zoom>=3;
+    root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+    this._updateFullMinimap(root,viewport);
+  }
+  _updateFullMinimap(root,viewport){
+    const geometry=viewport?._fniFullGeometry,mini=root.querySelector("[data-map-minimap]");
+    const stage=viewport?.querySelector(".fnc-map-stage");
+    if(!geometry||!mini||!stage||!viewport.getBoundingClientRect)return;
+    const z=this._mapZoom||1,bounds=viewport.getBoundingClientRect(),drawing=stage.getBoundingClientRect();
+    const x=Math.max(0,(bounds.left-drawing.left)/z),y=Math.max(0,(bounds.top-drawing.top)/z);
+    const w=Math.min(geometry.width-x,viewport.clientWidth/z-(Math.max(0,drawing.left-bounds.left)/z));
+    const h=Math.min(geometry.height-y,viewport.clientHeight/z-(Math.max(0,drawing.top-bounds.top)/z));
+    const windowRect=mini.querySelector?.("[data-minimap-window]");
+    if(windowRect)for(const [key,value] of Object.entries({x,y,width:Math.max(0,w),height:Math.max(0,h)}))
+      windowRect.setAttribute(key,String(value));
+  }
+  _fullMapSearchMatches(view){
+    const query=(this._mapSearch||"").trim().toLowerCase();
+    if(!query)return [];
+    return (this._mapGraph(view)?.nodes||[]).filter(n=>
+      [n.name,n.ip_address,n.mac,n.dns_name].some(value=>
+        String(value??"").toLowerCase().includes(query)));
+  }
+  _fullMapSearchOptions(view){
+    const matches=this._fullMapSearchMatches(view);
+    return '<option value="">'+this._esc(this._t(this._mapSearch?.trim()&&!matches.length?"no_devices":"search_results"))+'</option>'+
+      matches.map(n=>'<option value="'+this._esc(n.id)+'">'+
+        this._esc(n.name+(n.ip_address?" · "+n.ip_address:""))+'</option>').join("");
+  }
+  _centerFullMapNode(root,id){
+    const viewport=root.querySelector(".fnc-map-scroll"),geometry=viewport?._fniFullGeometry;
+    const stage=viewport?.querySelector(".fnc-map-stage"),position=geometry?.positions.get(id);
+    if(!position||!stage)return;
+    const old=this._mapZoom||1,bounds=viewport.getBoundingClientRect(),drawing=stage.getBoundingClientRect();
+    this._zoomFullMap(root,Math.max(old,1),drawing.left+position.x*old,
+      drawing.top+(position.y+(position.height??geometry.cardHeight)/2)*old,bounds.left+viewport.clientWidth/2,
+      bounds.top+viewport.clientHeight/2);
+    for(const node of viewport.querySelectorAll("[data-map-node]")){
+      node.classList.toggle("fnc-map-found",node.dataset.mapNode===id);
+      if(node.dataset.mapNode===id)node.focus?.({preventScroll:true});
+    }
+  }
+  _bindFullMapSearch(root){
+    const search=root.querySelector("[data-full-map-search]"),results=root.querySelector("[data-full-map-results]");
+    if(!search||!results)return;
+    search.addEventListener("input",()=>{
+      this._mapSearch=search.value;results.innerHTML=this._fullMapSearchOptions(this._view());
+    });
+    search.addEventListener("keydown",event=>{
+      if(event.key!=="Enter")return;
+      event.preventDefault();
+      const first=this._fullMapSearchMatches(this._view())[0];
+      if(first)this._centerFullMapNode(root,first.id);
+    });
+    results.addEventListener("change",()=>{if(results.value)this._centerFullMapNode(root,results.value);});
+  }
+  _bindMapFullscreen(root){
+    const button=root.querySelector("[data-map-fullscreen]");
+    if(!button)return;
+    const update=()=>{
+      const active=this.ownerDocument?.fullscreenElement===root;
+      root.querySelector("[data-map-fullscreen]")?.setAttribute("aria-pressed",String(active));
+    };
+    if(!root._fniFullscreenBound){
+      root._fniFullscreenBound=true;root.addEventListener("fullscreenchange",update);
+    }
+    button.addEventListener("click",async()=>{
+      const feedback=root.querySelector("[data-fullscreen-feedback]");
+      try{
+        if(this.ownerDocument.fullscreenElement===root)await this.ownerDocument.exitFullscreen();
+        else await root.requestFullscreen();
+        if(feedback)feedback.textContent="";
+      }catch(_){if(feedback)feedback.textContent=this._t("map_fullscreen_unavailable");}
+      update();
+    });
+    update();
+  }
+  _selectMapScope(scope){
+    if(scope!=="all"&&scope!=="infrastructure")return;
+    if(scope==="all"&&!this._view().fullView)return;
+    if(this._mapScope===scope)return;
+    this._mapScope=scope;
+    this._selectedComponent=null;this._selectedDevice=null;this._selectedDns=null;
+    this._deviceReturn=null;
+    this._mapZoom=1;this._mapAutoFit=true;this._mapSearch="";
+    const viewport=this._deviceMapRoot()?.querySelector(".fnc-map-scroll");
+    if(viewport){viewport.scrollLeft=0;viewport.scrollTop=0;}
+    this._renderDeviceMap();
+  }
+  _bindFullMapGestures(root){
+    const viewport=root.querySelector(".fnc-full-map-scroll");
+    if(!viewport||viewport._fniGesturesBound)return;
+    viewport._fniGesturesBound=true;
+    const pointers=new Map();
+    let dragging=false,blockClick=false;
+    const point=e=>({x:e.clientX,y:e.clientY});
+    const pair=()=>{
+      const [a,b]=Array.from(pointers.values());
+      return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}:null;
+    };
+    const finish=e=>{
+      if(e.type==="lostpointercapture"&&e.target!==viewport)return;
+      if(!pointers.delete(e.pointerId))return;
+      if(pointers.size)return;
+      if(dragging)blockClick=true;
+      dragging=false;viewport._fniDragging=false;
+      viewport.classList.remove("fnc-map-dragging");
+      if(this._deferredMapRender){
+        this._deferredMapRender=false;this._renderDeviceMap();
+      }
+    };
+    viewport.addEventListener("scroll",()=>this._updateFullMinimap(root,viewport),{passive:true});
+    viewport.addEventListener("wheel",e=>{
+      if(!viewport._fniFullGeometry)return;
+      const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1;
+      const dx=e.deltaX*unit,dy=e.deltaY*unit;
+      // Browsers expose pinch-to-zoom as ctrl+wheel. Discrete mouse-wheel
+      // steps zoom; smooth two-axis/trackpad scrolling pans.
+      const stepped=e.deltaMode!==0||(Math.abs(dy)>=50&&!dx&&Number.isInteger(dy));
+      e.preventDefault();
+      if(e.ctrlKey||stepped&&!e.shiftKey){
+        this._zoomFullMap(root,(this._mapZoom||1)*Math.exp(-Math.max(-240,Math.min(240,dy))*.0025),e.clientX,e.clientY);
+      }else{
+        this._mapAutoFit=false;
+        viewport.scrollLeft+=e.shiftKey&&!dx?dy:dx;
+        viewport.scrollTop+=e.shiftKey&&!dx?0:dy;
+        root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+      }
+    },{passive:false});
+    viewport.addEventListener("pointerdown",e=>{
+      if(!pointers.size)blockClick=false;
+      if(e.pointerType==="mouse"&&(e.button!==0||e.target.closest?.("button")))return;
+      if(pointers.size>=2)return;
+      if(!pointers.size){blockClick=false;dragging=false;}
+      pointers.set(e.pointerId,{...point(e),startX:e.clientX,startY:e.clientY});
+      if(e.pointerType==="mouse")viewport.setPointerCapture?.(e.pointerId);
+      if(pointers.size===2){
+        dragging=true;blockClick=true;viewport._fniDragging=true;
+        for(const id of pointers.keys())try{viewport.setPointerCapture?.(id);}catch(_){}
+      }
+    });
+    viewport.addEventListener("pointermove",e=>{
+      const previous=pointers.get(e.pointerId);
+      if(!previous)return;
+      const oldPair=pair(),next=point(e);
+      pointers.set(e.pointerId,{...previous,...next});
+      const newPair=pair();
+      if(!dragging&&Math.hypot(next.x-previous.startX,next.y-previous.startY)<5)return;
+      if(!dragging){
+        dragging=true;viewport._fniDragging=true;blockClick=true;
+        try{viewport.setPointerCapture?.(e.pointerId);}catch(_){}
+      }
+      viewport.classList.add("fnc-map-dragging");
+      e.preventDefault();
+      if(oldPair&&newPair&&oldPair.d>0&&newPair.d>0){
+        this._zoomFullMap(root,(this._mapZoom||1)*newPair.d/oldPair.d,
+          oldPair.x,oldPair.y,newPair.x,newPair.y);
+      }else{
+        this._mapAutoFit=false;
+        viewport.scrollLeft+=previous.x-next.x;
+        viewport.scrollTop+=previous.y-next.y;
+        root.querySelector('[data-map-zoom="fit"]')?.setAttribute("aria-pressed","false");
+      }
+    });
+    viewport.addEventListener("pointerup",finish);
+    viewport.addEventListener("pointercancel",finish);
+    viewport.addEventListener("lostpointercapture",finish);
+    viewport.addEventListener("click",e=>{
+      if(blockClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}
+      blockClick=false;
+    },true);
   }
   _deviceInfoHtml(view){
     const esc=v=>this._esc(v),t=(k,p)=>this._t(k,p);
@@ -817,7 +1360,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
   _dnsMapNode(row,geometry,holographic){
     const esc=v=>this._esc(v),p=geometry.positions.get("dns-service:"+row.id);
     if(!p)return "";
-    const {cardWidth,cardHeight,fontSize}=geometry;
+    const cardWidth=p.width??geometry.cardWidth,cardHeight=p.height??geometry.cardHeight,fontSize=p.fontSize??geometry.fontSize;
     const state=({success:"online",failed:"offline",unknown:"unknown"})[row.status]||"unknown";
     const status=esc(this._dnsStatusLabel(row));
     const kind=this._t(row.local_resolver?"dns_local_resolver":"dns_server");
@@ -836,15 +1379,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const heading=selected?'<button type="button" class="fnc-map-back" data-map-back>'+t("back_overview")+'</button><h3>'+esc(selected.name)+' · '+t("assigned")+'</h3>':'<h3>'+t("topology_heading")+'</h3>';
     if(!graph)return '<div class="fnc-map-page"><div class="fnc-map-tools">'+heading+'</div><p>'+t("missing_details")+'</p></div>';
     const holographic=this.config?.map_layout==="holographic";
+    const full=Boolean(graph.full);
     const geometry=this._graphGeometry(graph,900,450,1);
     const zoom=this._mapZoom||1;
-    const {width:w,height:h,positions,cardWidth,cardHeight,fontSize}=geometry;
+    const {width:w,height:h,positions}=geometry;
     const node=n=>{
       const id=n.id,p=positions.get(id),g=groupInfo.get(id);
       if(!p)return "";
+      const cardWidth=p.width??geometry.cardWidth,cardHeight=p.height??geometry.cardHeight,fontSize=p.fontSize??geometry.fontSize;
       const component=Boolean(g);
       const isSelected=selected?.id===id;
-      const action=component?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
+      const action=component&&!full?(isSelected?' data-device="'+esc(id)+'"':' data-component="'+esc(id)+'"'):' data-device="'+esc(id)+'"';
       const status=n.online===true?t("online"):n.online===false?t("offline"):'';
       const signal=component?'':this._signalIcon(n);
       const detail=component?'<small>'+t(g.device_count===1?"device_count":"devices_count",{count:g.device_count})+'</small>':((status||signal)?'<small class="fnc-map-device-status">'+(status?'<span>'+status+'</span>':'')+signal+'</small>':'');
@@ -854,7 +1399,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
        const state=holographic?' data-holo-status="'+(n.online===true?"online":n.online===false?"offline":"unknown")+'"':"";
       return '<button type="button" class="fnc-map-node '+esc(n.kind)+(isSelected?' fnc-map-selected':'')+'" data-map-node="'+esc(id)+'"'+action+state+' title="'+esc(n.name)+'" aria-label="'+esc(n.name)+'" style="left:'+(p.x-cardWidth/2)+'px;top:'+p.y+'px;width:'+cardWidth+'px;height:'+cardHeight+'px;font-size:'+fontSize+'px"><span class="fnc-map-icon">'+icon+'</span><span><strong>'+displayName+'</strong><small>'+esc(this._kindLabel(n))+(n.ip_address?' · '+esc(n.ip_address):"")+'</small>'+detail+'</span><b>›</b></button>';
     };
-    const animateConnections=this.config?.animate_connections!==false;
+    const animateConnections=!full&&this.config?.animate_connections!==false;
     const mergedDetail=holographic&&Boolean(selected);
     const merged=mergedDetail?this._mergedHolographicPaths(graph,geometry):{};
     const mergedLines=Object.entries(merged).filter(([,path])=>path).map(([kind,path])=>{
@@ -862,15 +1407,19 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const halo=this.config?.holographic_glow!==false?'<path class="fnc-holo-edge-halo '+kind+'"'+shared+'<path class="fnc-holo-edge-halo inner '+kind+'"'+shared:"";
       return halo+'<path class="'+kind+'"'+shared;
     }).join("");
+    const fullLines=full?Object.entries(this._mergedFullMapPaths(graph,geometry)).map(([key,d])=>{
+      const [role,medium]=key.split(":");
+      return '<path class="'+medium+'" data-full-merged="'+key+'" data-full-stroke="'+role+'" d="'+d+'" aria-hidden="true"/>';
+    }).join(""):"";
     const line=(e,index)=>{
       const path=this._mapPath(e,geometry);
       if(!path)return "";
       // The backend owns both endpoints and the connection medium.
       // Evidence is retained in the tooltip; reported LAN is still LAN.
-      if(holographic&&e.medium!=="lan"&&e.medium!=="wlan")return "";
-      const kind=holographic?e.medium:(e.physical_link_confirmed?"confirmed":"reported");
-      const base='<path class="'+kind+'" data-edge-index="'+index+'" d="'+path+'"'+(mergedDetail?' data-holo-motion-source=""':'')+'><title>'+esc(e.evidence)+'</title></path>';
-      const halo=holographic&&!mergedDetail&&this.config?.holographic_glow!==false?'<path class="fnc-holo-edge-halo '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/><path class="fnc-holo-edge-halo inner '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/>':"";
+      if(!full&&holographic&&e.medium!=="lan"&&e.medium!=="wlan")return "";
+      const kind=(holographic||full)?(e.medium==="lan"||e.medium==="wlan"?e.medium:"unknown"):(e.physical_link_confirmed?"confirmed":"reported");
+      const base='<path class="'+kind+'" data-edge-index="'+index+'"'+(full?' data-full-edge-type="'+(geometry.tracks.has(e)?"infrastructure":"client")+'"':"")+' d="'+path+'"'+(mergedDetail?' data-holo-motion-source=""':'')+'><title>'+esc(e.evidence)+'</title></path>';
+      const halo=holographic&&!full&&!mergedDetail&&this.config?.holographic_glow!==false?'<path class="fnc-holo-edge-halo '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/><path class="fnc-holo-edge-halo inner '+kind+'" data-halo-edge="'+index+'" d="'+path+'" aria-hidden="true"/>':"";
       return halo+base+(!holographic&&animateConnections?'<path class="fnc-map-pulse '+kind+'" data-edge-index="'+index+'" d="'+path+'" aria-hidden="true" style="animation-delay:'+(-(index*0.19)).toFixed(2)+'s"></path>':"");
     };
     const pulses=holographic&&animateConnections?graph.edges.map((e,index)=>{
@@ -879,8 +1428,19 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       if(!path)return "";
       return '<span class="fnc-holo-motion '+e.medium+'" data-motion-edge="'+index+'" aria-hidden="true"></span>';
     }).join(""):"";
-    const panels=holographic&&!selected?this._holographicPanels(view):{top:"",bottom:""};
-    const content='<div class="fnc-map-tools">'+heading+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div>'+(panels.top||panels.bottom?'<div class="fnc-map-frame">':'')+panels.top+'<div class="fnc-map-scroll" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+mergedLines+graph.edges.map(line).join("")+'</svg>'+pulses+graph.nodes.map(node).join("")+(graph.dnsServers||[]).map(row=>this._dnsMapNode(row,geometry,holographic)).join("")+'</div></div></div>'+panels.bottom+(panels.top||panels.bottom?'</div>':'')+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
+    const panels=holographic&&!selected&&!full?this._holographicPanels(view):{top:"",bottom:""};
+    const scopes=!selected&&view.fullView?'<div class="fnc-map-scopes"><button type="button" data-map-scope="infrastructure" aria-pressed="'+!full+'">'+t("map_infrastructure")+'</button><button type="button" data-map-scope="all" aria-pressed="'+full+'">'+t("all")+'</button></div>':"";
+    const offline=full?'<label class="fnc-map-offline"><input type="checkbox" data-map-offline'+(this._mapShowOffline!==false?' checked':'')+'>'+t("offline_devices")+'</label>':"";
+    const search=full?'<div class="fnc-full-search"><input type="search" data-full-map-search aria-label="'+t("search")+'" placeholder="'+t("search")+'" value="'+esc(this._mapSearch||"")+'"><select data-full-map-results aria-label="'+t("search_results")+'">'+this._fullMapSearchOptions(view)+'</select></div>':"";
+    const fullscreen=full&&this.ownerDocument?.fullscreenEnabled?'<button type="button" class="fnc-map-fullscreen" data-map-fullscreen aria-pressed="false">'+t("map_fullscreen")+'</button><span data-fullscreen-feedback role="status"></span>':"";
+    const statuses=full?new Map(graph.nodes.map(n=>[n.id,n.online])):null;
+    const mini=full?'<svg class="fnc-map-minimap" data-map-minimap role="img" aria-label="'+t("map_minimap")+'" viewBox="0 0 '+w+' '+h+'">'+
+      Array.from(positions,([id,p])=>'<rect x="'+(p.x-p.width/2)+'" y="'+p.y+'" width="'+p.width+'" height="'+p.height+'" rx="6" fill="'+(statuses.get(id)===false?'#e98787':'#65cee6')+'"/>').join("")+
+      '<rect data-minimap-window x="0" y="0" width="'+w+'" height="'+h+'" fill="#ffffff15" stroke="#fff" vector-effect="non-scaling-stroke" stroke-width="1.5"/></svg>':"";
+    const legend=full?'<div class="fnc-full-legend"><span><i class="lan"></i>'+t("holo_lan")+'</span><span><i class="wlan"></i>'+t("holo_wlan")+'</span></div>':"";
+    const controls=scopes+offline+search+fullscreen+mini+legend;
+    const groupPanels=full?geometry.panels.map(b=>'<rect class="fnc-full-group-panel" data-medium="'+b.medium+'" x="'+b.x+'" y="'+b.y+'" width="'+b.width+'" height="'+b.height+'" rx="14" />').join("")+geometry.labels.map(b=>'<text class="fnc-full-section-label"'+(b.medium?' data-medium="'+b.medium+'"':"")+' x="'+b.x+'" y="'+b.y+'" text-anchor="'+(b.align||"middle")+'">'+t(b.key)+'</text>').join(""):"";
+    const content='<div class="fnc-map-tools">'+heading+controls+'<div class="fnc-map-zoom"><button type="button" data-map-zoom="out" aria-label="'+t("zoom_out")+'">−</button><span data-zoom-label>'+Math.round((this._mapZoom||1)*100)+' %</span><button type="button" data-map-zoom="in" aria-label="'+t("zoom_in")+'">+</button><button type="button" data-map-zoom="fit" aria-pressed="'+Boolean(this._mapAutoFit)+'">'+t("fit")+'</button></div></div>'+(panels.top||panels.bottom?'<div class="fnc-map-frame">':'')+panels.top+'<div class="fnc-map-scroll'+(full?' fnc-full-map-scroll':'')+'" tabindex="0" aria-label="'+t("topology")+'"><div class="fnc-map-stage" style="width:'+(w*zoom)+'px;height:'+(h*zoom)+'px"><div class="fnc-map-canvas" style="width:'+w+'px;height:'+h+'px;transform:scale('+zoom+')"><svg viewBox="0 0 '+w+' '+h+'">'+groupPanels+mergedLines+fullLines+graph.edges.map(line).join("")+'</svg>'+pulses+graph.nodes.map(node).join("")+(graph.dnsServers||[]).map(row=>this._dnsMapNode(row,geometry,holographic)).join("")+'</div></div></div>'+panels.bottom+(panels.top||panels.bottom?'</div>':'')+(selected?'':'<h3>'+t("unassigned")+': '+esc(view.unassignedCount)+'</h3>');
     return '<div class="fnc-map-page'+(holographic?' fnc-holographic'+(this.config.holographic_glow!==false?' fnc-holo-glow':'')+(this.config.holographic_grid!==false?' fnc-holo-grid':''):'')+'">'+content+'</div>';
   }
   _openMap(deviceId=null){
@@ -972,7 +1532,11 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     if(markup===this[cacheKey]){if(observe)this._observeMap(content);return;}
     const left=content.scrollLeft,top=content.scrollTop;
     const mapScroll=content.querySelector(".fnc-map-scroll");
+    if(mapScroll?._fniDragging){this._deferredMapRender=true;return;}
     const graphLeft=mapScroll?.scrollLeft||0,graphTop=mapScroll?.scrollTop||0;
+    const oldSearch=content.querySelector("[data-full-map-search]");
+    const searchFocused=oldSearch?.matches?.(":focus");
+    const selection=searchFocused?[oldSearch.selectionStart,oldSearch.selectionEnd]:null;
     const oldFrame=content.querySelector(".fnc-map-frame.fnc-holo-compact");
     const openPanels=oldFrame?Array.from(oldFrame.querySelectorAll(".fnc-holo-disclosure[open]")).map(d=>d.dataset.holoKey):[];
     content.innerHTML=markup;
@@ -984,10 +1548,17 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this[cacheKey]=markup;
     this._bindMapClicks(content);
     this._bindDeviceClicks(content);
+    this._bindFullMapGestures(content);
+    this._bindFullMapSearch(content);
+    this._bindMapFullscreen(content);
     content.scrollLeft=left;content.scrollTop=top;
     const newMapScroll=content.querySelector(".fnc-map-scroll");
     if(observe)this._observeMap(content);
     if(newMapScroll){newMapScroll.scrollLeft=graphLeft;newMapScroll.scrollTop=graphTop;}
+    if(searchFocused){
+      const search=content.querySelector("[data-full-map-search]");
+      search?.focus?.({preventScroll:true});if(selection&&search)search.setSelectionRange?.(...selection);
+    }
   }
   _selectMapComponent(id){
     this._selectedComponent=id;
@@ -1050,7 +1621,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     force(".fnc-card,.fnc-wrap,.fnc-map-dialog",{"background-color":palette.background,color:palette.text});
     force(".fnc-stat",{"background-color":palette.background,color:palette.text,"border-color":palette.border});
     force(".fnc-stat strong,.fnc-group-head b",{"color":palette.accent});
-    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node:not([data-holo-status]),.fnc-map-close,.fnc-map-back,.fnc-map-zoom button",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
+    force(".fnc-group-head,.fnc-device,.fnc-search,.fnc-filter,.fnc-map-node:not([data-holo-status]),.fnc-map-close,.fnc-map-back,.fnc-map-zoom button,.fnc-map-scopes button,.fnc-map-fullscreen,.fnc-full-search input,.fnc-full-search select",{"background-color":palette.panel,color:palette.text,"border-color":palette.border});
     force(".fnc-group-head strong,.fnc-device strong",{color:palette.text});
     force(".fnc-group-head small,.fnc-device small",{color:palette.text==="\x231f2937"?"#526277":"#a6bce1"});
     force(".fnc-wrap h2,.fnc-wrap h3",{"color":heading});
@@ -1062,6 +1633,56 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     force(".fnc-exact-owner",{"border-color":palette.border});
     force(".fnc-exact-owner strong,.fnc-exact-text strong",{color:palette.text});
   }
+  _fullMapBackgroundStyles(){
+    // The full-map stage can be much smaller OR much larger than the
+    // viewport. Paint a horizon-free perspective grid on the viewport
+    // itself so fitting, panning and zooming cannot uncover blank margins.
+    // The original infrastructure/detail canvas grid is not changed.
+    return `
+      .fnc-holographic.fnc-holo-grid .fnc-full-map-scroll {
+        background-color:#061321;
+        background-image:
+          repeating-conic-gradient(from 0deg at 50% -55%,#439ac526 0deg .08deg,transparent .08deg 5deg),
+          linear-gradient(to bottom,transparent 0%,
+          transparent 5%,
+          #439ac526 5% calc(5% + 1px),
+          transparent calc(5% + 1px),
+          transparent 12%,
+          #439ac526 12% calc(12% + 1px),
+          transparent calc(12% + 1px),
+          transparent 20%,
+          #439ac526 20% calc(20% + 1px),
+          transparent calc(20% + 1px),
+          transparent 29%,
+          #439ac526 29% calc(29% + 1px),
+          transparent calc(29% + 1px),
+          transparent 39%,
+          #439ac526 39% calc(39% + 1px),
+          transparent calc(39% + 1px),
+          transparent 50%,
+          #439ac526 50% calc(50% + 1px),
+          transparent calc(50% + 1px),
+          transparent 62%,
+          #439ac526 62% calc(62% + 1px),
+          transparent calc(62% + 1px),
+          transparent 75%,
+          #439ac526 75% calc(75% + 1px),
+          transparent calc(75% + 1px),
+          transparent 89%,
+          #439ac526 89% calc(89% + 1px),
+          transparent calc(89% + 1px),
+          transparent 100%),
+          radial-gradient(ellipse at 50% 35%,#12364d55,transparent 70%);
+        background-size:100% 100%;
+        background-attachment:scroll;
+        background-repeat:no-repeat;
+        background-position:center;
+      }
+      .fnc-holographic.fnc-holo-grid .fnc-full-map-scroll .fnc-map-canvas:before {
+        content:none;
+      }
+    `;
+  }
   _cardStyles(){
     return ':host{display:block;width:100%;min-width:0}.fnc-card{background:#161a20;color:#e7eaf0;border-radius:30px;overflow:hidden}.fnc-wrap{padding:14px;box-sizing:border-box;font-family:inherit}.fnc-wrap h2{font-size:22px;font-weight:500;margin:0 0 32px}.fnc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fnc-stat{border:1px solid #344052;border-radius:10px;padding:12px;min-height:75px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}.fnc-stat strong{font-size:26px;color:#03a9f4;line-height:1.1}.fnc-stat small{font-size:12px;color:#b8c8e0}.fnc-meta{display:flex;gap:12px;margin-top:12px;font-size:12px;color:#a8bde0}.fnc-actions{display:flex;justify-content:flex-end;margin:12px 0 10px}.fnc-map-toggle{background:#03a9f4;color:#071522;border:0;border-radius:9px;padding:12px 18px;cursor:pointer;font-weight:600}.fnc-controls{display:flex;gap:8px;margin:8px 0 16px}.fnc-search,.fnc-filter{background:#222c3a;border:1px solid #354357;border-radius:9px;color:#e7eaf0;padding:12px;font:inherit;box-sizing:border-box}.fnc-search{flex:1;min-width:0}.fnc-filter{width:135px}.fnc-wrap h3{font-size:12px;margin:16px 0 10px;font-weight:700}.fnc-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fnc-group-min-width,190px)),1fr));gap:8px}.fnc-group{min-width:0;align-self:start}.fnc-group-items{min-width:0;grid-template-columns:minmax(0,1fr)}.fnc-group-head{width:100%;min-height:72px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:4px;border:1px solid #344052;background:#222c3a;color:#e7eaf0;border-radius:10px;padding:12px;cursor:pointer}.fnc-group-head strong,.fnc-device strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fnc-group-head small,.fnc-device small{display:block;font-size:11px;color:#a6bce1;margin-top:5px}.fnc-group-head>span{min-width:0}.fnc-group-head b{color:#03a9f4;flex:none}.fnc-group-items{display:grid;gap:5px;padding-top:6px}.fnc-other,.fnc-unassigned{display:flex;flex-wrap:wrap;gap:8px}.fnc-device{display:flex;align-items:center;gap:8px;min-width:190px;max-width:100%;border:1px solid #344052;border-radius:9px;background:#222c3a;color:#e7eaf0;text-align:left;padding:10px;cursor:pointer}.fnc-group-items .fnc-device{width:100%;min-width:0}.fnc-device-text{min-width:0}.fnc-signal{flex:none;margin-left:auto;display:block}.fnc-dot{width:8px;height:8px;flex:none;background:#697383;border-radius:50%}.fnc-dot.on{background:#31cb8b}.fnc-wrap footer{font-size:11px;color:#a6bce1;margin-top:14px}.fnc-error{color:#ff9999}.fnc-info{padding:24px;border:1px solid #344052;border-radius:10px}@media(max-width:850px){.fnc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.fnc-controls{flex-wrap:wrap}.fnc-filter{width:100%}}'+
       '.fnc-exact-result{display:flex;flex-direction:column;gap:10px;min-width:300px;max-width:400px;width:100%;background:#222c3a;color:#f1f5f9;border:1px solid #394454;border-radius:10px;padding:12px;text-align:left;cursor:pointer;font:inherit}.fnc-exact-main{display:flex;align-items:center;gap:12px;min-width:0}.fnc-exact-text{min-width:0}.fnc-exact-text strong{display:block;font-size:14px;overflow-wrap:anywhere}.fnc-exact-text small{display:block;font-size:12px;color:#a6bce1;margin-top:4px}.fnc-exact-owner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #394454;padding-top:10px;font-size:12px;color:#a6bce1}.fnc-exact-owner strong{color:#f1f5f9;font-weight:600}'+
@@ -1072,7 +1693,8 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       '.fnc-holo-disclosure{min-width:0;max-width:100%;flex:0 1 auto}.fnc-holo-disclosure>summary{cursor:pointer;box-sizing:border-box;color:#e0f7ff;background:#102a3d;border:1px solid #28617a;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{pointer-events:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure>summary{display:none}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact{box-sizing:border-box;padding-top:38px;padding-bottom:38px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-panels{position:absolute;left:8px;right:8px;flex-wrap:nowrap;align-items:flex-start;z-index:3;gap:8px;pointer-events:none}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-top)){padding-top:0}.fnc-map-frame.fnc-holo-compact:not(:has(>.fnc-holo-bottom)){padding-bottom:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-top{top:4px}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom{bottom:4px;align-items:flex-end}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure{flex:0 1 auto;max-width:calc((100% - 8px)/2);position:relative;pointer-events:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure>summary{padding:7px 9px;width:fit-content;max-width:100%;font-size:12px}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_legend"],.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_summary"]{margin-right:auto}.fnc-map-frame.fnc-holo-compact .fnc-holo-panel{position:absolute;left:0;top:calc(100% + 4px);width:min(260px,var(--fnc-holo-popup-width,80vw));max-width:min(260px,var(--fnc-holo-popup-width,80vw));max-height:var(--fnc-holo-popup-height,40vh);overflow:auto;box-shadow:0 4px 16px #0008}.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"]>.fnc-holo-panel,.fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]>.fnc-holo-panel{left:auto;right:0}.fnc-map-frame.fnc-holo-compact>.fnc-holo-bottom .fnc-holo-panel{top:auto;bottom:calc(100% + 4px)}.fnc-map-frame.fnc-holo-compact .fnc-holo-summary small{overflow-wrap:normal;word-break:normal;hyphens:auto}.fnc-map-dialog-content>.fnc-holographic:not(.fnc-map-detail){height:100%;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-frame{flex:1 1 0;min-height:120px}.fnc-map-dialog-content .fnc-holographic .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:0}.fnc-map-dialog-content .fnc-holographic>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}'+
       '.fnc-holographic .fnc-map-canvas>svg>path[data-holo-merged]{pointer-events:none}.fnc-holographic .fnc-map-canvas>svg>path[data-holo-motion-source]{opacity:0;pointer-events:stroke}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo{stroke-width:9;stroke:#63dfff;opacity:.07;pointer-events:none}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.inner{stroke-width:5;opacity:.16}.fnc-holographic .fnc-map-canvas>svg>path.fnc-holo-edge-halo.wlan{stroke:#ffd38b;stroke-dasharray:6 5}.fnc-holo-motion{position:absolute;left:-2.5px;top:-2.5px;width:5px;height:5px;border-radius:50%;background:#b2f6ff;pointer-events:none;visibility:hidden;will-change:transform;z-index:0}.fnc-holo-motion.wlan{background:#ffe0a6}@media(prefers-reduced-motion:reduce){.fnc-holo-motion{display:none!important}}'+
       '.fnc-embedded-map{height:var(--fnc-embedded-height,620px);min-width:0;box-sizing:border-box;overflow:auto;overflow-x:hidden}.fnc-embedded-map>.fnc-map-page:has(.fnc-map-scroll){height:100%;min-height:0}.fnc-embedded-map .fnc-map-page>.fnc-map-frame{flex:1 1 0;min-height:120px}.fnc-embedded-map .fnc-map-page>.fnc-map-scroll,.fnc-embedded-map .fnc-map-frame>.fnc-map-scroll{flex:1 1 0;height:auto;min-height:120px}.fnc-embedded-map .fnc-map-tools{flex-wrap:wrap}.fnc-embedded-map .fnc-map-frame.fnc-holo-overlays .fnc-holo-disclosure{max-width:min(260px,calc((100% - 8px)/2))}.fnc-embedded-map .fnc-holo-disclosure[data-holo-key="holo_status"],.fnc-embedded-map .fnc-holo-disclosure[data-holo-key="holo_traffic"]{margin-left:auto}.fnc-embedded-map .fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_status"]>.fnc-holo-panel,.fnc-embedded-map .fnc-map-frame.fnc-holo-compact .fnc-holo-disclosure[data-holo-key="holo_traffic"]>.fnc-holo-panel{left:auto;right:0}'+
-      '';
+      '.fnc-full-search{display:flex;gap:4px;flex-wrap:wrap;min-width:0}.fnc-full-search input,.fnc-full-search select,.fnc-map-fullscreen{box-sizing:border-box;font:inherit;font-size:12px;padding:7px;min-width:0;max-width:180px;border:1px solid #394454;border-radius:7px;background:#222c3a;color:#e7eaf0}.fnc-holographic .fnc-map-canvas>svg>path.unknown{stroke:#94a3b8;stroke-dasharray:3 5;opacity:.7}.fnc-map-minimap{display:block;width:132px;height:58px;max-width:100%;border:1px solid #23566c;border-radius:6px;background:#0a1c2a;flex:none}.fnc-map-fullscreen{cursor:pointer}.fnc-map-found{outline:3px solid #f6cf73!important;outline-offset:3px}.fnc-embedded-map:fullscreen,.fnc-map-dialog-content:fullscreen{height:100%!important;width:100%;padding:12px;box-sizing:border-box;background:#071522}.fnc-map-dialog-content:fullscreen>.fnc-map-page:has(.fnc-map-scroll){height:100%;min-height:0}.fnc-map-dialog-content:fullscreen .fnc-map-scroll{flex:1 1 0;height:auto}.fnc-map-scopes{display:flex;gap:4px;flex-wrap:wrap;flex:none}.fnc-map-scopes button{font:inherit;font-size:12px;padding:7px 10px;border:1px solid #394454;border-radius:7px;cursor:pointer}.fnc-map-scopes button[aria-pressed="true"]{outline:2px solid #03a9f4;outline-offset:-2px;font-weight:600}.fnc-map-offline{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;cursor:pointer}.fnc-full-map-scroll{touch-action:none;overscroll-behavior:contain;cursor:grab}.fnc-full-legend{display:flex;flex-direction:column;gap:4px;font-size:11px;white-space:nowrap}.fnc-full-legend span{display:flex;align-items:center;gap:6px}.fnc-full-legend i{width:20px;border-top:2px solid #53c9f5}.fnc-full-legend i.wlan{border-top:2px dashed #dfa76a}.fnc-full-section-label{fill:currentColor;font:600 19px sans-serif}.fnc-full-group-panel{fill:#4ebde90a;stroke:#4ebde937;stroke-width:1}.fnc-full-group-panel[data-medium="wlan"]{fill:#dfa76a08;stroke:#dfa76a44}.fnc-full-group-panel[data-medium="unknown"]{fill:#94a3b80a;stroke:#94a3b837}.fnc-full-section-label[data-medium]{font-size:15px;fill:#78cfe9}.fnc-full-section-label[data-medium="wlan"]{fill:#e2b37a}.fnc-full-section-label[data-medium="unknown"]{fill:#9ba9b9}.fnc-full-map-scroll .fnc-map-canvas>svg>path[data-full-stroke="client"]{stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.fnc-full-map-scroll .fnc-map-canvas>svg>path[data-full-stroke="infrastructure"]{stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.fnc-full-map-scroll .fnc-map-canvas>svg>path.lan{stroke:#53c9f5;stroke-dasharray:none}.fnc-full-map-scroll .fnc-map-canvas>svg>path.wlan{stroke:#dfa76a;stroke-dasharray:6 5}.fnc-full-map-scroll .fnc-map-canvas>svg>path.unknown{stroke:#91a5b5;stroke-dasharray:2 5}.fnc-full-map-scroll .fnc-map-canvas>svg>path.fnc-full-muted{opacity:.13}.fnc-full-map-scroll .fnc-map-canvas>svg>path[data-full-merged]{pointer-events:none}.fnc-full-map-scroll .fnc-map-canvas>svg>path[data-full-edge-type]:not(.fnc-full-active){opacity:0;pointer-events:stroke}.fnc-full-map-scroll .fnc-map-canvas>svg>path.fnc-full-active{stroke-width:4;opacity:1}.fnc-full-map-scroll.fnc-map-dragging,.fnc-full-map-scroll.fnc-map-dragging *{cursor:grabbing!important;user-select:none}'+
+      this._fullMapBackgroundStyles();
   }
   _renderEmbeddedMap(view){
     const esc=v=>this._esc(v),t=k=>esc(this._t(k));
@@ -1243,7 +1865,34 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     this._bindMapClicks(this._overviewRoot||this);
     this._bindDeviceClicks(this._overviewRoot||this);
   }
+  _highlightFullMapNode(root,id){
+    const graph=this._mapGraph(this._view());
+    if(!graph?.full)return;
+    const canvas=root.querySelector(".fnc-map-canvas");
+    if(!canvas)return;
+    for(const path of canvas.querySelectorAll("[data-full-merged]"))path.classList.toggle("fnc-full-muted",Boolean(id));
+    for(const path of canvas.querySelectorAll("[data-edge-index]")){
+      const edge=graph.edges[Number(path.dataset.edgeIndex)];
+      const active=Boolean(id&&edge&&(edge.source===id||edge.target===id));
+      path.classList.toggle("fnc-full-muted",Boolean(id)&&!active);
+      path.classList.toggle("fnc-full-active",active);
+    }
+  }
+  _bindFullMapHighlight(root){
+    const canvas=root.querySelector?.(".fnc-full-map-scroll .fnc-map-canvas");
+    if(!canvas||canvas._fniHighlightBound)return;
+    canvas._fniHighlightBound=true;
+    for(const node of canvas.querySelectorAll("[data-map-node]")){
+      const highlight=()=>this._highlightFullMapNode(root,node.dataset.mapNode);
+      const clear=()=>this._highlightFullMapNode(root,null);
+      node.addEventListener("pointerenter",highlight);
+      node.addEventListener("pointerleave",clear);
+      node.addEventListener("focus",highlight);
+      node.addEventListener("blur",clear);
+    }
+  }
   _bindMapClicks(root){
+    this._bindFullMapHighlight(root);
     root.querySelectorAll("[data-dns-node]").forEach(b=>b.addEventListener("click",()=>{
       this._selectedDns=b.dataset.dnsNode;
       this._renderDeviceMap();
@@ -1261,6 +1910,10 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     root.querySelectorAll("[data-device-back]").forEach(b=>b.addEventListener("click",()=>this._backMapDevice()));
     root.querySelectorAll("[data-info-diagnostics]").forEach(d=>d.addEventListener("toggle",()=>{if(d.isConnected)this._infoDiagnosticsOpen=d.open;}));
     root.querySelectorAll("[data-map-zoom]").forEach(b=>b.addEventListener("click",()=>this._changeMapZoom(b.dataset.mapZoom,root)));
+    root.querySelectorAll("[data-map-scope]").forEach(b=>b.addEventListener("click",()=>this._selectMapScope(b.dataset.mapScope)));
+    root.querySelectorAll("[data-map-offline]").forEach(b=>b.addEventListener("change",()=>{
+      this._mapShowOffline=b.checked;this._mapAutoFit=true;this._renderDeviceMap();
+    }));
   }
   _bindDeviceClicks(root){
     root.querySelectorAll("[data-device]").forEach(b=>b.addEventListener("click",()=>{

@@ -15,6 +15,403 @@ class NetworkCenterFrontendTests(unittest.TestCase):
                               "sensor.fritzbox_network_insight_"):
                 self.assertNotIn(forbidden, source, name)
 
+    def test_full_map_backend_projection_and_gestures(self):
+        script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const registry=new Map();
+const sandbox={HTMLElement:class{},customElements:{get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)},window:{}};
+vm.createContext(sandbox);
+const source=fs.readFileSync(process.argv[1],'utf8').replace(/^import (networkCenter[A-Z][a-z]+) from "(.*?)";$/gm,(_,name,relative)=>{
+  const raw=fs.readFileSync(path.resolve(path.dirname(process.argv[1]),relative.split('?')[0]),'utf8');
+  return 'const '+name+' = '+raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)+';';
+});
+vm.runInContext(source,sandbox);
+const card=new (registry.get('fritz-network-insight-map-card'))();
+card.setConfig({display_mode:'map',map_layout:'holographic'});
+card._hass={language:'de'};
+const nodes=[{id:'a',kind:'router',name:'Router',online:true},
+ {id:'b',kind:'device',name:'PC',online:true},{id:'c',kind:'device',name:'Offline',online:false},
+ {id:'d',kind:'device',name:'Unknown',online:null}];
+const link={source:'a',target:'b',medium:'lan',evidence:'backend-only',physical_link_confirmed:false};
+card._data={network_center:{schema_version:1,nodes,component_ids:['a'],
+ groups:[{component_id:'a',device_count:1,device_ids:['b']}],offline_ids:['c'],unassigned_ids:['d'],
+ unassigned_count:1,component_edges:[],layout_rows:[['a']],stats:{total:4},
+ full_view:{node_ids:['a','b','c','d'],edges:[link],layout_rows:[['a'],['b'],['d'],['c']],offline_ids:['c']}}};
+let view=card._view();assert.equal(card._mapGraph(view).nodes.length,1);
+assert(card._mapHtml(view).includes('data-map-scope="all"'));
+card._mapScope='all';
+const g=card._mapGraph(view),snapshot=JSON.stringify(card._data);
+assert.equal(g.nodes.length,4);assert.equal(g.edges.length,1);assert.equal(g.edges[0],link);
+let html=card._mapHtml(view);assert(html.includes('fnc-full-map-scroll'));
+// The perspective background belongs to the scroll viewport (not the
+// transformed drawing). Full fit, panning and zoom cannot uncover margins.
+const css=card._cardStyles();
+const viewportGrid=css.match(/\.fnc-holographic\.fnc-holo-grid \.fnc-full-map-scroll\s*\{([^}]+)\}/)[1];
+assert(viewportGrid.includes('repeating-conic-gradient'));
+assert(viewportGrid.includes('background-size:100% 100%'));
+assert(viewportGrid.includes('background-attachment:scroll'));
+assert(css.match(/\.fnc-holographic\.fnc-holo-grid \.fnc-full-map-scroll \.fnc-map-canvas:before\s*\{\s*content:none;/));
+assert(css.includes('.fnc-holographic.fnc-holo-grid .fnc-map-canvas:before{inset:-55%'));
+card.config.holographic_grid=false;
+assert(!card._mapHtml(view).includes('fnc-holo-grid'));
+card.config.holographic_grid=true;
+assert(html.includes('data-map-node="a" data-device="a"'));
+assert(html.includes('data-map-node="d"'));assert(html.includes('data-map-node="c"'));
+assert(!html.includes('data-motion-edge'));
+assert(html.includes('data-map-minimap'));assert(html.includes('data-full-map-search'));
+card._mapSearch='offline';assert.equal(card._fullMapSearchMatches(view)[0].id,'c');
+assert(card._fullMapSearchOptions(view).includes('Offline'));
+card._mapShowOffline=false;assert.equal(card._fullMapSearchMatches(view).length,0);
+card._mapShowOffline=true;card._mapSearch='';
+card._mapShowOffline=false;assert.equal(card._mapGraph(view).nodes.length,3);
+assert.equal(card._mapGraph(view).edges[0],link);card._mapShowOffline=true;
+const geometry=card._graphGeometry(g,800,400,1);
+const same=card._graphGeometry(g,1500,700,1);assert.equal(same.width,geometry.width);assert.equal(same.height,geometry.height);
+assert.equal(JSON.stringify([...same.positions]),JSON.stringify([...geometry.positions]));
+assert.equal(JSON.stringify(card._data),snapshot);
+// Multiple backend groups with both media, chained switches and a long
+// infrastructure cross-link. Visual layout may change, topology must not.
+const originalData=card._data;
+const comps=['r','s','w','t'];
+const groupMembers={r:['r1','r2','r3','r4','r5','r6','r7','r8'],
+ s:['s1','s2','s3','s4'],w:['w1','w2'],t:['t1']};
+const allNodes=[...comps.map((id,i)=>({id,name:id,online:true,kind:i===0?'router':i===2?'repeater':'switch'})),
+ ...Object.values(groupMembers).flat().map(id=>({id,name:id,online:true,kind:'device'})),
+ {id:'loose',name:'Unassigned',online:true,kind:'device'},
+ {id:'off',name:'Offline',online:false,kind:'device'}];
+const edge=(source,target,medium)=>({source,target,medium,evidence:'backend-only',physical_link_confirmed:false});
+const infra=[edge('r','s','lan'),edge('r','w','wlan'),edge('s','t','lan'),edge('r','t','wlan')];
+const links=[...infra,...Object.entries(groupMembers).flatMap(([owner,ids])=>ids.map((id,i)=>edge(owner,id,i%2?'wlan':'lan')))];
+const rows=[['r'],['s','w'],['t']];
+card._data={network_center:{schema_version:1,nodes:allNodes,component_ids:comps,
+ groups:comps.map(id=>({component_id:id,device_count:groupMembers[id].length,device_ids:groupMembers[id]})),
+ offline_ids:['off'],unassigned_ids:['loose'],unassigned_count:1,component_edges:infra,
+ layout_rows:rows,stats:{total:allNodes.length},full_view:{node_ids:allNodes.map(n=>n.id),edges:links,
+ layout_rows:[...rows,...Object.values(groupMembers),['loose'],['off']],offline_ids:['off']}}};
+const before=JSON.stringify(card._data),gg=card._mapGraph(card._view()),geom=card._graphGeometry(gg,1000,800,1);
+assert.deepEqual(Array.from(gg.edges),links);
+assert.equal(geom.positions.size,allNodes.length);
+// The infrastructure stays in a central backbone; each supplied row
+// has two visual wings without changing ownership or edges.
+assert(geom.positions.get('s').x<geom.positions.get('w').x);
+assert(geom.positions.get('s').y===geom.positions.get('w').y);
+assert(geom.positions.get('r').y<geom.positions.get('s').y);
+assert(geom.positions.get('t').y>geom.positions.get('s').y);
+assert(geom.positions.get('r').y<geom.positions.get('t').y);
+for(const [owner,ids] of Object.entries(groupMembers)){
+ const root=geom.positions.get(owner),block=geom.blocks.get(owner);
+ for(const id of ids){
+  const pos=geom.positions.get(id),placement=geom.owners.get(id);
+  assert.equal(placement.id,owner);
+  assert.equal(placement.medium,links.find(e=>e.source===owner&&e.target===id).medium);
+  const panel=geom.panels.find(p=>p.owner===owner&&p.medium===placement.medium);
+  assert(placement.side>0?pos.x-pos.width/2>root.x+root.width/2:pos.x+pos.width/2<root.x-root.width/2);
+  assert(pos.x-pos.width/2>=panel.x&&pos.x+pos.width/2<=panel.x+panel.width);
+  assert(pos.y>=panel.y&&pos.y+pos.height<=panel.y+panel.height);
+  assert(pos.y+pos.height<=block.bottom);
+  assert(pos.width<root.width&&pos.height<root.height);
+ }
+}
+function sampleFullPath(path){
+ const points=[];
+ let from;
+ for(const match of path.matchAll(/([MLQC])\s*([^MLQC]*)/g)){
+  const nums=match[2].trim().split(/\s+/).map(Number);
+  const to=nums.slice(-2);
+  if(match[1]==='M')points.push(to);
+  else{
+   // Sample by control-polygon length, including sharp turns.
+   let length=0,last=from;
+   for(let j=0;j<nums.length;j+=2){
+    length+=Math.hypot(nums[j]-last[0],nums[j+1]-last[1]);
+    last=nums.slice(j,j+2);
+   }
+   const samples=Math.max(1,Math.ceil(length/3));
+   for(let i=1;i<=samples;i++){
+    const t=i/samples,v=1-t;
+    const point=match[1]==='Q'?[v*v*from[0]+2*v*t*nums[0]+t*t*to[0],v*v*from[1]+2*v*t*nums[1]+t*t*to[1]]
+     :match[1]==='C'?[v*v*v*from[0]+3*v*v*t*nums[0]+3*v*t*t*nums[2]+t*t*t*to[0],v*v*v*from[1]+3*v*v*t*nums[1]+3*v*t*t*nums[3]+t*t*t*to[1]]
+     :[v*from[0]+t*to[0],v*from[1]+t*to[1]];
+    points.push(point);
+   }
+  }
+  from=to;
+ }
+ return points;
+}
+function verifyFullGeometry(geom,links,infra){
+for(const [id,p] of geom.positions){
+ assert(p.x-p.width/2>=0&&p.x+p.width/2<=geom.width&&p.y>=0&&p.y+p.height<=geom.height);
+ for(const [other,q] of geom.positions){
+  if(id===other)continue;
+  assert(Math.abs(p.x-q.x)>=(p.width+q.width)/2||
+   p.y+p.height<=q.y||q.y+q.height<=p.y,'overlapping cards '+id+'/'+other);
+ }
+}
+for(const a of geom.panels)for(const b of geom.panels)if(a!==b){
+ assert(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y,'overlapping media panels');
+}
+const leftOfBackbone=Math.max(0,...geom.panels.filter(p=>p.side<0).map(p=>p.x+p.width));
+const rightOfBackbone=Math.min(geom.width,...geom.panels.filter(p=>p.side>0).map(p=>p.x));
+for(const e of links){
+ const path=card._mapPath(e,geom);
+ assert(path.startsWith('M '));assert(path.includes(' Q ')||path.includes(' C '));
+ // Sample the real quadratic/line drawing routes rather than only testing
+ // endpoints: no relation may traverse an unrelated device's rectangle.
+ const points=sampleFullPath(path);
+ for(const [x,y] of points){
+  assert(Number.isFinite(x)&&Number.isFinite(y));
+  if(infra.includes(e))assert(x>leftOfBackbone&&x<rightOfBackbone,'infrastructure crosses clients');
+  for(const [id,p] of geom.positions){
+   if(id===e.source||id===e.target)continue;
+   assert(!(x>p.x-p.width/2+1&&x<p.x+p.width/2-1&&y>p.y+1&&y<p.y+p.height-1),
+    'path crosses unrelated card '+e.source+'/'+e.target+'/'+id);
+  }
+ }
+ if(infra.includes(e)&&geom.blocks.get(e.source).band!==geom.blocks.get(e.target).band){
+  assert(points.every((p,i)=>!i||p[1]>=points[i-1][1]-1e-6),'infrastructure loops back vertically');
+  if(Math.abs(geom.blocks.get(e.source).band-geom.blocks.get(e.target).band)===1){
+   const direction=Math.sign(points.at(-1)[0]-points[0][0]);
+   assert(points.every((p,i)=>!i||direction*(p[0]-points[i-1][0])>=-1e-6),'adjacent link detours sideways');
+   assert.equal((path.match(/ C /g)||[]).length,1);
+  }
+ }
+
+}
+}
+verifyFullGeometry(geom,links,infra);
+assert.notEqual(geom.owners.get('r1').rail,geom.owners.get('r2').rail);
+assert.notEqual(geom.owners.get('r1').lead,geom.owners.get('r2').lead);
+assert.equal(geom.labels.filter(label=>!label.medium).length,2);
+assert.equal(new Set(geom.tracks.values()).size,infra.length);
+// A nearest panel must not first rise above its platform rim then dip.
+const directEdge=links.find(e=>e.source==='t'&&e.target==='t1');
+const directPath=card._mapPath(directEdge,geom);
+const initial=directPath.match(/^M ([^ ]+) ([^ ]+) C ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)/).slice(1).map(Number);
+assert(initial[3]>=Math.min(initial[1],initial[7])&&initial[3]<=Math.max(initial[1],initial[7]));
+assert(initial[5]>=Math.min(initial[1],initial[7])&&initial[5]<=Math.max(initial[1],initial[7]));
+assert.equal(initial[7],geom.owners.get('t1').firstBranch);
+assert(!geom.owners.has('loose')&&!geom.owners.has('off'));
+assert(geom.labels.some(label=>label.medium==='lan')&&geom.labels.some(label=>label.medium==='wlan'));
+const scaled=card._graphGeometry(gg,1000,800,.5);
+assert.equal(scaled.width,geom.width*.5);
+assert.equal(scaled.positions.get('r1').width,geom.positions.get('r1').width*.5);
+assert.equal(scaled.owners.get('r1').rail,geom.owners.get('r1').rail*.5);
+assert.equal(JSON.stringify(card._data),before);
+const markup=card._mapHtml(card._view());
+assert(markup.includes('fnc-full-group-panel" data-medium="lan"'));
+assert(markup.includes('fnc-full-group-panel" data-medium="wlan"'));
+assert(markup.includes('data-full-edge-type="infrastructure"'));
+assert(markup.includes('data-full-edge-type="client"'));
+assert(markup.includes('data-full-merged="client:wlan"'));
+assert(markup.includes('data-full-merged="infrastructure:lan"'));
+const union=card._mergedFullMapPaths(gg,geom);
+assert(union['client:wlan'].includes(' Q '));
+assert(union['client:lan']);
+assert.equal(union['client:unknown'],'');
+assert.equal(gg.edges.length,links.length);
+assert(markup.includes('fnc-full-legend'));
+assert(!markup.includes('data-halo-edge')); // no stacked glows
+assert(markup.includes('class="lan" data-edge-index="0"'));
+assert(markup.includes('class="wlan" data-edge-index="1"'));
+// Focus highlights only the supplied incident edges, never inferred links.
+const elements=links.map((e,i)=>({dataset:{edgeIndex:i},flags:{},classList:{toggle(k,v){elements[i].flags[k]=v;}}}));
+const fakeRoot={querySelector:()=>({querySelectorAll:()=>elements})};
+card._highlightFullMapNode(fakeRoot,'r1');
+for(let i=0;i<links.length;i++)assert.equal(elements[i].flags['fnc-full-active'],links[i].target==='r1');
+card._highlightFullMapNode(fakeRoot,null);
+assert(elements.every(e=>!e.flags['fnc-full-muted']));
+// A realistic large LAN/WLAN layout with seven infrastructure nodes,
+// 60 assigned end devices, six loose/offline nodes, and a DNS service.
+const largeIds=['lr','lf','lk','ls','lx','lw','lt'];
+const largeRows=[[largeIds[0]],largeIds.slice(1,5),largeIds.slice(5)];
+const sizes=[17,12,11,5,1,14,0];
+const largeInfra=[[0,1,'wlan'],[0,2,'wlan'],[0,3,'lan'],[0,4,'lan'],[3,5,'lan'],[3,6,'lan']]
+ .map(([a,b,m])=>edge(largeIds[a],largeIds[b],m));
+const largeEdges=[...largeInfra],largeGroups=new Map();
+for(const [i,id] of largeIds.entries()){
+ const members=[];
+ for(let j=0;j<sizes[i];j++){
+  const child=id+'-'+j,medium=(i===0?j===0:[3,4,6].includes(i))?'lan':'wlan';
+  members.push(child);
+  // A reversed published edge must still render the same association.
+  largeEdges.push(j%2?edge(child,id,medium):edge(id,child,medium));
+ }
+ largeGroups.set(id,members);
+}
+const largeLoose=['unknown-device','off1','off2','off3','off4','off5'];
+const largeGraph={full:true,componentRows:largeRows,groups:largeGroups,edges:largeEdges,
+ rows:[...largeRows,...largeGroups.values(),largeLoose],offlineIds:new Set(largeLoose.slice(1)),
+ dnsServers:[{id:'dns'}]};
+const largeGeometry=card._graphGeometry(largeGraph,1920,900,1);
+assert.equal(largeGeometry.positions.size,74); // 73 devices + independent DNS badge
+assert(largeGeometry.width>largeGeometry.height); // suited to landscape display
+assert(largeGeometry.owners.get('lr-0').medium==='lan');
+assert(largeGeometry.owners.get('lr-1').medium==='wlan');
+assert.equal(largeGeometry.blocks.get('lr').side,0);
+assert.deepEqual(new Set(largeGroups.get('lr').map(id=>largeGeometry.owners.get(id).side)),new Set([-1,1]));
+// A component may use both drawing wings, but every reported medium has
+// precisely one panel. Even an unbalanced 1 LAN / 16 WLAN split must
+// not create two WLAN boxes or duplicate device-to-parent assignments.
+function verifyOnePanelPerMedium(graph,geometry){
+ const keys=geometry.panels.map(p=>p.owner+':'+p.medium);
+ assert.equal(new Set(keys).size,keys.length,'duplicate owner/medium panel');
+ const labels=geometry.labels.filter(label=>label.medium);
+ assert.equal(labels.length,geometry.panels.length);
+ for(const [owner,members] of graph.groups){
+  for(const id of members){
+   const placement=geometry.owners.get(id);
+   assert.equal(placement.id,owner);
+   const pos=geometry.positions.get(id);
+   const panel=geometry.panels.find(p=>p.owner===owner&&p.medium===placement.medium);
+   assert(panel,'missing owner/medium panel');
+   assert.equal(placement.side,panel.side);
+   assert(pos.x-pos.width/2>=panel.x&&pos.x+pos.width/2<=panel.x+panel.width);
+   assert(pos.y>=panel.y&&pos.y+pos.height<=panel.y+panel.height);
+  }
+ }
+}
+verifyOnePanelPerMedium(largeGraph,largeGeometry);
+assert.equal(largeGeometry.panels.filter(p=>p.owner==='lr'&&p.medium==='wlan').length,1);
+assert.equal(largeGeometry.owners.get('lr-0').side,-1);
+assert(largeGroups.get('lr').slice(1).every(id=>largeGeometry.owners.get(id).side===1));
+// A heavily populated top-level component with one medium must also
+// keep that medium in a single box. No empty panel or new edge is added.
+const singleMediaGraph={...largeGraph,edges:largeGraph.edges.map(e=>
+ e.source==='lr-0'||e.target==='lr-0'?{...e,medium:'wlan'}:e)};
+const singleMediaBefore=JSON.stringify(singleMediaGraph.edges);
+const singleMediaGeom=card._graphGeometry(singleMediaGraph,1920,900,1);
+verifyOnePanelPerMedium(singleMediaGraph,singleMediaGeom);
+assert.equal(singleMediaGeom.panels.filter(p=>p.owner==='lr').length,1);
+assert.equal(singleMediaGeom.panels.find(p=>p.owner==='lr').medium,'wlan');
+assert.equal(JSON.stringify(singleMediaGraph.edges),singleMediaBefore);
+verifyFullGeometry(singleMediaGeom,singleMediaGraph.edges,largeInfra);
+// An explicit unknown medium is left as unknown and has its own single panel.
+const mixedMediaGraph={...largeGraph,edges:largeGraph.edges.map(e=>
+ e.source==='lr-16'||e.target==='lr-16'?{...e,medium:null}:e)};
+const mixedMediaGeom=card._graphGeometry(mixedMediaGraph,1920,900,1);
+verifyOnePanelPerMedium(mixedMediaGraph,mixedMediaGeom);
+assert.deepEqual(new Set(mixedMediaGeom.panels.filter(p=>p.owner==='lr').map(p=>p.medium)),
+ new Set(['lan','wlan','unknown']));
+assert.equal(mixedMediaGeom.owners.get('lr-16').medium,'unknown');
+verifyFullGeometry(mixedMediaGeom,mixedMediaGraph.edges,largeInfra);
+assert.equal(new Set(largeGeometry.tracks.values()).size,largeInfra.length);
+assert(largeGeometry.positions.has('dns-service:dns'));
+assert(!largeGeometry.owners.has('dns-service:dns'));
+verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+verifySeparatedInfrastructure(largeGeometry);
+// Simulate SVG rim coordinates from the actual holographic DOM. Both
+// the measured and fallback routes must remain clear of unrelated cards.
+largeGeometry.platformAnchors=new Map([...largeGeometry.positions].map(([id,p])=>[id,{
+ left:{x:p.x-p.width*.32,y:p.y+p.height*.48},
+ right:{x:p.x+p.width*.32,y:p.y+p.height*.48},
+ back:{x:p.x,y:p.y+p.height*.35},
+ front:{x:p.x,y:p.y+p.height*.58}
+}]));
+verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+// Representative topology from the reported U-shaped connections:
+// four children of the router, two children of the left switch.
+// Distinct infrastructure strokes must neither touch nor cross.
+function verifySeparatedInfrastructure(geometry){
+ const paths=largeInfra.map(e=>sampleFullPath(card._mapPath(e,geometry)));
+ const xAt=(points,y)=>{
+  const i=points.findIndex(p=>p[1]>=y);
+  if(i<=0)return points[0][0];
+  const a=points[i-1],b=points[i],t=(y-a[1])/(b[1]-a[1]||1);
+  return a[0]+t*(b[0]-a[0]);
+ };
+ for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){
+  const a=paths[i],b=paths[j],lo=Math.max(a[0][1],b[0][1]),hi=Math.min(a.at(-1)[1],b.at(-1)[1]);
+  if(lo>hi)continue;
+  const direction=Math.sign(xAt(a,lo)-xAt(b,lo));
+  for(let y=lo;y<=hi;y+=2){
+   const separation=direction*(xAt(a,y)-xAt(b,y));
+   assert(separation>=4,'joined or crossed infrastructure strokes '+i+'/'+j+' at '+y);
+  }
+ }
+}
+verifySeparatedInfrastructure(largeGeometry);
+const switchClient=largeEdges.find(e=>e.source==='ls'&&e.target==='ls-0');
+const switchPath=card._mapPath(switchClient,largeGeometry);
+const smooth=switchPath.match(/^M ([^ ]+) ([^ ]+) C ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)/).slice(1).map(Number);
+assert.equal(smooth[1],largeGeometry.platformAnchors.get('ls').left.y);
+assert.equal(smooth[3],smooth[1]);
+assert.equal(smooth[5],smooth[7]);
+assert.equal(smooth[7],largeGeometry.owners.get('ls-0').firstBranch);
+const ends=largeInfra.slice(0,2).map(e=>card._mapPath(e,largeGeometry).split(' ').slice(-2).map(Number));
+assert.notEqual(ends[0][0],ends[1][0]); // separate WLAN destination platforms
+// A published same-band cross-link remains a direct horizontal curve
+// instead of being dropped or routed through a fictitious parent.
+const sameBand=edge('ls','lx','lan'),sameBandReverse=edge('lx','ls','wlan');
+const sameBandGraph={...largeGraph,edges:[...largeEdges,sameBand,sameBandReverse]};
+const sameBandGeom=card._graphGeometry(sameBandGraph,1920,900,1);
+for(const relation of [sameBand,sameBandReverse]){
+ const path=card._mapPath(relation,sameBandGeom),points=sampleFullPath(path);
+ assert.equal((path.match(/ C /g)||[]).length,1);
+ assert(points.every((p,i)=>!i||p[0]>=points[i-1][0]-1e-6));
+ assert(points.every(p=>Math.abs(p[1]-points[0][1])<=1e-6));
+}
+assert.notEqual(card._mapPath(sameBand,sameBandGeom),card._mapPath(sameBandReverse,sameBandGeom));
+assert.equal(sameBandGraph.edges.length,largeEdges.length+2);
+
+
+const unknownGraph={full:true,componentRows:[['a']],groups:new Map([['a',['b','c']]]),
+ edges:[edge('a','b',null)],rows:[['a'],['b','c']],offlineIds:new Set(),dnsServers:[]};
+const unknownGeom=card._graphGeometry(unknownGraph,800,400,1);
+assert.equal(unknownGeom.owners.get('b').medium,'unknown');
+assert.equal(unknownGeom.owners.get('c').medium,'unknown');
+assert.equal(unknownGraph.edges.length,1); // no edge fabricated for c
+assert(card._mergedFullMapPaths(unknownGraph,unknownGeom)['client:unknown']);
+card._data=originalData;
+// Mock native scroll geometry: zoom is anchored to the point under the cursor.
+const handlers={},canvas={style:{}},stage={style:{},querySelector:()=>canvas,
+ getBoundingClientRect:()=>({left:10-viewport.scrollLeft,top:20-viewport.scrollTop})};
+const viewport={_fniFullGeometry:geometry,clientWidth:300,clientHeight:250,scrollLeft:40,scrollTop:80,
+ querySelector:()=>stage,getBoundingClientRect:()=>({left:10,top:20}),
+ addEventListener:(type,fn)=>handlers[type]=fn,setPointerCapture(){},classList:{add(){},remove(){}}};
+const controls={};
+const root={querySelector:s=>s==='.fnc-map-scroll'||s==='.fnc-full-map-scroll'?viewport:
+ controls[s]||(controls[s]={setAttribute(k,v){this[k]=v}})};
+card._mapZoom=1;
+card._zoomFullMap(root,2,110,120);
+assert.equal(card._mapZoom,2);assert.equal(canvas.style.transform,'scale(2)');
+assert.equal(viewport.scrollLeft,180);assert.equal(viewport.scrollTop,260);
+card._bindFullMapGestures(root);assert(handlers.wheel);assert(handlers.pointermove);
+function e(overrides={}){
+ return {pointerId:1,pointerType:'mouse',button:0,target:{closest:()=>false},
+  clientX:100,clientY:100,preventDefault(){this.prevented=true;},
+  stopImmediatePropagation(){this.stopped=true;},...overrides};
+}
+const oldZoom=card._mapZoom;
+handlers.wheel(e({deltaX:0,deltaY:-100,deltaMode:0,ctrlKey:false,shiftKey:false}));
+assert(card._mapZoom>oldZoom);assert.equal(card._mapAutoFit,false);
+const left=viewport.scrollLeft,top=viewport.scrollTop;
+handlers.wheel(e({deltaX:12,deltaY:14,deltaMode:0,ctrlKey:false,shiftKey:false}));
+assert.equal(viewport.scrollLeft,left+12);assert.equal(viewport.scrollTop,top+14);
+handlers.pointerdown(e());
+const dragTop=viewport.scrollTop;
+handlers.pointermove(e({clientY:60}));
+assert.equal(viewport.scrollTop,dragTop+40);assert(viewport._fniDragging);
+handlers.pointerup(e());assert(!viewport._fniDragging);
+const ignored=e({detail:1});handlers.click(ignored);assert(ignored.stopped);
+// Starting another tap must not suppress a legitimate device click.
+handlers.pointerdown(e({target:{closest:()=>true}}));
+const tap=e({detail:1});handlers.click(tap);assert(!tap.stopped);
+// Two touch points zoom around their midpoint, not around the page origin.
+card._mapZoom=1;
+handlers.pointerdown(e({pointerType:'touch',pointerId:1,clientX:80,clientY:100}));
+handlers.pointerdown(e({pointerType:'touch',pointerId:2,clientX:120,clientY:100}));
+handlers.pointermove(e({pointerType:'touch',pointerId:2,clientX:160,clientY:100}));
+assert.equal(card._mapZoom,2);
+handlers.pointerup(e({pointerType:'touch',pointerId:1}));
+handlers.pointercancel(e({pointerType:'touch',pointerId:2}));
+assert(!viewport._fniDragging);
+// A stale backend can still render the original infrastructure view safely.
+delete card._data.network_center.full_view;view=card._view();
+assert.equal(card._mapGraph(view).nodes.length,1);assert(!card._mapHtml(view).includes('data-map-scope="all"'));
+"""
+        subprocess.run(["node", "-e", script, str(WWW / "fritz-network-insight-map-card.js")], check=True)
+
     def test_map_card_subscribes_without_polling_or_service_calls(self):
         source = (WWW / "fritz-network-insight-map-card.js").read_text()
         card_source = source.split("class FritzNetworkInsightMapCardEditor")[0]
@@ -220,8 +617,8 @@ assert(!html.includes('data-holo-panel='));
 assert(holo.includes('class="fnc-map-frame"'));
 assert(!html.includes('class="fnc-map-frame"'));
 const rawMapSource=fs.readFileSync(process.argv[1],'utf8');
-assert(rawMapSource.includes('translations/de.js?v=123-map-mode1'));
-assert(rawMapSource.includes('translations/en.js?v=123-map-mode1'));
+assert(rawMapSource.includes('translations/de.js?v=124-full-map1'));
+assert(rawMapSource.includes('translations/en.js?v=124-full-map1'));
 // The overlay decision must be invoked by the actual fit path.
 assert(rawMapSource.includes('_fitMap(root){\n    this._placeHolographicPanels(root);'));
 const overlayClasses=new Set();
