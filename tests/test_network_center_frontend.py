@@ -250,6 +250,51 @@ assert(largeGeometry.owners.get('lr-0').medium==='lan');
 assert(largeGeometry.owners.get('lr-1').medium==='wlan');
 assert.equal(largeGeometry.blocks.get('lr').side,0);
 assert.deepEqual(new Set(largeGroups.get('lr').map(id=>largeGeometry.owners.get(id).side)),new Set([-1,1]));
+// A component may use both drawing wings, but every reported medium has
+// precisely one panel. Even an unbalanced 1 LAN / 16 WLAN split must
+// not create two WLAN boxes or duplicate device-to-parent assignments.
+function verifyOnePanelPerMedium(graph,geometry){
+ const keys=geometry.panels.map(p=>p.owner+':'+p.medium);
+ assert.equal(new Set(keys).size,keys.length,'duplicate owner/medium panel');
+ const labels=geometry.labels.filter(label=>label.medium);
+ assert.equal(labels.length,geometry.panels.length);
+ for(const [owner,members] of graph.groups){
+  for(const id of members){
+   const placement=geometry.owners.get(id);
+   assert.equal(placement.id,owner);
+   const pos=geometry.positions.get(id);
+   const panel=geometry.panels.find(p=>p.owner===owner&&p.medium===placement.medium);
+   assert(panel,'missing owner/medium panel');
+   assert.equal(placement.side,panel.side);
+   assert(pos.x-pos.width/2>=panel.x&&pos.x+pos.width/2<=panel.x+panel.width);
+   assert(pos.y>=panel.y&&pos.y+pos.height<=panel.y+panel.height);
+  }
+ }
+}
+verifyOnePanelPerMedium(largeGraph,largeGeometry);
+assert.equal(largeGeometry.panels.filter(p=>p.owner==='lr'&&p.medium==='wlan').length,1);
+assert.equal(largeGeometry.owners.get('lr-0').side,-1);
+assert(largeGroups.get('lr').slice(1).every(id=>largeGeometry.owners.get(id).side===1));
+// A heavily populated top-level component with one medium must also
+// keep that medium in a single box. No empty panel or new edge is added.
+const singleMediaGraph={...largeGraph,edges:largeGraph.edges.map(e=>
+ e.source==='lr-0'||e.target==='lr-0'?{...e,medium:'wlan'}:e)};
+const singleMediaBefore=JSON.stringify(singleMediaGraph.edges);
+const singleMediaGeom=card._graphGeometry(singleMediaGraph,1920,900,1);
+verifyOnePanelPerMedium(singleMediaGraph,singleMediaGeom);
+assert.equal(singleMediaGeom.panels.filter(p=>p.owner==='lr').length,1);
+assert.equal(singleMediaGeom.panels.find(p=>p.owner==='lr').medium,'wlan');
+assert.equal(JSON.stringify(singleMediaGraph.edges),singleMediaBefore);
+verifyFullGeometry(singleMediaGeom,singleMediaGraph.edges,largeInfra);
+// An explicit unknown medium is left as unknown and has its own single panel.
+const mixedMediaGraph={...largeGraph,edges:largeGraph.edges.map(e=>
+ e.source==='lr-16'||e.target==='lr-16'?{...e,medium:null}:e)};
+const mixedMediaGeom=card._graphGeometry(mixedMediaGraph,1920,900,1);
+verifyOnePanelPerMedium(mixedMediaGraph,mixedMediaGeom);
+assert.deepEqual(new Set(mixedMediaGeom.panels.filter(p=>p.owner==='lr').map(p=>p.medium)),
+ new Set(['lan','wlan','unknown']));
+assert.equal(mixedMediaGeom.owners.get('lr-16').medium,'unknown');
+verifyFullGeometry(mixedMediaGeom,mixedMediaGraph.edges,largeInfra);
 assert.equal(new Set(largeGeometry.tracks.values()).size,largeInfra.length);
 assert(largeGeometry.positions.has('dns-service:dns'));
 assert(!largeGeometry.owners.has('dns-service:dns'));

@@ -342,15 +342,14 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         groups.get(media?.size===1?[...media][0]:"unknown").push(child);
         placed.add(child);
       }
-      // A large solitary top-level component can use both wings instead
-      // of leaving half of the first band empty. Only placement changes.
+      // A large solitary top-level component can use both wings, but a
+      // medium is indivisible: two WLAN panels would imply two networks.
+      // Keep LAN and WLAN on opposite sides and place unknown media on
+      // the less populated side. Only presentation changes.
       if(split&&children.length>10){
-        const left=new Map(),right=new Map();
-        let quota=Math.floor(children.length/2);
-        for(const [medium,ids] of groups){
-          const n=Math.min(quota,ids.length);
-          left.set(medium,ids.slice(0,n));right.set(medium,ids.slice(n));quota-=n;
-        }
+        const lan=groups.get("lan"),wlan=groups.get("wlan"),unknown=groups.get("unknown");
+        const left=new Map([["lan",lan]]),right=new Map([["wlan",wlan]]);
+        (lan.length<=wlan.length?left:right).set("unknown",unknown);
         return {id,level,side:0,wings:[makeWing(left,-1),makeWing(right,1)]};
       }
       return {id,level,side,wings:[makeWing(groups,side)]};
