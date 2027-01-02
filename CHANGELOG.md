@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 – Wired repeater LLDP identity correction
+
+- Recognize an explicitly typed LLDP LAN port MAC when a known wired repeater/access point advertises a different, unregistered chassis MAC. Keep the existing exact chassis match first and the device MAC unchanged; never infer identity from names, vendors or MAC similarity.
+- Preserve the original LLDP chassis and port identities and the verified match across observation storage. Resolve the specific conflicting AVM switch-parent report only when the independently matched LLDP port and the switch's observed FDB ingress corroborate the explicit mesh port; leave ambiguous or contradictory cases unresolved.
+- Add seven regression tests covering the repeater case, persistent observations, conflicting evidence and identity safeguards. Existing regressions for virtual AVM segments (#153) and cascaded switches (#161) remain in place.
+- Maintainer testing of 0.11.0-dev.2705 verified automatic recognition after restart, correct repeater switch port and speed, a separate FDB-reachable downstream switch, and the existing network map. No frontend or entity-ID changes, new dependencies or additional polling.
+- Back up Home Assistant, update without removing the integration, and restart. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## 0.10.0 – Embedded network map and more reliable switch topology
 
 ### Features

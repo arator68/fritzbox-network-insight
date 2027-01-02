@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping
 
-from .lldp_matcher import normalize_mac
+from .lldp_matcher import lan_port_mac, normalize_mac
 from .avm_segments import resolve_avm_segments
 
 
@@ -50,6 +50,22 @@ def build_combined_topology(
             target = normalize_mac(link.get("target_mac"))
             if not target or target == source_mac:
                 continue
+            port_match = link.get("match_method") == "exact_port_mac"
+            if port_match:
+                chassis = normalize_mac(link.get("target_chassis_mac"))
+                host = nodes.get(target, {})
+                if (nodes.get(source_mac, {}).get("device_type") != "switch"
+                        or not chassis or chassis == target
+                        or nodes.get(chassis, {}).get("known_host")
+                        or lan_port_mac({
+                            "port_id": link.get("target_port_id"),
+                            "port_id_subtype": link.get("target_port_id_subtype"),
+                            "port_description": link.get("target_port_description"),
+                        }) != target
+                        or host.get("device_type") not in {"repeater", "access_point"}
+                        or str(host.get("interface_type") or "").strip().lower()
+                        not in {"ethernet", "lan"}):
+                    continue
             port = str(link.get("source_port_number") or "")
             key = (source_mac, port, target)
             if key in seen_direct:
@@ -57,14 +73,21 @@ def build_combined_topology(
             seen_direct.add(key)
             ensure_node(source_mac)
             ensure_node(target)
-            direct.append({
+            direct_link = {
                 "source_mac": source_mac, "target_mac": target,
                 "source_port_number": port,
                 "source_port_id": link.get("source_port_id"),
                 "target_port_id": link.get("target_port_id"),
                 "evidence": "lldp", "connection": "direct_confirmed",
                 "observed_at": link.get("observed_at"),
-            })
+            }
+            if port_match:
+                direct_link.update({
+                    "match_method": "exact_port_mac",
+                    "target_chassis_mac": chassis,
+                    "target_port_description": link["target_port_description"],
+                })
+            direct.append(direct_link)
     for source, entries in sorted(fdb.items()):
         source_mac = normalize_mac(source)
         if not source_mac:
