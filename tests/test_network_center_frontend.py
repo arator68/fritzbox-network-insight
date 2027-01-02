@@ -57,6 +57,65 @@ const geometry=card._graphGeometry(g,800,400,1);
 const same=card._graphGeometry(g,1500,700,1);assert.equal(same.width,geometry.width);assert.equal(same.height,geometry.height);
 assert.equal(JSON.stringify([...same.positions]),JSON.stringify([...geometry.positions]));
 assert.equal(JSON.stringify(card._data),snapshot);
+// Multiple backend groups with both media, chained switches and a long
+// infrastructure cross-link. Visual layout may change, topology must not.
+const originalData=card._data;
+const comps=['r','s','w','t'];
+const groupMembers={r:['r1','r2','r3','r4','r5','r6','r7','r8'],
+ s:['s1','s2','s3','s4'],w:['w1','w2'],t:['t1']};
+const allNodes=[...comps.map((id,i)=>({id,name:id,online:true,kind:i===0?'router':i===2?'repeater':'switch'})),
+ ...Object.values(groupMembers).flat().map(id=>({id,name:id,online:true,kind:'device'})),
+ {id:'loose',name:'Unassigned',online:true,kind:'device'},
+ {id:'off',name:'Offline',online:false,kind:'device'}];
+const edge=(source,target,medium)=>({source,target,medium,evidence:'backend-only',physical_link_confirmed:false});
+const infra=[edge('r','s','lan'),edge('r','w','wlan'),edge('s','t','lan'),edge('r','t','wlan')];
+const links=[...infra,...Object.entries(groupMembers).flatMap(([owner,ids])=>ids.map((id,i)=>edge(owner,id,i%2?'wlan':'lan')))];
+const rows=[['r'],['s','w'],['t']];
+card._data={network_center:{schema_version:1,nodes:allNodes,component_ids:comps,
+ groups:comps.map(id=>({component_id:id,device_count:groupMembers[id].length,device_ids:groupMembers[id]})),
+ offline_ids:['off'],unassigned_ids:['loose'],unassigned_count:1,component_edges:infra,
+ layout_rows:rows,stats:{total:allNodes.length},full_view:{node_ids:allNodes.map(n=>n.id),edges:links,
+ layout_rows:[...rows,...Object.values(groupMembers),['loose'],['off']],offline_ids:['off']}}};
+const before=JSON.stringify(card._data),gg=card._mapGraph(card._view()),geom=card._graphGeometry(gg,1000,800,1);
+assert.deepEqual(Array.from(gg.edges),links);
+assert.equal(geom.positions.size,allNodes.length);
+assert.equal(geom.positions.get('s').y,geom.positions.get('w').y);
+assert(geom.positions.get('s').x<geom.positions.get('w').x);
+assert(geom.positions.get('r').y<geom.positions.get('s').y);
+assert(geom.positions.get('t').y>geom.positions.get('s').y);
+for(const [owner,ids] of Object.entries(groupMembers)){
+ const block=geom.blocks.get(owner);
+ for(const id of ids){
+  const pos=geom.positions.get(id);
+  assert(pos.y>geom.positions.get(owner).y+geom.cardHeight);
+  assert(pos.x-geom.cardWidth/2>=block.left&&pos.x+geom.cardWidth/2<=block.right);
+  assert(pos.y+geom.cardHeight<=block.bottom);
+ }
+}
+for(const [id,p] of geom.positions)for(const [other,q] of geom.positions){
+ if(id===other)continue;
+ assert(Math.abs(p.x-q.x)>=geom.cardWidth||Math.abs(p.y-q.y)>=geom.cardHeight,'overlapping cards '+id+'/'+other);
+}
+const localLane=(e)=>card._mapCardPath(e,geom).match(/ L ([\d.]+) [\d.]+ V /)[1];
+assert.notEqual(localLane(links[4]),localLane(links[5])); // different media
+assert.notEqual(localLane(links[4]),localLane(links[12])); // different groups
+for(const e of links)assert(card._mapPath(e,geom).startsWith('M '));
+assert.equal(geom.labels.length,2);
+assert.equal(JSON.stringify(card._data),before);
+const markup=card._mapHtml(card._view());
+assert(markup.includes('fnc-full-group-panel'));
+assert(markup.includes('fnc-full-legend'));
+assert(!markup.includes('data-halo-edge')); // no stacked glows
+assert(markup.includes('class="lan" data-edge-index="0"'));
+assert(markup.includes('class="wlan" data-edge-index="1"'));
+// Focus highlights only the supplied incident edges, never inferred links.
+const elements=links.map((e,i)=>({dataset:{edgeIndex:i},flags:{},classList:{toggle(k,v){elements[i].flags[k]=v;}}}));
+const fakeRoot={querySelector:()=>({querySelectorAll:()=>elements})};
+card._highlightFullMapNode(fakeRoot,'r1');
+for(let i=0;i<links.length;i++)assert.equal(elements[i].flags['fnc-full-active'],links[i].target==='r1');
+card._highlightFullMapNode(fakeRoot,null);
+assert(elements.every(e=>!e.flags['fnc-full-muted']));
+card._data=originalData;
 // Mock native scroll geometry: zoom is anchored to the point under the cursor.
 const handlers={},canvas={style:{}},stage={style:{},querySelector:()=>canvas,
  getBoundingClientRect:()=>({left:10-viewport.scrollLeft,top:20-viewport.scrollTop})};
