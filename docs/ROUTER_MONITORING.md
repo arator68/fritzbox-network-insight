@@ -124,3 +124,11 @@ als Anzeigevorgabe verwendet, ohne die nativen bit/s- oder B/s-Werte zu
 ändern. Bestehende Einheiteneinstellungen bleiben erhalten und können in
 den Entitätseinstellungen angepasst werden. Keine Registry-Migration,
 Zusatzabfrage oder Änderung der Netzwerktopologie.
+
+## Phase 4 — Router Monitor Card
+
+The [Router Monitor Card](ROUTER_MONITOR_CARD.md) presents existing
+router measurements in a separate dashboard card. All rate conversion,
+source selection, utilization, and duration decomposition are done in
+the entry-scoped backend projection. There are no additional router
+queries, changes to entity IDs or changes to the network topology.

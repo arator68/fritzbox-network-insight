@@ -46,6 +46,7 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                     await self.update(self.coordinator)
                 self.assertIs(ctx.exception.__cause__, error)
                 self.assertEqual(self.client.router_metrics, {})
+                self.assertIsNone(self.coordinator.observed_at)
                 self.assertIsNone(self.coordinator.wan_status_observed_at)
                 self.assertIsNone(self.coordinator.wan_rates_observed_at)
                 self.diagnostics.optional_finish.assert_called_with("router_metrics", "failed")
@@ -53,6 +54,7 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
     async def test_publish_only_current_observations(self):
         self.assertEqual(await self.update(self.coordinator), {"uptime": 2})
         self.assertEqual(self.client.router_metrics, {"uptime": 2})
+        self.assertIsNotNone(self.coordinator.observed_at)
         self.coordinator.hass.async_add_executor_job.assert_awaited_once_with(self.client.get_router_metrics)
         self.diagnostics.optional_finish.assert_called_once_with("router_metrics", "completed")
 
@@ -60,10 +62,12 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.hass.async_add_executor_job.side_effect = OSError("timeout")
         self.assertEqual(await self.update(self.coordinator), {})
         self.assertEqual(self.client.router_metrics, {})
+        self.assertIsNone(self.coordinator.observed_at)
         self.diagnostics.optional_finish.assert_called_with("router_metrics", "failed")
         self.coordinator.hass.async_add_executor_job.side_effect = None
         self.coordinator.hass.async_add_executor_job.return_value = {}
         self.assertEqual(await self.update(self.coordinator), {})
+        self.assertIsNone(self.coordinator.observed_at)
         self.diagnostics.optional_finish.assert_called_with("router_metrics", "no_observations")
 
     async def test_wan_observation_time_cleared_on_missing_status(self):

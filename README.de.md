@@ -100,6 +100,15 @@ Lesende Übersicht über Netzwerkkomponenten, Abfrageergebnisse, WLAN-Signalqual
 
 [Einrichtung, Bedeutung und bebilderte Details der Gesundheitsübersicht](docs/NETWORK_HEALTH_CARD.md)
 
+### Router Monitor (Entwicklung)
+
+Lesende Router-Übersicht mit WAN-Verbindungsstatus, Durchsatz,
+gemeldeter L2-Datenrate, Synchronisation und Kapazität, DSL-Leitungswerten,
+Fehlerzählern und Verbindungsdetails. Nutzt den vorhandenen unabhängigen
+Router-Messzyklus ohne weitere FRITZ!Box-Abfragen.
+
+[Einrichtung und Messwerte des Router Monitors](docs/ROUTER_MONITOR_CARD.md)
+
 ## Was du für Home Assistant bekommst
 
 - Geräte und Status-Entitäten mit technischen Attributen; je nach Verbindung zusätzliche relevante Sensoren.

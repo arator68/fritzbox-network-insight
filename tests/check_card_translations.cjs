@@ -45,6 +45,8 @@ checkCard("fritz-network-insight-switch-card.js", "  const live =",
 checkCard("fritz-network-insight-health-card.js", "  function formatTimestamp",
   "language", ["TEXT", "EDITOR_TEXT", "PORT_TEXT", "FRESH_TEXT", "LINK_TEXT",
     "TOPO_TEXT", "RMON_HEALTH_TEXT", "HISTORY_TEXT"]);
+checkCard("fritz-network-insight-router-card.js", "  const esc =",
+  "language", ["TEXT"]);
 
 // Use the actual imported dictionaries when exercising the network center helper.
 const source = read("fritz-network-insight-map-card.js");

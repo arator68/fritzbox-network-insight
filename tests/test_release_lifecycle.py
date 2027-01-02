@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_net
 DOMAIN = "fritzbox_network_insight"
 RMON_HUB = "_fritzbox_network_insight_rmon_hub"
 HEALTH_HUB = "_fritzbox_network_insight_health_hub"
+ROUTER_MONITOR_HUB = "_fritzbox_network_insight_router_monitor_hub"
 
 
 def load_function(name, namespace, *, drop_imports=False):
@@ -20,6 +21,7 @@ def load_function(name, namespace, *, drop_imports=False):
     module = ast.Module(body=[node], type_ignores=[])
     namespace.update({"HomeAssistant": object, "ConfigEntry": object,
                       "DOMAIN": DOMAIN, "RMON_HUB": RMON_HUB, "HEALTH_HUB": HEALTH_HUB,
+                      "ROUTER_MONITOR_HUB": ROUTER_MONITOR_HUB,
                       "_LOGGER": Mock(), "PLATFORMS": ["sensor", "button"]})
     exec(compile(ast.fix_missing_locations(module), "<lifecycle>", "exec"), namespace)
     return namespace[name]
@@ -68,12 +70,14 @@ class ReleaseLifecycleTests(unittest.TestCase):
     def test_unload_preserves_other_entry_services(self):
         rmon_hub = Mock()
         health_hub = SimpleNamespace(async_remove=AsyncMock())
+        router_hub = Mock()
         current = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()),
                                   priority_icmp=SimpleNamespace(async_close=AsyncMock()))
         other = SimpleNamespace(snmp_dispatch=SimpleNamespace(close=AsyncMock()),
                                   priority_icmp=SimpleNamespace(async_close=AsyncMock()))
         hass = SimpleNamespace(data={DOMAIN: {"current": current, "other": other},
-                                     RMON_HUB: rmon_hub, HEALTH_HUB: health_hub},
+                                     RMON_HUB: rmon_hub, HEALTH_HUB: health_hub,
+                                     ROUTER_MONITOR_HUB: router_hub},
                                config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
                                services=SimpleNamespace(async_remove=Mock()))
         unload = load_function("async_unload_entry", {})
@@ -86,6 +90,7 @@ class ReleaseLifecycleTests(unittest.TestCase):
         hass.services.async_remove.assert_not_called()
         rmon_hub.remove.assert_called_once_with("current")
         health_hub.async_remove.assert_awaited_once_with("current")
+        router_hub.remove.assert_called_once_with("current")
 
     def test_initial_password_uses_password_selector(self):
         tree = ast.parse((ROOT / "config_flow.py").read_text())
