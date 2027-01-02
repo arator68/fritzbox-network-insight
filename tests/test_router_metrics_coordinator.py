@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "fritzbox_net
 SPEC = importlib.util.spec_from_file_location("router_error_history", ROOT / "router_error_history.py")
 HISTORY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(HISTORY)
+def load_module(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+THROUGHPUT = load_module("router_throughput_history")
+VIEWS = load_module("router_monitor_view")
 TREE = ast.parse((ROOT / "router_metrics_coordinator.py").read_text())
 
 
@@ -29,7 +38,8 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         ns = {"asyncio": asyncio, "_LOGGER": Mock(), "datetime": datetime, "timezone": timezone,
               "FritzAuthorizationError": FritzAuthorizationError,
               "FritzSecurityError": FritzSecurityError,
-              "ConfigEntryAuthFailed": ConfigEntryAuthFailed, "monotonic": monotonic}
+              "ConfigEntryAuthFailed": ConfigEntryAuthFailed, "monotonic": monotonic,
+              "throughput_mbps": VIEWS.throughput_mbps}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<metrics>", "exec"), ns)
         self.update = ns[fn.name]
         self.client = SimpleNamespace(get_router_metrics=Mock(), router_metrics={"uptime": 1})
@@ -38,6 +48,7 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                                       refresh_diagnostics=self.diagnostics)
         self.coordinator = SimpleNamespace(parent=self.parent,
             _dsl_error_history=HISTORY.RouterErrorHistory(max_gap_seconds=150), dsl_error_activity={},
+            _throughput_history=THROUGHPUT.RouterThroughputHistory(max_gap_seconds=150), throughput_history={},
             hass=SimpleNamespace(async_add_executor_job=AsyncMock(return_value={"uptime": 2})))
 
     async def test_rejected_credentials_request_reauth(self):
@@ -110,6 +121,26 @@ class RouterMetricCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.hass.async_add_executor_job.side_effect = OSError("timeout")
         await self.update(self.coordinator)
         self.assertEqual(self.coordinator.dsl_error_activity, {})
+
+    async def test_throughput_history_uses_existing_reads_and_breaks_failed_sample(self):
+        reader = self.coordinator.hass.async_add_executor_job
+        reader.return_value = {"download_rate": 1250000, "upload_rate": 0}
+        await self.update(self.coordinator)
+        history = self.coordinator.throughput_history
+        self.assertEqual(history["segments"]["download"][0][0]["mbps"], 10)
+        self.assertEqual(history["segments"]["upload"][0][0]["mbps"], 0)
+        self.assertNotIn("throughput_history", self.client.router_metrics)
+        reader.side_effect = OSError("timeout")
+        await self.update(self.coordinator)
+        self.assertEqual(self.coordinator.throughput_history, {})
+        reader.side_effect = None
+        reader.return_value = {"download_rate": 250000}
+        await self.update(self.coordinator)
+        segments = self.coordinator.throughput_history["segments"]
+        self.assertEqual(len(segments["download"]), 2)
+        self.assertEqual(segments["download"][1][0]["mbps"], 2)
+        self.assertEqual(len(segments["upload"]), 1)
+        self.assertEqual(reader.await_count, 3)
 
     async def test_cancellation_does_not_publish(self):
         self.coordinator.hass.async_add_executor_job.side_effect = asyncio.CancelledError()

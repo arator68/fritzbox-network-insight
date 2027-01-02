@@ -24,7 +24,7 @@ const fakeConnection=()=>({calls:[],unsubscribed:0,async subscribeMessage(cb,msg
 }});
 const sample={
   schema_version:1,entry_id:"a",state:"success",model:"FRITZ!Box 7590 AX",observed_at:"2027-01-02T15:00:00+00:00",
-  connection:{session:"connected",physical_link:"up",access_type:"DSL",firmware:"259.08.55",firmware_display:"8.55",
+  connection:{session:"connected",physical_link:"up",physical_link_redundant:true,access_type:"DSL",firmware:"259.08.55",firmware_display:"8.55",
     external_ipv4:"203.0.113.5",uptime:{days:0,hours:14,minutes:8,seconds:14},
     router_uptime:{days:3,hours:23,minutes:54,seconds:15}},
   download:{current_mbps:3.053656,l2_mbps:107.455,utilization_percent:2.842,bar_percent:2.842,
@@ -39,6 +39,7 @@ const sample={
   assert.equal(window.customCards[0].type,"fritz-network-insight-router-card");
   assert.throws(()=>new RouterCard().setConfig({entry_id:""}));
   assert.throws(()=>new RouterCard().setConfig({show_dsl:"false"}));
+  assert.throws(()=>new RouterCard().setConfig({show_throughput_history:"false"}));
   const c=new RouterCard(), connection=fakeConnection();
   c.setConfig({entry_id:"a"});
   c.hass={connection,language:"de",locale:{language:"de-DE"},config:{time_zone:"Europe/Berlin"}};
@@ -57,6 +58,38 @@ const sample={
   assert.match(html,/width:0%/);
   assert.match(html,/DSL-Leitung/);
   assert.match(html,/Fehlerentwicklung/);
+  assert.doesNotMatch(html,/<span class="label">Physischer WAN-Link<\/span>/);
+  c.setConfig({entry_id:"a",show_physical_link:true});
+  assert.match(c.shadowRoot.innerHTML,/<span class="label">Physischer WAN-Link<\/span>/);
+  c.setConfig({entry_id:"a",show_dsl:false});
+  assert.match(c.shadowRoot.innerHTML,/<span class="label">Physischer WAN-Link<\/span>/);
+  c.setConfig({entry_id:"a"});
+  connection.calls[0].cb({router_monitor:{...sample,connection:{...sample.connection,physical_link:"down",physical_link_redundant:false}}});
+  assert.match(c.shadowRoot.innerHTML,/<span class="label">Physischer WAN-Link<\/span>/);
+  connection.calls[0].cb({router_monitor:{...sample,dsl:null}});
+  assert.match(c.shadowRoot.innerHTML,/<span class="label">Physischer WAN-Link<\/span>/);
+  connection.calls[0].cb({router_monitor:sample});
+  assert.match(c.shadowRoot.innerHTML,/Warte auf Durchsatzmessungen/);
+  const history={window_minutes:60,time_ticks:["2027-01-02T14:00:00+00:00","2027-01-02T14:30:00+00:00","2027-01-02T15:00:00+00:00"],
+    value_ticks:[20,15,10,5,0],segments:{download:[[{x:800,y:750,mbps:5},{x:900,y:500,mbps:10}],[{x:1000,y:0,mbps:20}]],
+    upload:[[{x:900,y:1000,mbps:0},{x:1000,y:750,mbps:5}]]}};
+  connection.calls[0].cb({router_monitor:{...sample,throughput_history:history}});
+  assert.match(c.shadowRoot.innerHTML,/<svg class="history-plot"/);
+  assert.match(c.shadowRoot.innerHTML,/Letzte 60 Min\./);
+  assert.match(c.shadowRoot.innerHTML,/M800 750 L900 500/);
+  assert.match(c.shadowRoot.innerHTML,/M1000 0 h 0.01/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/L1000 0/);
+  assert.match(c.shadowRoot.innerHTML,/16:00/);
+  c.setConfig({entry_id:"a",show_throughput_history:false});
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/<svg class="history-plot"/);
+  c.setConfig({entry_id:"a",show_details:false});
+  assert.match(c.shadowRoot.innerHTML,/<svg class="history-plot"/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/<h3>Verbindungsdetails<\/h3>/);
+  c.setConfig({entry_id:"a"});
+  connection.calls[0].cb({router_monitor:{...sample,throughput_history:{...history,segments:{download:[[{x:'0" onload="bad',y:0}]]}}}});
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/onload="bad/);
+  connection.calls[0].cb({router_monitor:sample});
+  html=c.shadowRoot.innerHTML;
   assert.match(html,/Mehr Messwerte erforderlich/);
   assert.match(html,/DSL-Leitungskapazität/);
   assert.match(html,/<span class="value">8.55<\/span>/);
@@ -98,6 +131,7 @@ const sample={
   connection.calls[0].cb({router_monitor:{...sample,state:"stale"}});
   assert.match(c.shadowRoot.innerHTML,/Letzte Messung veraltet/);
   assert.doesNotMatch(c.shadowRoot.innerHTML,/107,46 Mbit\/s/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/<svg class="history-plot"/);
   connection.calls[0].cb({router_monitor:{...sample,model:"<img src=x onerror=alert(1)>",dsl:null,
     download:{...sample.download,bar_percent:"100;display:none"}}});
   assert.doesNotMatch(c.shadowRoot.innerHTML,/<img src=/);

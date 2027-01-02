@@ -65,6 +65,26 @@ class RouterMonitorViewTests(unittest.TestCase):
         self.assertEqual(v["connection"]["firmware"], "259.08.55")
         self.assertEqual(v["connection"]["firmware_display"], "8.55")
 
+    def test_physical_link_only_redundant_with_known_matching_dsl_state(self):
+        for access, physical, dsl, expected in (
+            ("DSL","Up","Up",True), ("DSL","Down","Down",True),
+            ("DSL","Initializing","Initializing",True),
+            ("DSL","Up","Down",False), ("DSL","Down","Up",False),
+            ("DSL",None,None,False), ("DSL","Unavailable","Unavailable",False),
+            ("Ethernet","Up","Up",False), (None,"Up","Up",False),
+        ):
+            with self.subTest(access=access, physical=physical, dsl=dsl):
+                v = self.view({**self.metrics,"wan_access_type":access,
+                               "physical_link_status":physical,"dsl_status":dsl})
+                self.assertEqual(v["connection"]["physical_link_redundant"], expected)
+
+    def test_history_is_published_only_with_current_snapshot(self):
+        history = {"window_minutes":60,"segments":{"download":[],"upload":[]}}
+        v = self.view(self.metrics, throughput_history=history)
+        self.assertEqual(v["throughput_history"], history)
+        v = self.view(self.metrics, throughput_history=history, available=False)
+        self.assertNotIn("throughput_history", v)
+
     def test_capacity_label_tracks_actual_measurement(self):
         v = self.view({**self.metrics, "dsl_download_attainable": 114000000})
         self.assertEqual(v["download"]["capacity_mbps"], 114)

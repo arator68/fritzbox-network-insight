@@ -26,6 +26,8 @@ title: Router Monitor
 # entry_id: <integration entry ID>
 show_dsl: true
 show_details: true
+show_physical_link: false
+show_throughput_history: true
 show_errors: true
 show_error_totals: false
 show_advanced: false
@@ -50,6 +52,7 @@ werden. Sieben unterstützte Sprachen folgen der HA-Oberflächensprache.
 | Sync and capacity / Synchronisation und Kapazität | Existing DSL synchronization or WAN synchronization as available; observed DSL attainable rate when synchronized, otherwise the established WAN maximum rate when reported. The actual source is identified by the label. |
 | DSL line / DSL-Leitung | Explicit DSL access only; status, signal margin, attenuation and observed CRC/FEC activity. Local and remote counters stay separate. |
 | Connection details / Verbindungsdetails | Physical WAN link, access type, firmware (AVM hardware-prefixed version formatted for display; raw string retained), IPv4, connection uptime and router uptime (separate durations), and reported byte totals in GB. |
+| Throughput history / Durchsatzverlauf | Optional chart of observed download/upload throughput in Mbit/s across the preceding 60 minutes, enabled by default. |
 | Error totals / Gesamtzähler | Optional TR-064 cumulative CRC/FEC, retrain, ES and SES counters (show_error_totals, off by default). Existing sensors remain unchanged. |
 | Advanced / Erweitert | Optional separately reported WAN gross and tariff rates, hidden by default. |
 
@@ -71,6 +74,47 @@ beobachtete Fehlerentwicklung dargestellt. Die absoluten Fehlerzähler
 sind in den optionalen Gesamtzählern verfügbar. Bei Nicht-DSL entfällt
 der DSL-Bereich. Messzeit und Zahlen folgen der HA-Sprache; Datenraten
 werden mit zwei Nachkommastellen dargestellt.
+
+### WAN status / WAN-Status
+
+The WAN session indicator is always reported separately. An explicit known
+physical link state that matches the displayed DSL state is hidden by default.
+Different, missing or unavailable states remain visible; the physical link is
+also displayed when the DSL section is hidden or the access type is not DSL.
+Enable `show_physical_link` to always show it in connection details. No
+sensor or observation is removed.
+
+**DE:** Der WAN-Sitzungsstatus bleibt oben sichtbar. Der physische WAN-Link
+wird nur ausgeblendet, wenn sein bekannter Zustand mit der sichtbaren
+DSL-Leitung übereinstimmt. Abweichungen, unbekannte Zustände und andere
+Anschlussarten bleiben sichtbar. Ist der DSL-Bereich ausgeblendet, wird der
+physische Link ebenfalls angezeigt. Mit `show_physical_link` kann er in den
+Verbindungsdetails immer eingeblendet werden. Vorhandene Sensoren bleiben
+unverändert.
+
+### Throughput history / Durchsatzverlauf
+
+The chart uses the existing router observation cadence (normally 60 seconds).
+The coordinator retains at most one hour and 256 observed samples per entry
+in memory, converts rates using the same conversion as the current
+throughput, and prepares chart coordinates and the common dynamic Mbit/s
+scale. Only observed values are plotted, including zero; missing values,
+failed reads, excessive sampling gaps and detected router restarts break the
+affected trace. No pre-start samples, interpolation over missing readings,
+history persistence or additional polling. The chart is visible by default
+under connection details; if details are hidden, it is displayed separately.
+Disable it with `show_throughput_history: false`.
+
+**DE:** Der Durchsatzverlauf zeigt die letzten 60 Minuten auf einer gemeinsamen,
+dynamischen Mbit/s-Skala. Download und Upload werden anhand vorhandener
+Messungen (normalerweise jede Minute) dargestellt. Fehlende Messwerte und
+Erfassungslücken unterbrechen die Kurve, echte Nullwerte bleiben erhalten.
+Nach Neustart oder Neuladen des Integrationseintrags baut sich das Zeitfenster
+erneut auf. Das Backend ermittelt Messwerte, Zeitachse und Kurvenkoordinaten.
+Die Karte zeigt sie nur an. Der Verlauf erscheint standardmäßig unter den
+Verbindungsdetails oder separat, falls diese deaktiviert sind. Er kann
+unabhängig über den Karteneditor oder `show_throughput_history: false`
+ausgeblendet werden. Keine zusätzliche FRITZ!Box-Abfrage oder Recorder-Abfrage.
 
 ### Error activity / Fehlerentwicklung
 
@@ -106,7 +150,7 @@ The authenticated WebSocket subscription
 projection. Opening a card or adding another subscriber does not trigger
 TR-064 requests. The card does not evaluate line health, calculate rates
 or query Home Assistant entity history. The router coordinator maintains
-bounded per-entry counter history only in memory. No new polling loop,
+bounded per-entry counter and throughput history only in memory. No new polling loop,
 timer, sensor, persistent history store, network probe, or topology changes
 are introduced.
 The optional measurements are displayed from the backend even if the

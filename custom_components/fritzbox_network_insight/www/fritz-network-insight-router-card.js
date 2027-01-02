@@ -75,7 +75,13 @@
     "error_totals": "Gesamtzähler (TR-064)",
     "error_waiting": "Mehr Messwerte erforderlich",
     "error_activity_note": "Aus beobachteten Zählerdifferenzen; Zeitfenster können kürzer sein. Keine DTU-Statistik.",
-    "show_error_totals": "DSL-Gesamtzähler anzeigen"
+    "show_error_totals": "DSL-Gesamtzähler anzeigen",
+    "show_physical_link": "Physischen WAN-Link immer anzeigen",
+    "show_throughput_history": "Durchsatzverlauf anzeigen",
+    "throughput_history": "Durchsatzverlauf",
+    "history_window": "Letzte {minutes} Min.",
+    "history_waiting": "Warte auf Durchsatzmessungen …",
+    "history_note": "Gemessene Werte · Lücken bei fehlenden Messungen"
   },
   "en": {
     "title": "Router Monitor",
@@ -148,7 +154,13 @@
     "error_totals": "Total counters (TR-064)",
     "error_waiting": "Waiting for more observations",
     "error_activity_note": "Observed counter differences; windows may be shorter. Not DTU statistics.",
-    "show_error_totals": "Show DSL total counters"
+    "show_error_totals": "Show DSL total counters",
+    "show_physical_link": "Always show physical WAN link",
+    "show_throughput_history": "Show throughput history",
+    "throughput_history": "Throughput history",
+    "history_window": "Last {minutes} min",
+    "history_waiting": "Waiting for throughput measurements…",
+    "history_note": "Observed values · gaps for missing samples"
   },
   "nl": {
     "title": "Routermonitor",
@@ -221,7 +233,13 @@
     "error_totals": "Totaaltellers (TR-064)",
     "error_waiting": "Meer metingen nodig",
     "error_activity_note": "Waargenomen tellerverschillen; meetvensters kunnen korter zijn. Geen DTU-statistieken.",
-    "show_error_totals": "DSL-totaaltellers tonen"
+    "show_error_totals": "DSL-totaaltellers tonen",
+    "show_physical_link": "Fysieke WAN-link altijd tonen",
+    "show_throughput_history": "Doorvoergeschiedenis tonen",
+    "throughput_history": "Doorvoergeschiedenis",
+    "history_window": "Laatste {minutes} min",
+    "history_waiting": "Wachten op doorvoermetingen…",
+    "history_note": "Gemeten waarden · onderbrekingen bij ontbrekende metingen"
   },
   "it": {
     "title": "Monitor del router",
@@ -294,7 +312,13 @@
     "error_totals": "Contatori totali (TR-064)",
     "error_waiting": "Servono altre misurazioni",
     "error_activity_note": "Differenze dei contatori osservate; le finestre possono essere più brevi. Non sono statistiche DTU.",
-    "show_error_totals": "Mostra contatori DSL totali"
+    "show_error_totals": "Mostra contatori DSL totali",
+    "show_physical_link": "Mostra sempre il collegamento WAN fisico",
+    "show_throughput_history": "Mostra andamento del traffico",
+    "throughput_history": "Andamento del traffico",
+    "history_window": "Ultimi {minutes} min",
+    "history_waiting": "In attesa delle misurazioni del traffico…",
+    "history_note": "Valori misurati · interruzioni per dati mancanti"
   },
   "fr": {
     "title": "Moniteur du routeur",
@@ -367,7 +391,13 @@
     "error_totals": "Compteurs totaux (TR-064)",
     "error_waiting": "En attente de mesures supplémentaires",
     "error_activity_note": "Différences de compteurs observées ; fenêtres parfois plus courtes. Pas de statistiques DTU.",
-    "show_error_totals": "Afficher les compteurs DSL totaux"
+    "show_error_totals": "Afficher les compteurs DSL totaux",
+    "show_physical_link": "Toujours afficher le lien WAN physique",
+    "show_throughput_history": "Afficher l’historique du débit",
+    "throughput_history": "Historique du débit",
+    "history_window": "Dernières {minutes} min",
+    "history_waiting": "En attente des mesures de débit…",
+    "history_note": "Valeurs mesurées · interruptions en cas de données manquantes"
   },
   "pl": {
     "title": "Monitor routera",
@@ -440,7 +470,13 @@
     "error_totals": "Liczniki całkowite (TR-064)",
     "error_waiting": "Potrzeba więcej pomiarów",
     "error_activity_note": "Zaobserwowane różnice liczników; okna mogą być krótsze. To nie statystyki DTU.",
-    "show_error_totals": "Pokaż liczniki całkowite DSL"
+    "show_error_totals": "Pokaż liczniki całkowite DSL",
+    "show_physical_link": "Zawsze pokazuj fizyczne łącze WAN",
+    "show_throughput_history": "Pokaż historię przepustowości",
+    "throughput_history": "Historia przepustowości",
+    "history_window": "Ostatnie {minutes} min",
+    "history_waiting": "Oczekiwanie na pomiary przepustowości…",
+    "history_note": "Wartości zmierzone · przerwy przy braku pomiarów"
   },
   "es": {
     "title": "Monitor del router",
@@ -513,11 +549,17 @@
     "error_totals": "Contadores totales (TR-064)",
     "error_waiting": "Se necesitan más mediciones",
     "error_activity_note": "Diferencias observadas de contadores; las ventanas pueden ser más cortas. No son estadísticas DTU.",
-    "show_error_totals": "Mostrar contadores DSL totales"
+    "show_error_totals": "Mostrar contadores DSL totales",
+    "show_physical_link": "Mostrar siempre el enlace WAN físico",
+    "show_throughput_history": "Mostrar historial de tráfico",
+    "throughput_history": "Historial de tráfico",
+    "history_window": "Últimos {minutes} min",
+    "history_waiting": "Esperando mediciones de tráfico…",
+    "history_note": "Valores medidos · interrupciones cuando faltan datos"
   }
 };
-  const OPTIONS = ["show_dsl", "show_details", "show_advanced", "show_errors", "show_error_totals"];
-  const DEFAULTS = {show_dsl:true, show_details:true, show_advanced:false, show_errors:true, show_error_totals:false};
+  const OPTIONS = ["show_dsl", "show_details", "show_advanced", "show_errors", "show_error_totals", "show_physical_link", "show_throughput_history"];
+  const DEFAULTS = {show_dsl:true, show_details:true, show_advanced:false, show_errors:true, show_error_totals:false, show_physical_link:false, show_throughput_history:true};
   const visible = (config, key) => config[key] ?? DEFAULTS[key];
 
   function language(hass) {
@@ -542,6 +584,51 @@
     if (hass?.config?.time_zone) options.timeZone = hass.config.time_zone;
     try { return new Intl.DateTimeFormat(locale(hass), options).format(date); }
     catch (_) { return new Intl.DateTimeFormat("en", {dateStyle:"short",timeStyle:"medium"}).format(date); }
+  }
+  function formatClock(value, hass) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "—";
+    const options = {hour:"2-digit", minute:"2-digit"};
+    if (hass?.config?.time_zone) options.timeZone = hass.config.time_zone;
+    try { return new Intl.DateTimeFormat(locale(hass), options).format(date); }
+    catch (_) { return new Intl.DateTimeFormat("en", {hour:"2-digit",minute:"2-digit"}).format(date); }
+  }
+  // Coordinates, time/scale ticks and segments are supplied by the backend.
+  // This helper only renders the chart; it never calculates historical rates.
+  function historyMarkup(history, hass, text, standalone=false) {
+    const t=key=>esc(text[key]??text.unknown);
+    const heading=standalone?"section-head":"history-head";
+    const period=numeric(history?.window_minutes)
+      ? esc(text.history_window.replace("{minutes}",number(history.window_minutes,hass,0))) : "";
+    const header='<div class="'+heading+'"><h3>'+t("throughput_history")+'</h3>'+
+      (period?'<span class="small">'+period+'</span>':"")+'</div>';
+    const trace=[];
+    const coordinate=value=>numeric(value)&&value<=1000;
+    for(const direction of ["download","upload"]){
+      const segments=history?.segments?.[direction];
+      if(!Array.isArray(segments))continue;
+      for(const segment of segments){
+        if(!Array.isArray(segment)||!segment.length||!segment.every(p=>coordinate(p?.x)&&coordinate(p?.y)))continue;
+        // A separate path per segment prevents connecting across missing samples.
+        const path=segment.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ");
+        const single=segment.length===1?" h 0.01":"";
+        const title=segment.length===1&&numeric(segment[0].mbps)
+          ? '<title>'+t(direction)+': '+esc(number(segment[0].mbps,hass,2,true))+' Mbit/s · '+esc(formatTimestamp(segment[0].observed_at,hass))+'</title>':"";
+        trace.push('<path class="history-trace '+direction+'" d="'+path+single+'">'+title+'</path>');
+      }
+    }
+    const ticks=history?.value_ticks,times=history?.time_ticks;
+    if(!trace.length||!Array.isArray(ticks)||ticks.length!==5||!ticks.every(numeric)||!Array.isArray(times)||times.length!==3)
+      return header+'<div class="history-empty small" role="status">'+t("history_waiting")+'</div>';
+    const grid=[0,250,500,750,1000].map(y=>'<line x1="0" x2="1000" y1="'+y+'" y2="'+y+'"/>').join("");
+    return header+'<div class="history-topline"><span class="small">Mbit/s</span><div class="history-legend">'+
+      '<span class="download">'+t("download")+'</span><span class="upload">'+t("upload")+'</span></div></div>'+
+      '<div class="history-grid"><div class="history-value-axis">'+ticks.map(value=>'<span>'+esc(number(value,hass,2))+'</span>').join("")+'</div>'+
+      '<svg class="history-plot" viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label="'+t("throughput_history")+' (Mbit/s)">'+
+      '<g class="history-gridlines">'+grid+'</g>'+trace.join("")+'</svg>'+
+      '<div class="history-time-axis">'+times.map(time=>'<span>'+esc(formatClock(time,hass))+'</span>').join("")+'</div></div>'+
+      '<div class="small counter-note">'+t("history_note")+'</div>';
   }
   function duration(value, hass, text) {
     if (!value) return "—";
@@ -605,6 +692,21 @@
     .totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 0}
     .total{background:var(--rm-bg);border:1px solid var(--rm-line);padding:10px;border-radius:8px;min-width:0}
     .total strong{display:block;font-size:20px;margin-top:4px;overflow-wrap:anywhere}
+    .history{margin-top:14px;padding-top:12px;border-top:1px solid var(--rm-line)}
+    .history-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+    .history-topline{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+    .history-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+    .history-legend span{display:inline-flex;align-items:center;gap:5px}
+    .history-legend span:before{content:"";width:13px;height:3px;border-radius:2px;background:currentColor}
+    .history-legend .download{color:var(--rm-accent)}.history-legend .upload{color:#e8bc5c}
+    .history-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:8px;row-gap:6px;min-width:0}
+    .history-value-axis{display:flex;flex-direction:column;justify-content:space-between;color:var(--rm-sub);font-size:11px;line-height:1;text-align:right}
+    .history-plot{display:block;width:100%;height:130px;overflow:visible}
+    .history-gridlines line{stroke:var(--rm-line);stroke-width:1;vector-effect:non-scaling-stroke}
+    .history-trace{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+    .history-trace.download{stroke:var(--rm-accent)}.history-trace.upload{stroke:#e8bc5c}
+    .history-time-axis{grid-column:2;display:flex;justify-content:space-between;gap:4px;color:var(--rm-sub);font-size:11px}
+    .history-empty{min-height:96px;display:flex;align-items:center;justify-content:center;text-align:center;border:1px dashed var(--rm-line);border-radius:8px}
     .footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;padding-top:12px;color:var(--rm-sub);font-size:11px;line-height:1.4}
     .message{margin:8px 0;color:var(--rm-sub)}
     button{font:inherit;color:var(--rm-accent);background:transparent;border:1px solid var(--rm-line);border-radius:6px;padding:8px 12px;cursor:pointer}
@@ -742,13 +844,19 @@
         }
         if (visible(this.config,"show_details")) {
           const traffic=d.traffic||{};
+          const showPhysical=visible(this.config,"show_physical_link") ||
+            !visible(this.config,"show_dsl") || !d.dsl || c.physical_link_redundant!==true;
+          const history=visible(this.config,"show_throughput_history")
+            ? '<div class="history">'+historyMarkup(d.throughput_history,h,text)+'</div>':"";
           sections.push('<section class="section"><div class="section-head"><h3>'+t("details")+'</h3></div>'+
-            row("access_type",str(c.access_type))+row("physical_link",pill(c.physical_link??"unknown"))+
+            row("access_type",str(c.access_type))+(showPhysical?row("physical_link",pill(c.physical_link??"unknown")):"")+
             row("firmware",str(c.firmware_display??c.firmware))+row("external_ipv4",str(c.external_ipv4))+
             row("uptime",esc(duration(c.uptime,h,text)))+row("router_uptime",esc(duration(c.router_uptime,h,text)))+
             '<div class="totals"><div class="total"><span class="small">'+t("received")+'</span><strong>'+n(traffic.received_gb,"GB",2)+'</strong></div>'+
             '<div class="total"><span class="small">'+t("sent")+'</span><strong>'+n(traffic.sent_gb,"GB",2)+'</strong></div></div>'+
-            '<div class="small counter-note">'+t("counter_note")+'</div></section>');
+            '<div class="small counter-note">'+t("counter_note")+'</div>'+history+'</section>');
+        } else if(visible(this.config,"show_throughput_history")) {
+          sections.push('<section class="section">'+historyMarkup(d.throughput_history,h,text,true)+'</section>');
         }
         if(sections.length)html+='<div class="sections">'+sections.join("")+'</div>';
       }
@@ -821,5 +929,5 @@
   if(!customElements.get(TAG))customElements.define(TAG,RouterCard);
   window.customCards=window.customCards||[];
   if(!window.customCards.some(card=>card.type===TAG))window.customCards.push({type:TAG,name:"FRITZ!Box Network Insight – Router Monitor",description:"Read-only WAN and DSL measurements",preview:false});
-  if(typeof module!=="undefined"&&module.exports)module.exports={RouterCard,RouterCardEditor,TEXT,language,number,duration,formatTimestamp};
+  if(typeof module!=="undefined"&&module.exports)module.exports={RouterCard,RouterCardEditor,TEXT,language,number,duration,formatTimestamp,historyMarkup};
 })();

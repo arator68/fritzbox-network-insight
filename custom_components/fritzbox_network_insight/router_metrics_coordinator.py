@@ -15,6 +15,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .router_error_history import RouterErrorHistory
+from .router_monitor_view import throughput_mbps
+from .router_throughput_history import RouterThroughputHistory
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +35,9 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
         self._dsl_error_history = RouterErrorHistory(
             max_gap_seconds=2.5 * DEFAULT_SCAN_INTERVAL.total_seconds())
         self.dsl_error_activity = {}
+        self._throughput_history = RouterThroughputHistory(
+            max_gap_seconds=2.5 * DEFAULT_SCAN_INTERVAL.total_seconds())
+        self.throughput_history = {}
 
     async def _async_update_data(self):
         # Share the existing limit for concurrent optional reads; never take
@@ -53,6 +58,8 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
                 self.wan_rates_observed_at = None
                 self._dsl_error_history.clear()
                 self.dsl_error_activity = {}
+                self._throughput_history.interrupt()
+                self.throughput_history = {}
                 diagnostics.optional_finish("router_metrics", "failed")
                 raise ConfigEntryAuthFailed("FRITZ!Box rejected router monitoring credentials") from err
             except Exception:
@@ -62,6 +69,8 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
                 self.wan_rates_observed_at = None
                 self._dsl_error_history.clear()
                 self.dsl_error_activity = {}
+                self._throughput_history.interrupt()
+                self.throughput_history = {}
                 diagnostics.optional_finish("router_metrics", "failed")
                 _LOGGER.debug("Could not read optional TR-064 router metrics", exc_info=True)
                 return {}
@@ -72,7 +81,18 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
             self.observed_at = datetime.now(timezone.utc) if result else None
             self.wan_status_observed_at = (self.observed_at if "wan_connection_status" in result else None)
             self.wan_rates_observed_at = (self.observed_at if {"download_rate", "upload_rate"} & result.keys() else None)
-            self.dsl_error_activity = self._dsl_error_history.observe(result, monotonic())
+            sample_time = monotonic()
+            self.dsl_error_activity = self._dsl_error_history.observe(result, sample_time)
+            if result:
+                self.throughput_history = self._throughput_history.observe(
+                    {direction: throughput_mbps(result.get(f"{direction}_rate"))
+                     for direction in ("download", "upload")},
+                    observed_at=self.observed_at, monotonic_at=sample_time,
+                    device_uptime=result.get("device_uptime"),
+                )
+            else:
+                self._throughput_history.interrupt()
+                self.throughput_history = {}
             diagnostics.optional_finish("router_metrics", "completed" if result else "no_observations")
             return result
 

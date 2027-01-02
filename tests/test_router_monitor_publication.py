@@ -84,7 +84,7 @@ class RouterPublicationTests(unittest.TestCase):
     def test_builder_never_accesses_topology_or_raw_client(self):
         model=Mock(return_value={"schema_version":1})
         now=datetime.now(timezone.utc)
-        monitor=SimpleNamespace(data={"download_rate":0},observed_at=now,last_update_success=True,dsl_error_activity={"crc_local":{"window_count":0}})
+        monitor=SimpleNamespace(data={"download_rate":0},observed_at=now,last_update_success=True,dsl_error_activity={"crc_local":{"window_count":0}},throughput_history={"window_minutes":60})
         client=SimpleNamespace(router_model="7590 AX",get_router_metrics=Mock(side_effect=AssertionError))
         coordinator=SimpleNamespace(entry=SimpleNamespace(entry_id="a",title="title"),client=client,router_monitoring=monitor)
         fn=load_node("router_monitor_publication.py","build_snapshot",{
@@ -95,4 +95,5 @@ class RouterPublicationTests(unittest.TestCase):
         self.assertIs(model.call_args.kwargs["observed_at"],now)
         self.assertEqual(model.call_args.kwargs["max_age_seconds"],150)
         self.assertEqual(model.call_args.kwargs["error_activity"], monitor.dsl_error_activity)
+        self.assertEqual(model.call_args.kwargs["throughput_history"], monitor.throughput_history)
         client.get_router_metrics.assert_not_called()

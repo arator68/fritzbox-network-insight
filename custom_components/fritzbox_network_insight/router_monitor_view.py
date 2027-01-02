@@ -46,6 +46,11 @@ def _rate(value, *, bytes_per_second=False, positive=False):
     return rate if isfinite(rate) else None
 
 
+def throughput_mbps(value):
+    """Convert the observed current byte-per-second rate for every router view."""
+    return _rate(value, bytes_per_second=True)
+
+
 def _firmware_display(value):
     """Format the AVM hardware-prefixed firmware version without losing raw data."""
     value = _text(value)
@@ -76,7 +81,7 @@ def _direction(metrics, direction, is_dsl):
     Never substitute line capacity or sync rate for a nonexistent L2 rate.
     All values in this projection are already in decimal Mbit/s.
     """
-    current = _rate(metrics.get(f"{direction}_rate"), bytes_per_second=True)
+    current = throughput_mbps(metrics.get(f"{direction}_rate"))
     l2 = _rate(metrics.get(f"wan_l2_{direction}_rate"), positive=True)
     sync = _rate(metrics.get(f"dsl_{direction}_sync"), positive=True) if is_dsl else None
     sync_source = "dsl_sync" if sync is not None else None
@@ -107,7 +112,7 @@ def _direction(metrics, direction, is_dsl):
 
 
 def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
-                         available, max_age_seconds, error_activity=None):
+                         available, max_age_seconds, error_activity=None, throughput_history=None):
     """Build a fresh, entry-scoped view; no network, registry or time polling.
 
     A stale/failed observation is not a disconnected WAN session. Expose no
@@ -150,12 +155,18 @@ def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
         # never display retained line data on a failed or down link.
         if dsl["status"] != "up":
             dsl = {key: value if key == "status" else None for key, value in dsl.items()}
+    physical_link = _state(metrics.get("physical_link_status"), _LINK_STATES)
+    # Only suppress a known, equivalent physical state. A mismatch or an
+    # unavailable/unknown state must remain visible for diagnostics.
+    physical_link_redundant = (dsl is not None and physical_link in {"up", "down", "initializing"}
+                               and physical_link == dsl["status"])
     return {
         **identity,
         "connection": {
             "session": _state(metrics.get("wan_connection_status"), _SESSION_STATES),
             "access_type": access_type,
-            "physical_link": _state(metrics.get("physical_link_status"), _LINK_STATES),
+            "physical_link": physical_link,
+            "physical_link_redundant": physical_link_redundant,
             "firmware": _text(metrics.get("fritz_os")),
             "firmware_display": _firmware_display(metrics.get("fritz_os")),
             "external_ipv4": _text(metrics.get("external_ipv4")),
@@ -169,4 +180,5 @@ def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
             "sent_gb": _gigabytes(metrics.get("bytes_sent")),
         },
         "dsl": dsl,
+        "throughput_history": throughput_history or {},
     }
