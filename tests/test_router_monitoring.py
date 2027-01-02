@@ -291,6 +291,117 @@ class RouterMonitoringTests(unittest.TestCase):
                         self.assertNotIn("dsl_upload_sync", values)
                     self.assertFalse(any("fixture-secret" in message for message in log.output))
 
+    def test_wan_bandwidth_rates_are_distinct_reported_bit_rates(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        addon = ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+        dsl = ("WANDSLInterfaceConfig", "GetInfo")
+        connection = FakeConnection({
+            common: {
+                "NewWANAccessType": "DSL", "NewPhysicalLinkStatus": "Up",
+                "NewLayer1DownstreamMaxBitRate": 113288000,
+                "NewX_AVM-DE_DownstreamCurrentUtilization": "1000,2000",
+                "NewX_AVM-DE_UpstreamCurrentUtilization": "100,200",
+            },
+            dsl: {"NewStatus": "Up", "NewDownstreamCurrRate": 110001},
+            addon: {
+                "NewX_AVM-DE_SyncDownstream": "110001000",
+                "NewX_AVM-DE_SyncUpstream": "46720000",
+                "NewX_AVM-DE_BruttoDownstream": "107500000",
+                "NewX_AVM-DE_BruttoUpstream": "45500000",
+                "NewX_AVM-DE_TariffDataRateDownstream": "100000000",
+                "NewX_AVM-DE_TariffDataRateUpstream": "40000000",
+                "NewX_AVM-DE_L2Downstream": "105000000",
+                "NewX_AVM-DE_L2Upstream": "45000000",
+                "NewByteReceiveRate": 999999, "NewByteSendRate": 999999,
+            },
+        })
+        values = read_router_metrics(connection)
+        expected = {
+            "wan_sync_download_rate": 110001000, "wan_sync_upload_rate": 46720000,
+            "wan_gross_download_rate": 107500000, "wan_gross_upload_rate": 45500000,
+            "wan_tariff_download_rate": 100000000, "wan_tariff_upload_rate": 40000000,
+            "wan_l2_download_rate": 105000000, "wan_l2_upload_rate": 45000000,
+        }
+        self.assertEqual({key: values[key] for key in SCOPE["WAN_BANDWIDTH_FIELDS"]}, expected)
+        self.assertEqual(values["download_rate"], 1500)
+        self.assertEqual(values["upload_rate"], 150)
+        self.assertEqual(values["dsl_download_sync"], 110001000)
+        self.assertEqual(values["max_download_rate"], 113288000)
+        self.assertEqual(connection.calls.count(addon), 1)
+        self.assertNotIn(("WANCommonInterfaceConfig", "GetAddonInfos"), connection.calls)
+
+    def test_wan_bandwidth_partial_and_invalid_values(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        addon = ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "X_AVM-DE_Fiber", "NewPhysicalLinkStatus": "Up",
+                     "NewLayer1DownstreamMaxBitRate": 10000000000},
+            addon: {
+                "NewX_AVM-DE_SyncDownstream": "10000000000",
+                "NewX_AVM-DE_SyncUpstream": True,
+                "NewX_AVM-DE_BruttoDownstream": "0",
+                "NewX_AVM-DE_BruttoUpstream": -1,
+                "NewX_AVM-DE_TariffDataRateDownstream": "unknown",
+                "NewX_AVM-DE_TariffDataRateUpstream": 0.1,
+                "NewX_AVM-DE_L2Downstream": "",
+                "NewX_AVM-DE_L2Upstream": 0xFFFFFFFFFFFFFFFF,
+            },
+        })
+        values = read_router_metrics(connection)
+        self.assertEqual({key: values[key] for key in SCOPE["WAN_BANDWIDTH_FIELDS"] if key in values},
+                         {"wan_sync_download_rate": 10000000000})
+        self.assertFalse(any(service == "WANDSLInterfaceConfig" for service, _ in connection.calls))
+
+    def test_wan_bandwidth_never_uses_legacy_or_fills_unknown_rates(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        addon = ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+        legacy = ("WANCommonInterfaceConfig", "GetAddonInfos")
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "Ethernet", "NewLayer1DownstreamMaxBitRate": 1000000000},
+            legacy: {"NewByteReceiveRate": 1234, "NewX_AVM-DE_BruttoDownstream": "1234000"},
+            addon: {"NewX_AVM-DE_L2Upstream": "50000000"},
+        })
+        values = read_router_metrics(connection)
+        self.assertEqual(values["download_rate"], 1234)
+        self.assertEqual(values["wan_l2_upload_rate"], 50000000)
+        self.assertNotIn("wan_gross_download_rate", values)
+        self.assertNotIn("wan_sync_download_rate", values)
+        self.assertEqual(connection.calls.count(addon), 1)
+        self.assertEqual(connection.calls.count(legacy), 1)
+
+    def test_wan_bandwidth_not_polled_on_inactive_or_unobserved_link(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        addon = ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+        for status in ("Down", "Initializing", "Unavailable"):
+            connection = FakeConnection({
+                common: {"NewWANAccessType": "DSL", "NewPhysicalLinkStatus": status},
+                addon: {"NewX_AVM-DE_BruttoDownstream": "107500000"},
+            })
+            values = read_router_metrics(connection)
+            self.assertNotIn("wan_gross_download_rate", values)
+            self.assertNotIn(addon, connection.calls)
+        connection = FakeConnection({addon: {"NewX_AVM-DE_BruttoDownstream": "107500000"}})
+        self.assertEqual(read_router_metrics(connection), {})
+        self.assertNotIn(addon, connection.calls)
+
+    def test_optional_wan_bandwidth_errors_preserve_old_observations(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        addon = ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+        for error in (RuntimeError, FritzAuthorizationError, FritzSecurityError):
+            connection = FakeConnection({
+                common: {"NewWANAccessType": "DSL", "NewPhysicalLinkStatus": "Up",
+                         "NewLayer1DownstreamMaxBitRate": 113288000},
+                ("WANDSLInterfaceConfig", "GetInfo"): {"NewStatus": "Up",
+                                                       "NewDownstreamCurrRate": 110001},
+                addon: error("fixture-secret"),
+            })
+            with self.assertLogs(__name__, level="DEBUG") as log:
+                values = read_router_metrics(connection)
+            self.assertEqual(values["max_download_rate"], 113288000)
+            self.assertEqual(values["dsl_download_sync"], 110001000)
+            self.assertFalse(any(key in values for key in SCOPE["WAN_BANDWIDTH_FIELDS"]))
+            self.assertFalse(any("fixture-secret" in message for message in log.output))
+
     def test_metric_entity_identity_and_units(self):
         from types import SimpleNamespace
         cls = next(node for node in TREE.body if isinstance(node, ast.ClassDef)
@@ -317,10 +428,13 @@ class RouterMonitoringTests(unittest.TestCase):
         entity_type = scope["FritzBoxRouterMetricSensor"]
         router = SimpleNamespace(router_monitoring=SimpleNamespace(data={
             "dsl_download_sync": 100000000, "dsl_crc_errors": 0, "device_uptime": 60,
+            "wan_gross_download_rate": 107500000,
         }))
         mac = "AA:BB:CC:DD:EE:FF"
         for key, unit, state_class, value in (
             ("dsl_download_sync", "bit/s", "measurement", 100000000),
+            ("wan_gross_download_rate", "bit/s", "measurement", 107500000),
+            ("wan_tariff_upload_rate", "bit/s", "measurement", None),
             ("dsl_crc_errors", None, "total_increasing", 0),
             ("device_uptime", "s", "measurement", 60),
             ("dsl_errored_seconds", "s", "total_increasing", None),

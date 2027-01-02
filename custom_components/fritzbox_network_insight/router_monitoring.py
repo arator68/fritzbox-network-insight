@@ -40,6 +40,19 @@ DSL_FIELDS = {
     "dsl_severely_errored_seconds": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewSeverelyErroredSecs", "uint32", "s"),
 }
 
+# Different bandwidth limits reported by the WAN access, not traffic samples.
+# The action is distinct from legacy GetAddonInfos (which may return B/s).
+WAN_BANDWIDTH_FIELDS = {
+    "wan_sync_download_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_SyncDownstream", "wan_bitrate", "bit/s"),
+    "wan_sync_upload_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_SyncUpstream", "wan_bitrate", "bit/s"),
+    "wan_gross_download_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_BruttoDownstream", "wan_bitrate", "bit/s"),
+    "wan_gross_upload_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_BruttoUpstream", "wan_bitrate", "bit/s"),
+    "wan_tariff_download_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_TariffDataRateDownstream", "wan_bitrate", "bit/s"),
+    "wan_tariff_upload_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_TariffDataRateUpstream", "wan_bitrate", "bit/s"),
+    "wan_l2_download_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_L2Downstream", "wan_bitrate", "bit/s"),
+    "wan_l2_upload_rate": ("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos", "NewX_AVM-DE_L2Upstream", "wan_bitrate", "bit/s"),
+}
+
 FIELDS = {
     "download_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_DownstreamCurrentUtilization", "mean_rate", "B/s"),
     "upload_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_UpstreamCurrentUtilization", "mean_rate", "B/s"),
@@ -54,6 +67,7 @@ FIELDS = {
     "physical_link_status": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewPhysicalLinkStatus", "label", None),
     "device_uptime": ("DeviceInfo", "GetInfo", "NewUpTime", "uint32", "s"),
     **DSL_FIELDS,
+    **WAN_BANDWIDTH_FIELDS,
 }
 
 def _valid(value: Any, kind: str) -> Any | None:
@@ -86,6 +100,21 @@ def _valid(value: Any, kind: str) -> Any | None:
             # Do not publish unsigned representations of negative/sentinel values.
             return value / 10 if value <= 0x7FFFFFFF else None
         return value
+    if kind == "wan_bitrate":
+        # The AVM extension reports decimal bit/s; no DSL kbit/s conversion.
+        # It uses strings, so retain values beyond the 32-bit integer range.
+        # A zero rate is not evidence that a specific bandwidth limit exists.
+        if isinstance(value, str):
+            digits = value.strip()
+            if not (digits.isascii() and digits.isdecimal()):
+                return None
+            try:
+                value = int(digits)
+            except ValueError:
+                return None
+        if not isinstance(value, int):
+            return None
+        return value if 0 < value < 0xFFFFFFFFFFFFFFFF else None
     if kind == "mean_rate":
         if not isinstance(value, str):
             return None
@@ -151,12 +180,31 @@ def _read_dsl_metrics(connection: Any) -> dict[str, Any]:
     return result
 
 
+def _read_wan_bandwidth(connection: Any) -> dict[str, Any]:
+    """Read the reported bandwidth limits once; do not infer missing limits."""
+    try:
+        response = connection.call_action("WANCommonInterfaceConfig", "X_AVM-DE_GetAddonInfos")
+    except Exception as err:
+        # Some firmware or accounts do not expose this optional action.
+        # Do not let that erase the already valid router/DSL observations.
+        _LOGGER.debug("Optional WAN bandwidth information unavailable (%s)", type(err).__name__)
+        return {}
+    if not isinstance(response, dict):
+        return {}
+    result = {}
+    for key, (_service, _action, field, kind, _unit) in WAN_BANDWIDTH_FIELDS.items():
+        value = _valid(response.get(field), kind)
+        if value is not None:
+            result[key] = value
+    return result
+
+
 def read_router_metrics(connection: Any) -> dict[str, Any]:
     """Query supported actions individually; missing services never create values."""
     result: dict[str, Any] = {}
     responses: dict[tuple[str, str], dict[str, Any] | None] = {}
     for key, (service, action, field, kind, _unit) in FIELDS.items():
-        if key in DSL_FIELDS:
+        if key in DSL_FIELDS or key in WAN_BANDWIDTH_FIELDS:
             continue
         pair = (service, action)
         if pair not in responses:
@@ -232,6 +280,15 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
     # the model has an integrated modem: it may be using Ethernet/WAN.
     if result.get("wan_access_type", "").lower() == "dsl":
         result.update(_read_dsl_metrics(connection))
+    # Do not probe a router with no successful observations during this cycle,
+    # or report possibly stale bandwidth limits on an explicitly inactive link.
+    common = responses.get(("WANCommonInterfaceConfig", "GetCommonLinkProperties")) or {}
+    physical_status = common.get("NewPhysicalLinkStatus")
+    inactive = isinstance(physical_status, str) and physical_status.strip().lower() in {
+        "down", "initializing", "unavailable",
+    }
+    if result and not inactive:
+        result.update(_read_wan_bandwidth(connection))
     return result
 
 class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
@@ -262,7 +319,7 @@ class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
         elif metric in ("download_rate", "upload_rate"):
             self._attr_device_class = SensorDeviceClass.DATA_RATE
             self._attr_state_class = SensorStateClass.MEASUREMENT
-        elif metric in ("max_download_rate", "max_upload_rate"):
+        elif metric in ("max_download_rate", "max_upload_rate") or metric in WAN_BANDWIDTH_FIELDS:
             self._attr_device_class = SensorDeviceClass.DATA_RATE
             self._attr_state_class = SensorStateClass.MEASUREMENT
         elif metric in ("uptime", "device_uptime"):

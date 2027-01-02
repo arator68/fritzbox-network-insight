@@ -233,6 +233,30 @@
       "router_dsl_severely_errored_seconds": {
         "name": "Secondes avec erreurs graves DSL"
       },
+      "router_wan_sync_download_rate": {
+        "name": "Synchronisation WAN descendante"
+      },
+      "router_wan_sync_upload_rate": {
+        "name": "Synchronisation WAN montante"
+      },
+      "router_wan_gross_download_rate": {
+        "name": "Débit brut WAN descendant"
+      },
+      "router_wan_gross_upload_rate": {
+        "name": "Débit brut WAN montant"
+      },
+      "router_wan_tariff_download_rate": {
+        "name": "Débit contractuel WAN descendant"
+      },
+      "router_wan_tariff_upload_rate": {
+        "name": "Débit contractuel WAN montant"
+      },
+      "router_wan_l2_download_rate": {
+        "name": "Débit WAN L2 descendant"
+      },
+      "router_wan_l2_upload_rate": {
+        "name": "Débit WAN L2 montant"
+      },
       "discovery_timestamp": {
         "name": "Dernière découverte d'appareils"
       },

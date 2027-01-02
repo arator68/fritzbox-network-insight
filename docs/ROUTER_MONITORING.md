@@ -22,3 +22,47 @@ Der bestehende unabhängige Router-Messzyklus erfasst zusätzlich Anschlussart, 
 Es werden höchstens zwei lokale, lesende Zusatzabfragen pro vorhandenen Router-Messzyklus ausgeführt; bei anderen Anschlussarten keine DSL-Abfragen. Nur bei bestätigter DSL-Synchronisation werden Leitungswerte und Fehlerzähler veröffentlicht. Fehlende Werte werden nicht durch Null ersetzt. Gemeldete Nullwerte bei Fehlerzählern sind zulässig; Zähler sind keine Fehlerraten und können zurückgesetzt werden.
 
 Bestehende IDs und die Netzwerkerkennung bleiben unverändert. Nicht vorliegende Messwerte bleiben nicht verfügbar; neue Entitäten werden erst bei beobachteten Werten angelegt. Die Dauer des separaten Router-Messzyklus kann steigen. Keine Änderung der FRITZ!Box-Konfiguration, keine öffentlichen Internet-Probes und keine Auswertung des Ereignisprotokolls in dieser Stufe. Die Darstellung in einer eigenen Router Monitor Card folgt nach dem Praxistest. Modell- und Firmware-Unterstützung sind noch praktisch zu prüfen.
+
+## Phase 2 — reported WAN bandwidth limits
+
+The independent router cycle now also attempts the documented read-only
+`WANCommonInterfaceConfig/X_AVM-DE_GetAddonInfos` action, at most once per cycle
+if other router observations are available and the physical WAN link is not
+explicitly reported inactive. It publishes only positive reported bit/s values:
+
+- WAN synchronization rate (up/down)
+- WAN gross rate (up/down): rate possible with the WAN access
+- WAN tariff rate (up/down): reported ISP contract limit, when supplied
+- WAN L2 rate (up/down): reported rate with shaping
+
+These are distinct from the instantaneous/averaged WAN traffic throughput and
+the separately observed DSL synchronization rate or attainable line capacity.
+Zero, absent or malformed values do not create substitute sensors. Existing
+maximum-rate and throughput sensors retain their sources and IDs. No conversion
+from B/s or kbit/s is performed for these already bit/s fields; no deduction from
+line capacity or percentage estimate is used. Values are not asserted to match
+the FRITZ!Box overview until compared against a real response. Older or
+unsupported firmware and permission failures for this optional action do not
+erase the existing observations. There is no new external probe or change to
+the main coordinator schedule. The additional read can increase optional
+router polling time.
+
+Reference: [FRITZ! WAN Common Interface Configuration](https://fritz.support/resources/TR-064_WAN_Common_Interface_Config.pdf)
+(section 11, `X_AVM-DE_GetAddonInfos`).
+
+### Stufe 2 — gemeldete WAN-Datenraten
+
+Zusätzlich werden über eine einzige optionale TR-064-Abfrage pro vorhandenem
+Router-Messzyklus die Synchronisations-, Brutto-, Tarif- und L2-Datenraten in
+beiden Richtungen erfasst, sofern die FRITZ!Box positive Werte in bit/s liefert.
+Bei ausdrücklich inaktivem WAN-Link wird nicht abgefragt. Nullwerte,
+fehlende Daten und nicht unterstützte Abfragen führen nicht zu geschätzten
+Ersatzmessungen. Die bisherigen DSL-Sensoren, Durchsatz- und Maximalraten
+mit ihren Quellen und IDs bleiben unverändert.
+
+Praxistest Stufe 1: Die FRITZ!Box 7590 AX mit FRITZ!OS 8.55 meldete alle 19
+neuen Router-/DSL-Entitäten. DSL-Synchronisationswerte, Störabstand und
+Leitungsdämpfung stimmten mit der DSL-Detailseite überein; die Leitungskapazität
+variierte geringfügig zwischen Messzeitpunkten. Die Internetübersicht meldete
+davon abweichende Datenraten. Die Zuordnung zu den neuen WAN-Datenraten und
+deren tatsächliche Verfügbarkeit sowie die Laufzeitmessung sind noch offen.
