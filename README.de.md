@@ -11,9 +11,11 @@
 
 [English](README.md) · **Deutsch**
 
-**Dein Heimnetz im Blick – Geräte, Verbindungen und Netzwerkqualität direkt in Home Assistant.**
+**FRITZ!Box-Netzwerküberwachung, automatische Geräteerkennung und grafische Netzwerkkarte für Home Assistant.**
 
-FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration für Home Assistant. Sie verbindet die Geräteinformationen deiner FRITZ!Box mit zusätzlichen Netzwerkdaten und stellt sie in einem gemeinsamen Network Center bereit. So erkennst du, welche Geräte in deinem Netzwerk bekannt sind, ob sie erreichbar sind, wie sie verbunden sind und welche technischen Informationen verfügbar sind – ohne ständig zwischen verschiedenen Geräteoberflächen wechseln zu müssen.
+FRITZ!Box Network Insight ist eine kostenlose, quelloffene Custom Integration, die deine FRITZ!Box, AVM-Mesh-Repeater und kompatible Switches in einem lokalen Network Center zusammenführt. Erkenne LAN- und WLAN-Geräte, ihren Online-/Offline-Status und ihre MAC-basierte Identität und erkunde die gemeldeten Netzwerkverbindungen. Kompatible Managed Switches lassen sich per SNMPv3, LLDP-Nachbarschaftsdaten und Forwarding-Datenbanken (FDB) überwachen. Die enthaltenen Dashboard-Karten zeigen Netzwerktopologie, Switch-Ports, WLAN-Signalstärke und Netzwerkgesundheit auf Grundlage verfügbarer Nachweise statt erfundener physischer Verbindungen.
+
+**Schnelleinstieg:** [Installation über Marketplace / HACS](#installation-und-updates) · [Netzwerk-Map einrichten](docs/NETWORK_MAP_CARD_SETUP.md) · [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) · [Network Health](docs/NETWORK_HEALTH_CARD.md)
 
 **Community:** Stelle Fragen, teile Ideen und zeige dein Netzwerk oder Dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Reproduzierbare Fehler bitte unter [Issues](https://github.com/arator68/fritzbox-network-insight/issues) melden. Deutsch- und englischsprachige Beiträge sind willkommen.
 
@@ -193,6 +195,10 @@ Die Integration und ihre Karten unterstützen Deutsch (`de`), Englisch (`en`), N
 FRITZ!Box Network Insight nutzt die nativen Home-Assistant-Entitätsübersetzungen. Entitätsnamen werden bei der erstmaligen Registrierung anhand der Backend-Sprache aufgelöst. Eine Änderung allein der Frontend-Sprache benennt bestehende Entitäten nicht um. Vorhandene Namen und Entity-IDs bleiben bewusst erhalten, damit Dashboards und Automatisierungen weiter funktionieren. Entitäten nicht allein für einen Sprachtest löschen oder neu anlegen.
 
 **Geräterolle – Änderung des Rohzustands:** Die Anzeige wird übersetzt; der Sensor `*_connection_role` liefert jetzt die sprachneutralen Zustände `router`, `switch`, `repeater`, `access_point` und `end_device` statt `Router`, `Switch`, `Repeater`, `Access Point` und `Endgerät`. Die bisherige Zeichenfolge ist weiterhin als Attribut `legacy_state` verfügbar. Bestehende Automationen oder Templates, die den Rohzustand direkt vergleichen, müssen entsprechend angepasst werden. Entity-ID, Unique-ID und Netzwerkklassifizierung bleiben unverändert. Verbindungsnachweise behalten ihre bisherigen Rohzustände.
+
+## Weiteres Home-Assistant-Projekt
+
+[Nginx Proxy Insight](https://github.com/arator68/nginx-proxy-insight) ergänzt die Netzwerküberwachung um Reverse-Proxy-Monitoring für Nginx Proxy Manager und experimentelle NPMplus-Unterstützung mit HTTP-/TCP-Erreichbarkeit, Verfügbarkeitsverlauf und SSL-Zertifikaten.
 
 ## Lizenz
 

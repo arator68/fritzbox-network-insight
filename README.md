@@ -11,9 +11,11 @@
 
 **English** · [Deutsch](README.de.md)
 
-**Your home network at a glance – devices, connections and network quality directly in Home Assistant.**
+**FRITZ!Box network monitoring, device discovery and a visual network topology map for Home Assistant.**
 
-FRITZ!Box Network Insight is a free, open-source custom integration that combines the device information from your FRITZ!Box with additional network observations in one Network Center. See which devices are known, whether they are reachable, how they are connected and which technical details are available, without constantly switching between network device interfaces.
+FRITZ!Box Network Insight is a free, open-source custom integration that brings your FRITZ!Box, AVM Mesh repeaters and compatible switches together in one local Network Center. Discover LAN and Wi-Fi devices, view their online/offline status and MAC-based identity, and explore reported network connections. Monitor compatible managed switches via SNMPv3, LLDP neighbor observations and forwarding databases (FDB). The included dashboard cards display network topology, switch ports, Wi-Fi signal strength and network health based on available evidence rather than inventing physical connections.
+
+**Get started:** [Installation via Marketplace / HACS](#installation-and-updates) · [Network map setup](docs/NETWORK_MAP_CARD_SETUP.md) · [Switch Monitor](docs/SWITCH_MONITOR_CARD.md) · [Network Health](docs/NETWORK_HEALTH_CARD.md)
 
 **Community:** Ask questions, share ideas and showcase your network or dashboard in [GitHub Discussions](https://github.com/arator68/fritzbox-network-insight/discussions). Please use [Issues](https://github.com/arator68/fritzbox-network-insight/issues) for reproducible bugs. English and German are welcome.
 
@@ -196,6 +198,10 @@ The integration and its cards support German (`de`), English (`en`), Dutch (`nl`
 FRITZ!Box Network Insight uses Home Assistant's native entity translations. Entity names are resolved using the backend language when first registered; changing only the frontend language does not rename existing entities. Existing names and entity IDs are deliberately preserved so that dashboards and automations continue to work. Do not delete or recreate entities merely to test a language switch.
 
 **Device role – raw state change:** The display is translated; the `*_connection_role` sensor now reports the language-neutral states `router`, `switch`, `repeater`, `access_point`, and `end_device` instead of `Router`, `Switch`, `Repeater`, `Access Point`, and `Endgerät`. The previous string remains available in the `legacy_state` attribute. Automations or templates comparing the raw role state must be updated accordingly. Entity ID, unique ID, and network classification remain unchanged. Connection evidence retains its existing raw states.
+
+## Related Home Assistant project
+
+[Nginx Proxy Insight](https://github.com/arator68/nginx-proxy-insight) complements network monitoring with reverse proxy monitoring for Nginx Proxy Manager and experimental NPMplus support, including HTTP/TCP reachability, availability history and SSL certificate monitoring.
 
 ## License
 
