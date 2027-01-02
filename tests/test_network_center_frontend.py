@@ -43,6 +43,18 @@ card._mapScope='all';
 const g=card._mapGraph(view),snapshot=JSON.stringify(card._data);
 assert.equal(g.nodes.length,4);assert.equal(g.edges.length,1);assert.equal(g.edges[0],link);
 let html=card._mapHtml(view);assert(html.includes('fnc-full-map-scroll'));
+// The perspective background belongs to the scroll viewport (not the
+// transformed drawing). Full fit, panning and zoom cannot uncover margins.
+const css=card._cardStyles();
+const viewportGrid=css.match(/\.fnc-holographic\.fnc-holo-grid \.fnc-full-map-scroll\s*\{([^}]+)\}/)[1];
+assert(viewportGrid.includes('repeating-conic-gradient'));
+assert(viewportGrid.includes('background-size:100% 100%'));
+assert(viewportGrid.includes('background-attachment:scroll'));
+assert(css.match(/\.fnc-holographic\.fnc-holo-grid \.fnc-full-map-scroll \.fnc-map-canvas:before\s*\{\s*content:none;/));
+assert(css.includes('.fnc-holographic.fnc-holo-grid .fnc-map-canvas:before{inset:-55%'));
+card.config.holographic_grid=false;
+assert(!card._mapHtml(view).includes('fnc-holo-grid'));
+card.config.holographic_grid=true;
 assert(html.includes('data-map-node="a" data-device="a"'));
 assert(html.includes('data-map-node="d"'));assert(html.includes('data-map-node="c"'));
 assert(!html.includes('data-motion-edge'));
