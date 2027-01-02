@@ -37,7 +37,7 @@
     "dsl": "DSL-Leitung",
     "snr": "Störabstand",
     "attenuation": "Leitungsdämpfung",
-    "errors": "Fehlerzähler",
+    "errors": "Fehlerentwicklung",
     "local": "Lokal",
     "remote": "Gegenstelle",
     "retrains": "Neusynchronisationen",
@@ -63,11 +63,19 @@
     "show_dsl": "DSL-Leitungswerte anzeigen",
     "show_details": "Verbindungsdetails anzeigen",
     "show_advanced": "Brutto- und Tarifdatenraten anzeigen",
-    "show_errors": "DSL-Fehlerzähler anzeigen",
+    "show_errors": "DSL-Fehlerentwicklung anzeigen",
     "day": "T",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Ø pro Minute",
+    "error_window": "Messfenster (max. 15 Min.)",
+    "crc": "CRC · nicht korrigiert",
+    "fec": "FEC · korrigiert",
+    "error_totals": "Gesamtzähler (TR-064)",
+    "error_waiting": "Mehr Messwerte erforderlich",
+    "error_activity_note": "Aus beobachteten Zählerdifferenzen; Zeitfenster können kürzer sein. Keine DTU-Statistik.",
+    "show_error_totals": "DSL-Gesamtzähler anzeigen"
   },
   "en": {
     "title": "Router Monitor",
@@ -102,7 +110,7 @@
     "dsl": "DSL line",
     "snr": "Noise margin",
     "attenuation": "Line attenuation",
-    "errors": "Error counters",
+    "errors": "Error activity",
     "local": "Local",
     "remote": "Remote",
     "retrains": "Retrains",
@@ -128,11 +136,19 @@
     "show_dsl": "Show DSL line metrics",
     "show_details": "Show connection details",
     "show_advanced": "Show gross and tariff rates",
-    "show_errors": "Show DSL error counters",
+    "show_errors": "Show DSL error activity",
     "day": "d",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Mean per minute",
+    "error_window": "Observed window (max. 15 min)",
+    "crc": "CRC · uncorrected",
+    "fec": "FEC · corrected",
+    "error_totals": "Total counters (TR-064)",
+    "error_waiting": "Waiting for more observations",
+    "error_activity_note": "Observed counter differences; windows may be shorter. Not DTU statistics.",
+    "show_error_totals": "Show DSL total counters"
   },
   "nl": {
     "title": "Routermonitor",
@@ -167,7 +183,7 @@
     "dsl": "DSL-lijn",
     "snr": "Ruismarge",
     "attenuation": "Lijndemping",
-    "errors": "Fouttellers",
+    "errors": "Foutontwikkeling",
     "local": "Lokaal",
     "remote": "Op afstand",
     "retrains": "Hersynchronisaties",
@@ -193,11 +209,19 @@
     "show_dsl": "DSL-lijnwaarden tonen",
     "show_details": "Verbindingsdetails tonen",
     "show_advanced": "Bruto- en abonnementssnelheden tonen",
-    "show_errors": "DSL-fouttellers tonen",
+    "show_errors": "DSL-foutontwikkeling tonen",
     "day": "d",
     "hour": "u",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Gemiddeld per minuut",
+    "error_window": "Meetvenster (max. 15 min)",
+    "crc": "CRC · niet gecorrigeerd",
+    "fec": "FEC · gecorrigeerd",
+    "error_totals": "Totaaltellers (TR-064)",
+    "error_waiting": "Meer metingen nodig",
+    "error_activity_note": "Waargenomen tellerverschillen; meetvensters kunnen korter zijn. Geen DTU-statistieken.",
+    "show_error_totals": "DSL-totaaltellers tonen"
   },
   "it": {
     "title": "Monitor del router",
@@ -232,7 +256,7 @@
     "dsl": "Linea DSL",
     "snr": "Margine di rumore",
     "attenuation": "Attenuazione linea",
-    "errors": "Contatori errori",
+    "errors": "Andamento degli errori",
     "local": "Locale",
     "remote": "Remoto",
     "retrains": "Risincronizzazioni",
@@ -258,11 +282,19 @@
     "show_dsl": "Mostra misure DSL",
     "show_details": "Mostra dettagli connessione",
     "show_advanced": "Mostra velocità lorda e contrattuale",
-    "show_errors": "Mostra contatori errori DSL",
+    "show_errors": "Mostra andamento degli errori DSL",
     "day": "g",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Media al minuto",
+    "error_window": "Finestra osservata (max. 15 min)",
+    "crc": "CRC · non corretti",
+    "fec": "FEC · corretti",
+    "error_totals": "Contatori totali (TR-064)",
+    "error_waiting": "Servono altre misurazioni",
+    "error_activity_note": "Differenze dei contatori osservate; le finestre possono essere più brevi. Non sono statistiche DTU.",
+    "show_error_totals": "Mostra contatori DSL totali"
   },
   "fr": {
     "title": "Moniteur du routeur",
@@ -297,7 +329,7 @@
     "dsl": "Ligne DSL",
     "snr": "Marge de bruit",
     "attenuation": "Affaiblissement de ligne",
-    "errors": "Compteurs d’erreurs",
+    "errors": "Évolution des erreurs",
     "local": "Local",
     "remote": "Distant",
     "retrains": "Resynchronisations",
@@ -323,11 +355,19 @@
     "show_dsl": "Afficher les mesures DSL",
     "show_details": "Afficher les détails de connexion",
     "show_advanced": "Afficher les débits brut et contractuel",
-    "show_errors": "Afficher les compteurs d’erreurs DSL",
+    "show_errors": "Afficher l’évolution des erreurs DSL",
     "day": "j",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Moyenne par minute",
+    "error_window": "Fenêtre observée (max. 15 min)",
+    "crc": "CRC · non corrigées",
+    "fec": "FEC · corrigées",
+    "error_totals": "Compteurs totaux (TR-064)",
+    "error_waiting": "En attente de mesures supplémentaires",
+    "error_activity_note": "Différences de compteurs observées ; fenêtres parfois plus courtes. Pas de statistiques DTU.",
+    "show_error_totals": "Afficher les compteurs DSL totaux"
   },
   "pl": {
     "title": "Monitor routera",
@@ -362,7 +402,7 @@
     "dsl": "Linia DSL",
     "snr": "Margines szumu",
     "attenuation": "Tłumienie linii",
-    "errors": "Liczniki błędów",
+    "errors": "Zmiany liczby błędów",
     "local": "Lokalnie",
     "remote": "Zdalnie",
     "retrains": "Resynchronizacje",
@@ -388,11 +428,19 @@
     "show_dsl": "Pokaż pomiary DSL",
     "show_details": "Pokaż szczegóły połączenia",
     "show_advanced": "Pokaż prędkość brutto i taryfową",
-    "show_errors": "Pokaż liczniki błędów DSL",
+    "show_errors": "Pokaż zmiany liczby błędów DSL",
     "day": "d",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Średnio na minutę",
+    "error_window": "Okno pomiarowe (maks. 15 min)",
+    "crc": "CRC · nieskorygowane",
+    "fec": "FEC · skorygowane",
+    "error_totals": "Liczniki całkowite (TR-064)",
+    "error_waiting": "Potrzeba więcej pomiarów",
+    "error_activity_note": "Zaobserwowane różnice liczników; okna mogą być krótsze. To nie statystyki DTU.",
+    "show_error_totals": "Pokaż liczniki całkowite DSL"
   },
   "es": {
     "title": "Monitor del router",
@@ -427,7 +475,7 @@
     "dsl": "Línea DSL",
     "snr": "Margen de ruido",
     "attenuation": "Atenuación de línea",
-    "errors": "Contadores de errores",
+    "errors": "Evolución de errores",
     "local": "Local",
     "remote": "Remoto",
     "retrains": "Resincronizaciones",
@@ -453,15 +501,23 @@
     "show_dsl": "Mostrar métricas DSL",
     "show_details": "Mostrar detalles de conexión",
     "show_advanced": "Mostrar tasas bruta y contratada",
-    "show_errors": "Mostrar contadores de errores DSL",
+    "show_errors": "Mostrar evolución de errores DSL",
     "day": "d",
     "hour": "h",
     "minute": "min",
-    "second": "s"
+    "second": "s",
+    "errors_per_minute": "Media por minuto",
+    "error_window": "Ventana observada (máx. 15 min)",
+    "crc": "CRC · no corregidos",
+    "fec": "FEC · corregidos",
+    "error_totals": "Contadores totales (TR-064)",
+    "error_waiting": "Se necesitan más mediciones",
+    "error_activity_note": "Diferencias observadas de contadores; las ventanas pueden ser más cortas. No son estadísticas DTU.",
+    "show_error_totals": "Mostrar contadores DSL totales"
   }
 };
-  const OPTIONS = ["show_dsl", "show_details", "show_advanced", "show_errors"];
-  const DEFAULTS = {show_dsl:true, show_details:true, show_advanced:false, show_errors:true};
+  const OPTIONS = ["show_dsl", "show_details", "show_advanced", "show_errors", "show_error_totals"];
+  const DEFAULTS = {show_dsl:true, show_details:true, show_advanced:false, show_errors:true, show_error_totals:false};
   const visible = (config, key) => config[key] ?? DEFAULTS[key];
 
   function language(hass) {
@@ -473,10 +529,10 @@
     ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const numeric = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
   const locale = hass => String(hass?.locale?.language || hass?.language || "en").replace(/_/g,"-");
-  function number(value, hass, decimals=3) {
+  function number(value, hass, decimals=2, fixed=false) {
     if (!numeric(value)) return "—";
-    try { return new Intl.NumberFormat(locale(hass), {maximumFractionDigits:decimals}).format(value); }
-    catch (_) { return new Intl.NumberFormat("en", {maximumFractionDigits:decimals}).format(value); }
+    try { return new Intl.NumberFormat(locale(hass), {minimumFractionDigits:fixed?decimals:0,maximumFractionDigits:decimals}).format(value); }
+    catch (_) { return new Intl.NumberFormat("en", {minimumFractionDigits:fixed?decimals:0,maximumFractionDigits:decimals}).format(value); }
   }
   function formatTimestamp(value, hass) {
     if (!value) return "—";
@@ -506,52 +562,56 @@
       ["pending","initializing","stale"].includes(status) ? "warn" : "neutral";
 
   const CSS = `
-    :host{display:block;--rm-accent:var(--primary-color,#229bb9);--rm-line:var(--divider-color,rgba(125,155,165,.25));--rm-sub:var(--secondary-text-color,#91a8b7)}
-    ha-card{box-sizing:border-box;padding:20px;overflow:hidden;color:var(--primary-text-color);font-variant-numeric:tabular-nums}
+    :host{display:block;container-type:inline-size;--rm-bg:#091925;--rm-panel:#102838;--rm-line:#245167;--rm-text:#e5f1fb;--rm-sub:#a0bdce;--rm-accent:#00c4ef}
+    ha-card{display:block;box-sizing:border-box;padding:16px;overflow:hidden;background:var(--rm-bg);color:var(--rm-text);border:1px solid var(--rm-line);border-radius:16px;font-family:inherit;font-variant-numeric:tabular-nums}
     *{box-sizing:border-box}
-    .header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
-    .heading{min-width:0}.heading h2{margin:0;font-size:23px;line-height:1.2;font-weight:650;overflow-wrap:anywhere}
-    .subtitle{display:flex;flex-wrap:wrap;gap:5px 9px;margin-top:6px;color:var(--rm-sub);font-size:13px}
-    .pill{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:6px 11px;border:1px solid var(--rm-line);border-radius:18px;font-size:12px;font-weight:600;white-space:normal;max-width:100%}
-    .dot{display:inline-block;width:8px;height:8px;flex:0 0 8px;background:currentColor;border-radius:50%}
-    .good{color:var(--success-color,#47b777)}.bad{color:var(--error-color,#e05b61)}.warn{color:var(--warning-color,#e3a34b)}.neutral{color:var(--rm-sub)}
-    h3{margin:0;font-size:15px;font-weight:600;line-height:1.3}
-    .directions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
-    .direction,.section{border:1px solid var(--rm-line);border-radius:14px;padding:15px;min-width:0}
-    .direction{background:linear-gradient(145deg,color-mix(in srgb,var(--rm-accent) 9%,transparent),transparent 80%)}
-    .direction.upload{--dir-color:var(--accent-color,#8b93e5)}.direction.download{--dir-color:var(--rm-accent)}
-    .dir-head{display:flex;gap:9px;align-items:center;margin-bottom:15px}
-    .dir-head ha-icon{color:var(--dir-color);--mdc-icon-size:24px}
-    .small{color:var(--rm-sub);font-size:12px;line-height:1.45}
-    .rate{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 7px;margin:5px 0 14px;min-height:37px}
-    .rate strong{font-size:clamp(25px,3vw,34px);line-height:1.15;letter-spacing:-.7px;font-weight:650;overflow-wrap:anywhere}
+    .header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+    .heading{min-width:0}.heading h2{margin:0;color:var(--rm-accent);font-size:20px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+    .subtitle{display:flex;flex-wrap:wrap;gap:5px 9px;margin-top:5px;color:var(--rm-sub);font-size:13px}
+    .pill{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:4px 9px;border:1px solid var(--rm-line);border-radius:15px;font-size:12px;font-weight:600;white-space:normal;max-width:100%}
+    .dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;background:currentColor;border-radius:50%}
+    .good{color:#65df86}.bad{color:#ff858a}.warn{color:#e8bc5c}.neutral{color:var(--rm-sub)}
+    h3{margin:0;color:var(--rm-accent);font-size:15px;font-weight:600;line-height:1.3}
+    .directions,.sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .sections{margin-top:10px}
+    .section:only-child{grid-column:1/-1}
+    .direction,.section{background:var(--rm-panel);border:1px solid var(--rm-line);border-radius:10px;padding:12px;min-width:0}
+    .direction.upload{--dir-color:#e8bc5c}.direction.download{--dir-color:var(--rm-accent)}
+    .dir-head{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    .dir-head ha-icon{color:var(--dir-color);--mdc-icon-size:22px}
+    .small{color:var(--rm-sub);font-size:12px;line-height:1.4}
+    .rate{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 7px;margin:5px 0 10px;min-height:34px}
+    .rate strong{font-size:clamp(25px,3vw,32px);line-height:1.15;letter-spacing:-.7px;font-weight:650;overflow-wrap:anywhere}
     .unit{color:var(--rm-sub);font-size:13px}
-    .meter{height:8px;border-radius:8px;background:color-mix(in srgb,var(--dir-color) 13%,var(--rm-line));overflow:hidden}
-    .fill{display:block;height:100%;background:var(--dir-color);border-radius:8px;transition:width .3s ease}
+    .meter{height:7px;border-radius:5px;background:var(--rm-line);overflow:hidden}
+    .fill{display:block;height:100%;background:var(--dir-color);border-radius:5px;transition:width .3s ease}
     .meter-label{display:flex;justify-content:space-between;gap:9px;margin-top:6px;color:var(--rm-sub);font-size:12px}
-    .rows{margin-top:13px;border-top:1px solid var(--rm-line);padding-top:6px}
-    .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0;font-size:13px}
+    .rows{margin-top:10px;border-top:1px solid var(--rm-line)}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;min-height:34px;border-bottom:1px solid var(--rm-line);font-size:13px;line-height:1.4}
+    .row:last-child{border-bottom:0}
     .row .label{min-width:0;color:var(--rm-sub);overflow-wrap:anywhere}
     .row .value{font-weight:550;min-width:0;text-align:right;overflow-wrap:anywhere}
-    .sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:12px;margin-top:12px}
-    .section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-    .section-head .pill{padding:3px 9px;min-height:26px}
-    .matrix{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));align-items:center}
-    .matrix>*{padding:8px 0;min-width:0;overflow-wrap:anywhere;font-size:13px;border-bottom:1px solid var(--rm-line)}
-    .matrix>*:nth-child(3n+2),.matrix>*:nth-child(3n+3){text-align:right;padding-left:7px}
-    .matrix .table-label{color:var(--rm-sub);font-size:12px}
-    .matrix strong{font-weight:550}
-    .error-heading{margin:17px 0 3px}
-    .counter-note{margin-top:9px}
-    .totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 0}
-    .total{background:color-mix(in srgb,var(--rm-accent) 6%,transparent);padding:11px;border-radius:10px;min-width:0}
-    .total strong{display:block;font-size:19px;margin-top:5px;overflow-wrap:anywhere}
-    .footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 15px;padding-top:14px;color:var(--rm-sub);font-size:11px;line-height:1.4}
+    .section-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;min-height:26px;margin-bottom:8px}
+    .matrix-row{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));align-items:center;gap:8px;padding:8px 0;min-height:36px;border-bottom:1px solid var(--rm-line)}
+    .matrix-row>*{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
+    .matrix-row>*:nth-child(2),.matrix-row>*:nth-child(3){text-align:right}
+    .matrix-row .table-label{color:var(--rm-sub);font-size:12px}
+    .matrix-row strong{display:block;font-weight:550}
+    .matrix-head{min-height:30px;padding:5px 0}
+    .matrix-value .small{display:block;margin-top:2px;font-weight:400;font-size:11px}
+    .error-heading{margin:16px 0 6px}
+    .error-period{margin:10px 0 0;color:var(--rm-sub);font-size:12px;font-weight:600}
+    .counter-note{margin-top:8px}
+    .totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 0}
+    .total{background:var(--rm-bg);border:1px solid var(--rm-line);padding:10px;border-radius:8px;min-width:0}
+    .total strong{display:block;font-size:20px;margin-top:4px;overflow-wrap:anywhere}
+    .footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;padding-top:12px;color:var(--rm-sub);font-size:11px;line-height:1.4}
     .message{margin:8px 0;color:var(--rm-sub)}
-    button{font:inherit;color:var(--rm-accent);background:transparent;border:1px solid var(--rm-line);border-radius:8px;padding:8px 12px;cursor:pointer}
+    button{font:inherit;color:var(--rm-accent);background:transparent;border:1px solid var(--rm-line);border-radius:6px;padding:8px 12px;cursor:pointer}
     button:focus-visible{outline:2px solid var(--rm-accent);outline-offset:2px}
     @media(prefers-reduced-motion:reduce){.fill{transition:none}}
-    @media(max-width:500px){ha-card{padding:13px}.direction,.section{padding:12px}.heading h2{font-size:21px}}
+    @container(max-width:620px){ha-card{padding:10px}.direction,.section{padding:10px}.directions,.sections{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:600px){ha-card{padding:10px}.direction,.section{padding:10px}.directions,.sections{grid-template-columns:minmax(0,1fr)}}
   `;
 
   class RouterCard extends HTMLElement {
@@ -617,11 +677,12 @@
       this._signature=signature;
       const t=key=>esc(text[key]??text.unknown);
       const str=value=>value==null||value===""?"—":esc(value);
-      const n=(value,unit="",digits=3)=>numeric(value)?esc(number(value,h,digits)+(unit?" "+unit:"")):"—";
+      const n=(value,unit="",digits=2,fixed=false)=>numeric(value)?esc(number(value,h,digits,fixed)+(unit?" "+unit:"")):"—";
+      const mbps=value=>n(value,"Mbit/s",2,true);
       const pill=status=>'<span class="pill '+tone(status)+'"><span class="dot" aria-hidden="true"></span>'+t(status)+'</span>';
       const row=(label,value)=>'<div class="row"><span class="label">'+t(label)+'</span><span class="value">'+value+'</span></div>';
-      const matrixRow=(label,a,b)=>'<span class="table-label">'+label+'</span><strong>'+a+'</strong><strong>'+b+'</strong>';
-      const matrixHead=(a,b)=>'<span></span><span class="table-label">'+t(a)+'</span><span class="table-label">'+t(b)+'</span>';
+      const matrixRow=(label,a,b)=>'<div class="matrix-row"><span class="table-label">'+label+'</span><div class="matrix-value"><strong>'+a+'</strong></div><div class="matrix-value"><strong>'+b+'</strong></div></div>';
+      const matrixHead=(a,b)=>'<div class="matrix-row matrix-head"><span></span><span class="table-label">'+t(a)+'</span><span class="table-label">'+t(b)+'</span></div>';
       const title=this.config.title??text.title;
       let html='<div class="header"><div class="heading"><h2>'+esc(title)+'</h2>';
       if (d?.model) html+='<div class="subtitle">'+str(d.model)+(d.connection?.access_type?' · '+str(d.connection.access_type):"")+'</div>';
@@ -637,13 +698,13 @@
           const rate=values.current_mbps, percent=values.utilization_percent, bar=values.bar_percent;
           const validBar=numeric(bar)&&bar<=100;
           let out='<section class="direction '+key+'"><div class="dir-head"><ha-icon icon="mdi:arrow-'+(key==="download"?"down":"up")+'-bold" aria-hidden="true"></ha-icon><h3>'+t(key)+'</h3></div>'+
-            '<div class="small">'+t("throughput")+'</div><div class="rate"><strong>'+n(rate)+'</strong><span class="unit">Mbit/s</span></div>'+
+            '<div class="small">'+t("throughput")+'</div><div class="rate"><strong>'+n(rate,"",2,true)+'</strong><span class="unit">Mbit/s</span></div>'+
             '<div class="meter" aria-hidden="true">'+(validBar?'<span class="fill" style="width:'+esc(bar)+'%"></span>':"")+'</div>'+
             '<div class="meter-label"><span>'+t("utilization")+'</span><strong>'+n(percent,"%",1)+'</strong></div>'+
-            '<div class="rows">'+row("l2",n(values.l2_mbps,"Mbit/s"));
-          out+=row(values.sync_source==="dsl_sync"?"dsl_sync":"wan_sync",n(values.sync_mbps,"Mbit/s"));
-          out+=row(values.capacity_source==="dsl_capacity"?"dsl_capacity":"max_rate",n(values.capacity_mbps,"Mbit/s"));
-          if(visible(this.config,"show_advanced")) out+=row("gross",n(values.gross_mbps,"Mbit/s"))+row("tariff",n(values.tariff_mbps,"Mbit/s"));
+            '<div class="rows">'+row("l2",mbps(values.l2_mbps));
+          out+=row(values.sync_source==="dsl_sync"?"dsl_sync":"wan_sync",mbps(values.sync_mbps));
+          out+=row(values.capacity_source==="dsl_capacity"?"dsl_capacity":"max_rate",mbps(values.capacity_mbps));
+          if(visible(this.config,"show_advanced")) out+=row("gross",mbps(values.gross_mbps))+row("tariff",mbps(values.tariff_mbps));
           return out+'</div></section>';
         };
         html+='<div class="directions">'+direction("download",a)+direction("upload",b)+'</div>';
@@ -654,9 +715,27 @@
             '<div class="matrix">'+matrixHead("download","upload")+
             matrixRow(t("snr"),n(x.snr_download_db,"dB",1),n(x.snr_upload_db,"dB",1))+
             matrixRow(t("attenuation"),n(x.attenuation_download_db,"dB",1),n(x.attenuation_upload_db,"dB",1))+'</div>';
-          if(visible(this.config,"show_errors")) section+='<h3 class="error-heading">'+t("errors")+'</h3><div class="matrix">'+matrixHead("local","remote")+
-            matrixRow("CRC",n(x.crc_local,"",0),n(x.crc_remote,"",0))+
-            matrixRow("FEC",n(x.fec_local,"",0),n(x.fec_remote,"",0))+'</div>'+
+          if(visible(this.config,"show_errors")) {
+            const activity=x.error_activity||{};
+            const rate=name=>n(activity[name]?.per_minute,"",2);
+            const window=name=>{
+              const a=activity[name];
+              if(!numeric(a?.window_count)||!numeric(a?.window_minutes))return "—";
+              return n(a.window_count,"",0)+'<span class="small">'+n(a.window_minutes,text.minute,1)+'</span>';
+            };
+            section+='<h3 class="error-heading">'+t("errors")+'</h3>'+
+              '<div class="error-period">'+t("errors_per_minute")+'</div><div class="matrix">'+matrixHead("local","remote")+
+              matrixRow(t("crc"),rate("crc_local"),rate("crc_remote"))+
+              matrixRow(t("fec"),rate("fec_local"),rate("fec_remote"))+'</div>'+
+              '<div class="error-period">'+t("error_window")+'</div><div class="matrix">'+matrixHead("local","remote")+
+              matrixRow(t("crc"),window("crc_local"),window("crc_remote"))+
+              matrixRow(t("fec"),window("fec_local"),window("fec_remote"))+'</div>'+
+              (!Object.keys(activity).length?'<div class="small counter-note" role="status">'+t("error_waiting")+'</div>':"")+
+              '<div class="small counter-note">'+t("error_activity_note")+'</div>';
+          }
+          if(visible(this.config,"show_error_totals")) section+='<h3 class="error-heading">'+t("error_totals")+'</h3><div class="matrix">'+matrixHead("local","remote")+
+            matrixRow(t("crc"),n(x.crc_local,"",0),n(x.crc_remote,"",0))+
+            matrixRow(t("fec"),n(x.fec_local,"",0),n(x.fec_remote,"",0))+'</div>'+
             row("retrains",n(x.retrains,"",0))+row("es",n(x.errored_seconds,"s",0))+
             row("ses",n(x.severely_errored_seconds,"s",0))+'<div class="small counter-note">'+t("counter_note")+'</div>';
           sections.push(section+'</section>');
@@ -665,7 +744,7 @@
           const traffic=d.traffic||{};
           sections.push('<section class="section"><div class="section-head"><h3>'+t("details")+'</h3></div>'+
             row("access_type",str(c.access_type))+row("physical_link",pill(c.physical_link??"unknown"))+
-            row("firmware",str(c.firmware))+row("external_ipv4",str(c.external_ipv4))+
+            row("firmware",str(c.firmware_display??c.firmware))+row("external_ipv4",str(c.external_ipv4))+
             row("uptime",esc(duration(c.uptime,h,text)))+row("router_uptime",esc(duration(c.router_uptime,h,text)))+
             '<div class="totals"><div class="total"><span class="small">'+t("received")+'</span><strong>'+n(traffic.received_gb,"GB",2)+'</strong></div>'+
             '<div class="total"><span class="small">'+t("sent")+'</span><strong>'+n(traffic.sent_gb,"GB",2)+'</strong></div></div>'+

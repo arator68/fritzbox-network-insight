@@ -52,7 +52,7 @@ class RouterMonitorViewTests(unittest.TestCase):
         self.assertEqual(v["upload"]["l2_mbps"], 45.512)
         self.assertAlmostEqual(v["download"]["utilization_percent"], 3.053656/107.455*100)
         self.assertEqual(v["download"]["capacity_mbps"], 113.225)
-        self.assertEqual(v["download"]["capacity_source"], "max_rate")
+        self.assertEqual(v["download"]["capacity_source"], "dsl_capacity")
         self.assertEqual(v["download"]["sync_mbps"], 110.001)
         self.assertEqual(v["download"]["sync_source"], "dsl_sync")
         self.assertEqual(v["dsl"]["crc_local"], 0)
@@ -63,6 +63,29 @@ class RouterMonitorViewTests(unittest.TestCase):
         self.assertAlmostEqual(v["traffic"]["received_gb"], 362.72)
         self.assertAlmostEqual(v["traffic"]["sent_gb"], 8.59)
         self.assertEqual(v["connection"]["firmware"], "259.08.55")
+        self.assertEqual(v["connection"]["firmware_display"], "8.55")
+
+    def test_capacity_label_tracks_actual_measurement(self):
+        v = self.view({**self.metrics, "dsl_download_attainable": 114000000})
+        self.assertEqual(v["download"]["capacity_mbps"], 114)
+        self.assertEqual(v["download"]["capacity_source"], "dsl_capacity")
+        v = self.view({**self.metrics, "dsl_download_attainable": None})
+        self.assertEqual(v["download"]["capacity_source"], "max_rate")
+
+    def test_firmware_preserves_unknown_versions(self):
+        for raw, formatted in (("259.08.55", "8.55"), ("154.07.81-12345", "7.81-12345"),
+                               ("8.55", "8.55"), ("1.2.3", "1.2.3"), (None, None)):
+            with self.subTest(raw=raw):
+                v = self.view({**self.metrics, "fritz_os": raw})
+                self.assertEqual(v["connection"]["firmware"], raw)
+                self.assertEqual(v["connection"]["firmware_display"], formatted)
+
+    def test_activity_is_backend_only_and_not_published_on_down_or_stale_link(self):
+        activity = {"crc_local": {"per_minute": 0, "window_count": 0}}
+        v = self.view(self.metrics, error_activity=activity)
+        self.assertEqual(v["dsl"]["error_activity"], activity)
+        v = self.view({**self.metrics, "dsl_status":"Down"}, error_activity=activity)
+        self.assertIsNone(v["dsl"]["error_activity"])
 
     def test_missing_l2_does_not_use_capacity_as_utilization_denominator(self):
         metrics = {k:v for k,v in self.metrics.items() if not k.startswith("wan_l2")}

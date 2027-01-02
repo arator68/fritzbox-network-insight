@@ -27,6 +27,7 @@ title: Router Monitor
 show_dsl: true
 show_details: true
 show_errors: true
+show_error_totals: false
 show_advanced: false
 ```
 
@@ -46,12 +47,13 @@ werden. Sieben unterstützte Sprachen folgen der HA-Oberflächensprache.
 | Current throughput / Aktueller Durchsatz | Router-reported WAN receive/transmit rates; B/s converted by the backend to decimal Mbit/s. |
 | WAN L2 | Reported L2 bandwidth, matching the Internet overview of the tested FRITZ!Box 7590 AX / FRITZ!OS 8.55 when rounded. No universal model-specific guarantee. |
 | Utilization / Auslastung | Current throughput divided by the positive reported L2 bandwidth of the same direction. If either measurement is missing, no utilization is displayed. The figure can exceed 100% (the visual bar stops at 100%). |
-| Sync and capacity / Synchronisation und Kapazität | Existing DSL synchronization or WAN synchronization as available; established WAN maximum rate or observed DSL attainable rate. The actual source is identified by the label. |
-| DSL line / DSL-Leitung | Explicit DSL access only; status, signal margin, attenuation and reported error counters. Local and remote CRC/FEC stay separate. Totals can reset. |
-| Connection details / Verbindungsdetails | Physical WAN link, access type, observed firmware string, IPv4, connection uptime and router uptime (separate durations), and reported byte totals in GB. |
+| Sync and capacity / Synchronisation und Kapazität | Existing DSL synchronization or WAN synchronization as available; observed DSL attainable rate when synchronized, otherwise the established WAN maximum rate when reported. The actual source is identified by the label. |
+| DSL line / DSL-Leitung | Explicit DSL access only; status, signal margin, attenuation and observed CRC/FEC activity. Local and remote counters stay separate. |
+| Connection details / Verbindungsdetails | Physical WAN link, access type, firmware (AVM hardware-prefixed version formatted for display; raw string retained), IPv4, connection uptime and router uptime (separate durations), and reported byte totals in GB. |
+| Error totals / Gesamtzähler | Optional TR-064 cumulative CRC/FEC, retrain, ES and SES counters (show_error_totals, off by default). Existing sensors remain unchanged. |
 | Advanced / Erweitert | Optional separately reported WAN gross and tariff rates, hidden by default. |
 
-No values are estimated or replaced with another bandwidth measurement.
+No counter values are estimated or replaced with DTU statistics.
 The WAN session indicator is the router's reported session status, not
 an active Internet reachability test. No thresholds for DSL line quality
 are invented. Missing fields are shown as a dash; failed or stale
@@ -64,9 +66,36 @@ Nur bei vorliegender positiver L2-Datenrate wird die Auslastung berechnet.
 Fehlende Werte werden als Strich angezeigt. Die Karte vermeidet doppelte
 Synchronisations- und Kapazitätsanzeigen, ohne Sensoren zu löschen.
 Der Internet-Verbindungsstatus ist der gemeldete WAN-Sitzungsstatus,
-kein Nachweis der Erreichbarkeit des Internets. Fehlerzähler sind
-Gesamtzähler, keine Fehlerraten oder Qualitätsbewertung. Bei Nicht-DSL
-entfällt der DSL-Bereich. Messzeit und Zahlen folgen der HA-Sprache.
+kein Nachweis der Erreichbarkeit des Internets. CRC und FEC werden als
+beobachtete Fehlerentwicklung dargestellt. Die absoluten Fehlerzähler
+sind in den optionalen Gesamtzählern verfügbar. Bei Nicht-DSL entfällt
+der DSL-Bereich. Messzeit und Zahlen folgen der HA-Sprache; Datenraten
+werden mit zwei Nachkommastellen dargestellt.
+
+### Error activity / Fehlerentwicklung
+
+The per-minute value is the mean counter increase between the last two
+valid observations, normalized by their actual elapsed time. The rolling
+15-minute view counts observed increases between actual samples inside
+the last 900 seconds; each value displays the measured window duration.
+It starts with two valid observations and grows to the available window,
+without interpolation or pretending a shorter period is a full 15 minutes.
+Missing counters, counter decreases, detectable router restarts/DSL
+retrains, DSL loss, and sampling gaps exceeding 2.5 refresh intervals
+invalidate the affected history. It is reset on Home Assistant restart or
+entry reload. CRC/FEC observations are not DTU counters and no automatic
+line-health verdict is inferred from them.
+
+**DE:** Der Minutenwert ist der Durchschnitt aus den zwei letzten
+gültigen Messungen und deren tatsächlichem Abstand. Das Messfenster
+enthält ausschließlich beobachtete Differenzen innerhalb der letzten
+900 Sekunden; die tatsächlich erfasste Dauer steht unter jedem Zähler.
+Bei Start, Messlücken, einem zurückgesetzten Zähler, erkannten
+Router-Neustarts/DSL-Neusynchronisationen oder DSL-Ausfall wird die
+betroffene Historie neu aufgebaut. Fehlende Werte sind keine Nullen.
+Die Erfassung erfolgt nur im Arbeitsspeicher, ohne zusätzliche FRITZ!Box-Abfragen.
+Es handelt sich nicht um DTU-Statistiken oder eine automatische
+Leitungsqualitätsbewertung.
 
 ## Architecture / Architektur
 
@@ -76,8 +105,10 @@ The authenticated WebSocket subscription
 `fritzbox_network_insight/subscribe_router_monitor` reads this cached
 projection. Opening a card or adding another subscriber does not trigger
 TR-064 requests. The card does not evaluate line health, calculate rates
-or query Home Assistant entity history. No new polling loop, timer,
-sensor, history store, network probe, or topology changes are introduced.
+or query Home Assistant entity history. The router coordinator maintains
+bounded per-entry counter history only in memory. No new polling loop,
+timer, sensor, persistent history store, network probe, or topology changes
+are introduced.
 The optional measurements are displayed from the backend even if the
 corresponding diagnostic entities are disabled.
 

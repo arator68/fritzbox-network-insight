@@ -24,13 +24,13 @@ const fakeConnection=()=>({calls:[],unsubscribed:0,async subscribeMessage(cb,msg
 }});
 const sample={
   schema_version:1,entry_id:"a",state:"success",model:"FRITZ!Box 7590 AX",observed_at:"2027-01-02T15:00:00+00:00",
-  connection:{session:"connected",physical_link:"up",access_type:"DSL",firmware:"259.08.55",
+  connection:{session:"connected",physical_link:"up",access_type:"DSL",firmware:"259.08.55",firmware_display:"8.55",
     external_ipv4:"203.0.113.5",uptime:{days:0,hours:14,minutes:8,seconds:14},
     router_uptime:{days:3,hours:23,minutes:54,seconds:15}},
   download:{current_mbps:3.053656,l2_mbps:107.455,utilization_percent:2.842,bar_percent:2.842,
-    sync_mbps:110.001,sync_source:"dsl_sync",capacity_mbps:113.225,capacity_source:"max_rate",gross_mbps:109.985,tariff_mbps:110},
+    sync_mbps:110.001,sync_source:"dsl_sync",capacity_mbps:113.225,capacity_source:"dsl_capacity",gross_mbps:109.985,tariff_mbps:110},
   upload:{current_mbps:0,l2_mbps:45.512,utilization_percent:0,bar_percent:0,
-    sync_mbps:46.72,sync_source:"dsl_sync",capacity_mbps:47.01,capacity_source:"max_rate"},
+    sync_mbps:46.72,sync_source:"dsl_sync",capacity_mbps:47.01,capacity_source:"dsl_capacity"},
   dsl:{status:"up",snr_download_db:7,snr_upload_db:7,attenuation_download_db:16,attenuation_upload_db:18,
     crc_local:0,crc_remote:14,fec_local:441549,fec_remote:93177,retrains:0,errored_seconds:0,severely_errored_seconds:0},
   traffic:{received_gb:362.72,sent_gb:8.59}
@@ -49,33 +49,55 @@ const sample={
   connection.calls[0].cb({router_monitor:sample});
   let html=c.shadowRoot.innerHTML;
   assert.match(html,/FRITZ!Box 7590 AX/);
-  assert.match(html,/107,455 Mbit\/s/);
-  assert.match(html,/45,512 Mbit\/s/);
-  assert.match(html,/3,054/);
+  assert.match(html,/107,46 Mbit\/s/);
+  assert.match(html,/45,51 Mbit\/s/);
+  assert.match(html,/3,05/);
   assert.match(html,/2,8 %/);
   assert.match(html,/width:2.842%/);
   assert.match(html,/width:0%/);
   assert.match(html,/DSL-Leitung/);
-  assert.match(html,/Fehlerzähler/);
+  assert.match(html,/Fehlerentwicklung/);
+  assert.match(html,/Mehr Messwerte erforderlich/);
+  assert.match(html,/DSL-Leitungskapazität/);
+  assert.match(html,/<span class="value">8.55<\/span>/);
+  assert.doesNotMatch(html,/441\.549/);
+  assert.doesNotMatch(html,/Gesamtzähler \(TR-064\)/);
+  assert.match(html,/class="matrix-row matrix-head"/);
+  assert.match(html,/--rm-bg:#091925/);
+  assert.match(html,/\.matrix-row\{[^}]*border-bottom:1px solid var\(--rm-line\)/);
+  assert.doesNotMatch(html,/\.matrix>\*\{[^}]*border-bottom/);
+  const updated={...sample,dsl:{...sample.dsl,error_activity:{
+    crc_local:{per_minute:0,window_count:0,window_minutes:14.5},
+    fec_local:{per_minute:3.25,window_count:41,window_minutes:14.5}
+  }}};
+  connection.calls[0].cb({router_monitor:updated});
+  html=c.shadowRoot.innerHTML;
+  assert.match(html,/3,25/);
+  assert.match(html,/41<span class="small">14,5 min/);
+  assert.doesNotMatch(html,/Mehr Messwerte erforderlich/);
+  c.setConfig({entry_id:"a",show_error_totals:true});
+  assert.match(c.shadowRoot.innerHTML,/441\.549/);
+  assert.match(c.shadowRoot.innerHTML,/Gesamtzähler \(TR-064\)/);
+  c.setConfig({entry_id:"a"});
   assert.match(html,/14 h 8 min 14 s/);
-  assert.doesNotMatch(html,/109,985 Mbit\/s/);
+  assert.doesNotMatch(html,/109,99 Mbit\/s/);
   const writes=c.shadowRoot._writes;
   c.hass={...c._hass,states:{random:{state:"1"}}};
   assert.equal(c.shadowRoot._writes,writes);
   assert.equal(connection.calls.length,1);
   c.setConfig({entry_id:"a",show_dsl:false,show_details:false,show_advanced:true});
   html=c.shadowRoot.innerHTML;
-  assert.match(html,/109,985 Mbit\/s/);
+  assert.match(html,/109,99 Mbit\/s/);
   assert.doesNotMatch(html,/<h3>DSL-Leitung<\/h3>/);
   assert.doesNotMatch(html,/<h3>Verbindungsdetails<\/h3>/);
   c.setConfig({entry_id:"a",show_errors:false});
-  assert.doesNotMatch(c.shadowRoot.innerHTML,/<h3 class="error-heading">Fehlerzähler<\/h3>/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/<h3 class="error-heading">Fehlerentwicklung<\/h3>/);
   connection.calls[0].cb({router_monitor:{...sample,download:{...sample.download,l2_mbps:null,utilization_percent:null,bar_percent:null}}});
   assert.doesNotMatch(c.shadowRoot.innerHTML,/width:2.842%/);
   assert.match(c.shadowRoot.innerHTML,/Auslastung \(L2\)<\/span><strong>—/);
   connection.calls[0].cb({router_monitor:{...sample,state:"stale"}});
   assert.match(c.shadowRoot.innerHTML,/Letzte Messung veraltet/);
-  assert.doesNotMatch(c.shadowRoot.innerHTML,/107,455 Mbit\/s/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/107,46 Mbit\/s/);
   connection.calls[0].cb({router_monitor:{...sample,model:"<img src=x onerror=alert(1)>",dsl:null,
     download:{...sample.download,bar_percent:"100;display:none"}}});
   assert.doesNotMatch(c.shadowRoot.innerHTML,/<img src=/);
@@ -87,7 +109,7 @@ const sample={
   assert.equal(connection.calls.length,2);
   assert.equal(connection.calls[1].msg.entry_id,"b");
   connection.calls[0].cb({router_monitor:sample});
-  assert.doesNotMatch(c.shadowRoot.innerHTML,/107,455 Mbit\/s/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/107,46 Mbit\/s/);
   connection.calls[1].cb({error:"entry_multiple"});
   assert.match(c.shadowRoot.innerHTML,/Bitte einen Integrationseintrag auswählen/);
   c.disconnectedCallback(); await flush();

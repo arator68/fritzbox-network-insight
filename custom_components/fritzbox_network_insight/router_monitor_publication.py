@@ -29,6 +29,7 @@ def build_snapshot(coordinator):
         monitor.data, entry_id=coordinator.entry.entry_id, model=model,
         observed_at=monitor.observed_at, now=datetime.now(timezone.utc),
         available=monitor.last_update_success is True,
+        error_activity=monitor.dsl_error_activity,
         max_age_seconds=2 * DEFAULT_SCAN_INTERVAL.total_seconds() + GRACE_SECONDS,
     )}
 

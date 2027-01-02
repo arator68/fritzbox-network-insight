@@ -7,12 +7,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
+from time import monotonic
 
 from fritzconnection.core.exceptions import FritzAuthorizationError, FritzSecurityError
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .router_error_history import RouterErrorHistory
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,6 +30,9 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
         self.observed_at = None
         self.wan_status_observed_at = None
         self.wan_rates_observed_at = None
+        self._dsl_error_history = RouterErrorHistory(
+            max_gap_seconds=2.5 * DEFAULT_SCAN_INTERVAL.total_seconds())
+        self.dsl_error_activity = {}
 
     async def _async_update_data(self):
         # Share the existing limit for concurrent optional reads; never take
@@ -46,6 +51,8 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
                 self.observed_at = None
                 self.wan_status_observed_at = None
                 self.wan_rates_observed_at = None
+                self._dsl_error_history.clear()
+                self.dsl_error_activity = {}
                 diagnostics.optional_finish("router_metrics", "failed")
                 raise ConfigEntryAuthFailed("FRITZ!Box rejected router monitoring credentials") from err
             except Exception:
@@ -53,6 +60,8 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
                 self.observed_at = None
                 self.wan_status_observed_at = None
                 self.wan_rates_observed_at = None
+                self._dsl_error_history.clear()
+                self.dsl_error_activity = {}
                 diagnostics.optional_finish("router_metrics", "failed")
                 _LOGGER.debug("Could not read optional TR-064 router metrics", exc_info=True)
                 return {}
@@ -63,6 +72,7 @@ class RouterMetricsCoordinator(DataUpdateCoordinator):
             self.observed_at = datetime.now(timezone.utc) if result else None
             self.wan_status_observed_at = (self.observed_at if "wan_connection_status" in result else None)
             self.wan_rates_observed_at = (self.observed_at if {"download_rate", "upload_rate"} & result.keys() else None)
+            self.dsl_error_activity = self._dsl_error_history.observe(result, monotonic())
             diagnostics.optional_finish("router_metrics", "completed" if result else "no_observations")
             return result
 

@@ -1,6 +1,7 @@
 """Pure read-only projection of already observed router measurements."""
 from datetime import datetime
 from math import isfinite
+import re
 
 
 _SESSION_STATES = {
@@ -45,6 +46,16 @@ def _rate(value, *, bytes_per_second=False, positive=False):
     return rate if isfinite(rate) else None
 
 
+def _firmware_display(value):
+    """Format the AVM hardware-prefixed firmware version without losing raw data."""
+    value = _text(value)
+    match = re.fullmatch(r"[0-9]{3}\.([0-9]{2})\.([0-9]{2})(-[A-Za-z0-9.]+)?", value or "")
+    if match:
+        major, minor, suffix = match.groups()
+        return f"{int(major)}.{minor}{suffix or ''}"
+    return value
+
+
 def _duration(value):
     if type(value) is not int or value < 0:
         return None
@@ -73,12 +84,12 @@ def _direction(metrics, direction, is_dsl):
         sync = _rate(metrics.get(f"wan_sync_{direction}_rate"), positive=True)
         if sync is not None:
             sync_source = "wan_sync"
-    capacity = _rate(metrics.get(f"max_{direction}_rate"), positive=True)
-    capacity_source = "max_rate" if capacity is not None else None
-    if capacity is None and is_dsl:
-        capacity = _rate(metrics.get(f"dsl_{direction}_attainable"), positive=True)
+    capacity = _rate(metrics.get(f"dsl_{direction}_attainable"), positive=True) if is_dsl else None
+    capacity_source = "dsl_capacity" if capacity is not None else None
+    if capacity is None:
+        capacity = _rate(metrics.get(f"max_{direction}_rate"), positive=True)
         if capacity is not None:
-            capacity_source = "dsl_capacity"
+            capacity_source = "max_rate"
     utilization = None
     if current is not None and l2 is not None:
         calculated = current / l2 * 100
@@ -96,7 +107,7 @@ def _direction(metrics, direction, is_dsl):
 
 
 def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
-                         available, max_age_seconds):
+                         available, max_age_seconds, error_activity=None):
     """Build a fresh, entry-scoped view; no network, registry or time polling.
 
     A stale/failed observation is not a disconnected WAN session. Expose no
@@ -133,6 +144,7 @@ def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
             "retrains": _number(metrics.get("dsl_retrains")),
             "errored_seconds": _number(metrics.get("dsl_errored_seconds")),
             "severely_errored_seconds": _number(metrics.get("dsl_severely_errored_seconds")),
+            "error_activity": error_activity or {},
         }
         # A non-synchronized line may still have its explicit status, but
         # never display retained line data on a failed or down link.
@@ -145,6 +157,7 @@ def build_router_monitor(metrics, *, entry_id, model, observed_at, now,
             "access_type": access_type,
             "physical_link": _state(metrics.get("physical_link_status"), _LINK_STATES),
             "firmware": _text(metrics.get("fritz_os")),
+            "firmware_display": _firmware_display(metrics.get("fritz_os")),
             "external_ipv4": _text(metrics.get("external_ipv4")),
             "uptime": _duration(metrics.get("uptime")),
             "router_uptime": _duration(metrics.get("device_uptime")),
