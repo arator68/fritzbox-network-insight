@@ -1,0 +1,136 @@
+name: Notify IndexNow
+on:
+  push:
+    branches:
+      - gh-pages
+    paths:
+      - '**'
+      - '!.github/**'
+      - '.github/workflows/indexnow.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexnow-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE_DIR: '.'
+      SITE_URL: 'https://arator68.github.io/fritzbox-network-insight/'
+      INDEXNOW_KEY: 'e3dcdb9daa4222c10a1b58a1c9d27478'
+    steps:
+      - name: Check out publishing branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published files and notify IndexNow
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          
+          root = pathlib.Path(os.environ["SITE_DIR"])
+          base = os.environ["SITE_URL"]
+          key = os.environ["INDEXNOW_KEY"]
+          key_name = f"{key}.txt"
+          sitemap = root / "sitemap.xml"
+          ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+          urls = list(dict.fromkeys(
+              item.text.strip() for item in ET.parse(sitemap).findall("s:url/s:loc", ns)
+              if item.text and item.text.strip()
+          ))
+          origin = urllib.parse.urlsplit(base)
+          if not urls or len(urls) > 10000:
+              raise SystemExit("Sitemap must contain 1–10000 URLs")
+          for url in urls:
+              target = urllib.parse.urlsplit(url)
+              if (target.scheme != origin.scheme or target.netloc != origin.netloc
+                      or not target.path.startswith(origin.path)
+                      or target.query or target.fragment):
+                  raise SystemExit(f"URL outside the project: {url}")
+          
+          # With .nojekyll Pages serves these static files without transformation.
+          # Compare the checked-out revision with the public website before submission.
+          public_extensions = {
+              ".html", ".css", ".js", ".xml", ".txt", ".json", ".png", ".webp",
+              ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".avif", ".woff", ".woff2",
+          }
+          tracked = subprocess.check_output(["git", "ls-files", "-z", "--", str(root)])
+          files = {}
+          for entry in tracked.decode("utf-8").split("\0"):
+              if not entry:
+                  continue
+              path = pathlib.Path(entry)
+              relative = path.relative_to(root)
+              if any(part.startswith(".") for part in relative.parts):
+                  continue
+              if path.suffix.lower() in public_extensions and path.is_file():
+                  files[relative.as_posix()] = path.read_bytes()
+          for required in (key_name, "sitemap.xml", "index.html"):
+              if required not in files:
+                  raise SystemExit(f"Missing tracked website file: {required}")
+          if files[key_name].decode("utf-8").strip() != key:
+              raise SystemExit("IndexNow verification file does not match the key")
+          
+          def live_file(relative, attempt):
+              url = base + urllib.parse.quote(relative, safe="/")
+              query = urllib.parse.urlencode({"indexnow_verify": f"{os.environ['GITHUB_SHA']}-{attempt}"})
+              request = urllib.request.Request(
+                  f"{url}?{query}", headers={"Cache-Control": "no-cache", "User-Agent": "GitHub-Pages-IndexNow"}
+              )
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  if response.status != 200:
+                      raise OSError(f"HTTP {response.status}")
+                  return response.read()
+          
+          # GitHub Pages builds/deploys independently of this workflow. Wait for the
+          # exact public file contents instead of submitting stale URLs or retrying blindly.
+          for attempt in range(1, 41):
+              try:
+                  for relative in [key_name, "sitemap.xml"] + sorted(set(files) - {key_name, "sitemap.xml"}):
+                      if live_file(relative, attempt) != files[relative]:
+                          raise OSError(f"{relative} does not match the publishing revision yet")
+                  print(f"Verified {len(files)} public website files.")
+                  break
+              except (OSError, urllib.error.URLError) as exc:
+                  print(f"Waiting for GitHub Pages ({attempt}/40): {exc}", flush=True)
+                  if attempt == 40:
+                      raise SystemExit("Pages did not publish the expected files; no URLs sent.")
+                  time.sleep(15)
+          
+          payload = json.dumps({
+              "host": origin.netloc,
+              "key": key,
+              "keyLocation": base + key_name,
+              "urlList": urls,
+          }).encode("utf-8")
+          request = urllib.request.Request(
+              "https://api.indexnow.org/indexnow", data=payload, method="POST",
+              headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "GitHub-Pages-IndexNow"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  status = response.status
+          except urllib.error.HTTPError as exc:
+              raise SystemExit(f"IndexNow rejected the request: HTTP {exc.code}") from exc
+          if status not in (200, 202):
+              raise SystemExit(f"Unexpected IndexNow response: HTTP {status}")
+          print(f"IndexNow accepted {len(urls)} URLs (HTTP {status}).")
+          for url in urls:
+              print(url)
+          if status == 202:
+              print("Key validation is pending.")
+          PY
