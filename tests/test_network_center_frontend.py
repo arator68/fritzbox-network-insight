@@ -112,6 +112,33 @@ for(const [owner,ids] of Object.entries(groupMembers)){
   assert(pos.width<root.width&&pos.height<root.height);
  }
 }
+function sampleFullPath(path){
+ const points=[];
+ let from;
+ for(const match of path.matchAll(/([MLQC])\s*([^MLQC]*)/g)){
+  const nums=match[2].trim().split(/\s+/).map(Number);
+  const to=nums.slice(-2);
+  if(match[1]==='M')points.push(to);
+  else{
+   // Sample by control-polygon length, including sharp turns.
+   let length=0,last=from;
+   for(let j=0;j<nums.length;j+=2){
+    length+=Math.hypot(nums[j]-last[0],nums[j+1]-last[1]);
+    last=nums.slice(j,j+2);
+   }
+   const samples=Math.max(1,Math.ceil(length/3));
+   for(let i=1;i<=samples;i++){
+    const t=i/samples,v=1-t;
+    const point=match[1]==='Q'?[v*v*from[0]+2*v*t*nums[0]+t*t*to[0],v*v*from[1]+2*v*t*nums[1]+t*t*to[1]]
+     :match[1]==='C'?[v*v*v*from[0]+3*v*v*t*nums[0]+3*v*t*t*nums[2]+t*t*t*to[0],v*v*v*from[1]+3*v*v*t*nums[1]+3*v*t*t*nums[3]+t*t*t*to[1]]
+     :[v*from[0]+t*to[0],v*from[1]+t*to[1]];
+    points.push(point);
+   }
+  }
+  from=to;
+ }
+ return points;
+}
 function verifyFullGeometry(geom,links,infra){
 for(const [id,p] of geom.positions){
  assert(p.x-p.width/2>=0&&p.x+p.width/2<=geom.width&&p.y>=0&&p.y+p.height<=geom.height);
@@ -131,8 +158,8 @@ for(const e of links){
  assert(path.startsWith('M '));assert(path.includes(' Q ')||path.includes(' C '));
  // Sample the real quadratic/line drawing routes rather than only testing
  // endpoints: no relation may traverse an unrelated device's rectangle.
- let from;
- const check=(x,y)=>{
+ const points=sampleFullPath(path);
+ for(const [x,y] of points){
   assert(Number.isFinite(x)&&Number.isFinite(y));
   if(infra.includes(e))assert(x>leftOfBackbone&&x<rightOfBackbone,'infrastructure crosses clients');
   for(const [id,p] of geom.positions){
@@ -140,23 +167,16 @@ for(const e of links){
    assert(!(x>p.x-p.width/2+1&&x<p.x+p.width/2-1&&y>p.y+1&&y<p.y+p.height-1),
     'path crosses unrelated card '+e.source+'/'+e.target+'/'+id);
   }
- };
- for(const match of path.matchAll(/([MLQC])\s*([^MLQC]*)/g)){
-  const nums=match[2].trim().split(/\s+/).map(Number);
-  const to=nums.slice(-2);
-  if(match[1]==='M')check(...to);
-  else{
-   const samples=Math.ceil((Math.hypot(to[0]-from[0],to[1]-from[1])+20)/4);
-   for(let i=0;i<=samples;i++){
-    const t=i/samples,v=1-t;
-    const point=match[1]==='Q'?[v*v*from[0]+2*v*t*nums[0]+t*t*to[0],v*v*from[1]+2*v*t*nums[1]+t*t*to[1]]
-     :match[1]==='C'?[v*v*v*from[0]+3*v*v*t*nums[0]+3*v*t*t*nums[2]+t*t*t*to[0],v*v*v*from[1]+3*v*v*t*nums[1]+3*v*t*t*nums[3]+t*t*t*to[1]]
-     :[v*from[0]+t*to[0],v*from[1]+t*to[1]];
-    check(...point);
-   }
-  }
-  from=to;
  }
+ if(infra.includes(e)&&geom.blocks.get(e.source).band!==geom.blocks.get(e.target).band){
+  assert(points.every((p,i)=>!i||p[1]>=points[i-1][1]-1e-6),'infrastructure loops back vertically');
+  if(Math.abs(geom.blocks.get(e.source).band-geom.blocks.get(e.target).band)===1){
+   const direction=Math.sign(points.at(-1)[0]-points[0][0]);
+   assert(points.every((p,i)=>!i||direction*(p[0]-points[i-1][0])>=-1e-6),'adjacent link detours sideways');
+   assert.equal((path.match(/ C /g)||[]).length,1);
+  }
+ }
+
 }
 }
 verifyFullGeometry(geom,links,infra);
@@ -234,6 +254,7 @@ assert.equal(new Set(largeGeometry.tracks.values()).size,largeInfra.length);
 assert(largeGeometry.positions.has('dns-service:dns'));
 assert(!largeGeometry.owners.has('dns-service:dns'));
 verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+verifySeparatedInfrastructure(largeGeometry);
 // Simulate SVG rim coordinates from the actual holographic DOM. Both
 // the measured and fallback routes must remain clear of unrelated cards.
 largeGeometry.platformAnchors=new Map([...largeGeometry.positions].map(([id,p])=>[id,{
@@ -243,6 +264,28 @@ largeGeometry.platformAnchors=new Map([...largeGeometry.positions].map(([id,p])=
  front:{x:p.x,y:p.y+p.height*.58}
 }]));
 verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+// Representative topology from the reported U-shaped connections:
+// four children of the router, two children of the left switch.
+// Distinct infrastructure strokes must neither touch nor cross.
+function verifySeparatedInfrastructure(geometry){
+ const paths=largeInfra.map(e=>sampleFullPath(card._mapPath(e,geometry)));
+ const xAt=(points,y)=>{
+  const i=points.findIndex(p=>p[1]>=y);
+  if(i<=0)return points[0][0];
+  const a=points[i-1],b=points[i],t=(y-a[1])/(b[1]-a[1]||1);
+  return a[0]+t*(b[0]-a[0]);
+ };
+ for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){
+  const a=paths[i],b=paths[j],lo=Math.max(a[0][1],b[0][1]),hi=Math.min(a.at(-1)[1],b.at(-1)[1]);
+  if(lo>hi)continue;
+  const direction=Math.sign(xAt(a,lo)-xAt(b,lo));
+  for(let y=lo;y<=hi;y+=2){
+   const separation=direction*(xAt(a,y)-xAt(b,y));
+   assert(separation>=4,'joined or crossed infrastructure strokes '+i+'/'+j+' at '+y);
+  }
+ }
+}
+verifySeparatedInfrastructure(largeGeometry);
 const switchClient=largeEdges.find(e=>e.source==='ls'&&e.target==='ls-0');
 const switchPath=card._mapPath(switchClient,largeGeometry);
 const smooth=switchPath.match(/^M ([^ ]+) ([^ ]+) C ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)/).slice(1).map(Number);
@@ -250,8 +293,22 @@ assert.equal(smooth[1],largeGeometry.platformAnchors.get('ls').left.y);
 assert.equal(smooth[3],smooth[1]);
 assert.equal(smooth[5],smooth[7]);
 assert.equal(smooth[7],largeGeometry.owners.get('ls-0').firstBranch);
-const ends=largeInfra.slice(0,2).map(e=>Number(card._mapPath(e,largeGeometry).split(' ').at(-1)));
-assert.notEqual(ends[0],ends[1]); // separate WLAN connections even in the same row
+const ends=largeInfra.slice(0,2).map(e=>card._mapPath(e,largeGeometry).split(' ').slice(-2).map(Number));
+assert.notEqual(ends[0][0],ends[1][0]); // separate WLAN destination platforms
+// A published same-band cross-link remains a direct horizontal curve
+// instead of being dropped or routed through a fictitious parent.
+const sameBand=edge('ls','lx','lan'),sameBandReverse=edge('lx','ls','wlan');
+const sameBandGraph={...largeGraph,edges:[...largeEdges,sameBand,sameBandReverse]};
+const sameBandGeom=card._graphGeometry(sameBandGraph,1920,900,1);
+for(const relation of [sameBand,sameBandReverse]){
+ const path=card._mapPath(relation,sameBandGeom),points=sampleFullPath(path);
+ assert.equal((path.match(/ C /g)||[]).length,1);
+ assert(points.every((p,i)=>!i||p[0]>=points[i-1][0]-1e-6));
+ assert(points.every(p=>Math.abs(p[1]-points[0][1])<=1e-6));
+}
+assert.notEqual(card._mapPath(sameBand,sameBandGeom),card._mapPath(sameBandReverse,sameBandGeom));
+assert.equal(sameBandGraph.edges.length,largeEdges.length+2);
+
 
 const unknownGraph={full:true,componentRows:[['a']],groups:new Map([['a',['b','c']]]),
  edges:[edge('a','b',null)],rows:[['a'],['b','c']],offlineIds:new Set(),dnsServers:[]};

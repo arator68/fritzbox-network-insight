@@ -302,7 +302,6 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const dnsIds=new Set((graph.dnsServers||[]).map(row=>"dns-service:"+row.id));
     const components=new Set(componentRows.flat().filter(id=>!dnsIds.has(id)));
     const infrastructure=graph.edges.filter(e=>components.has(e.source)&&components.has(e.target));
-    const order=new Map([...components].map((id,i)=>[id,i]));
     const kind=e=>e.medium==="lan"?"lan":e.medium==="wlan"?"wlan":"unknown";
     const localEdges=new Map();
     for(const edge of graph.edges){
@@ -314,10 +313,6 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         members.get(child).add(kind(edge));
       }
     }
-    const span=e=>Math.abs(order.get(e.source)-order.get(e.target));
-    // Give each supplied infrastructure relation its own visual lane.
-    // In particular, LAN and WLAN may not share the same vertical stroke.
-    const tracks=new Map([...infrastructure].sort((a,b)=>span(b)-span(a)).map((e,i)=>[e,i]));
     const placed=new Set(),bands=[];
     const makeWing=(groups,side)=>{
       const children=[...groups.values()].flat();
@@ -369,6 +364,18 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       }
     });
     const entries=bands.flat(),wings=entries.flatMap(e=>e.wings);
+    const layout=new Map(bands.flatMap((band,index)=>band.map(e=>[e.id,{band:index,side:e.side}])));
+    const endOf=e=>{
+      const a=layout.get(e.source),b=layout.get(e.target);
+      return a.band<=b.band?b:a;
+    };
+    // Place long routes in lanes ordered by their destination side.
+    // The nearest left exit is on the leftmost lane, and vice versa.
+    // Adjacent bands need no central detour at all.
+    const tracks=new Map([...infrastructure].sort((a,b)=>{
+      const x=endOf(a),y=endOf(b);
+      return x.side-y.side||(x.side<0?x.band-y.band:y.band-x.band);
+    }).map((edge,index)=>[edge,index]));
     const centered=entries.some(e=>e.side===0);
     const wingWidth=side=>Math.max(0,...wings.filter(w=>w.side===side).map(w=>w.width));
     const leftIn=padding+wingWidth(-1)+sideGap+cardWidth;
@@ -382,13 +389,14 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       x,y,level,width:component?cardWidth:clientWidth,
       height:component?cardHeight:clientHeight,fontSize:component?15:13
     });
+    const bandBounds=[];
     let top=padding;
     bands.forEach((band,bandIndex)=>{
-      let bottom=top+cardHeight;
+      let bottom=top+cardHeight,clear=bottom;
       for(const {id,level,side,wings} of band){
         const x=side<0?leftIn-cardWidth/2:side>0?rightIn+cardWidth/2:(leftIn+rightIn)/2;
         place(id,x,top,level,true);placed.add(id);
-        const block={left:x-cardWidth/2,right:x+cardWidth/2,top,bottom:top+cardHeight,center:x,level,side};
+        const block={left:x-cardWidth/2,right:x+cardWidth/2,top,bottom:top+cardHeight,center:x,level,side,band:bandIndex};
         blocks.set(id,block);
         for(const {side:wingSide,sections} of wings){
           let edge=side===0?(wingSide<0?leftIn-cardWidth-sideGap:rightIn+cardWidth+sideGap):
@@ -410,7 +418,6 @@ class FritzNetworkInsightMapCard extends HTMLElement {
             block.bottom=Math.max(block.bottom,panelTop+panelHeight);
           });
         }
-        if(side===0)block.bottom=Math.max(block.bottom,top+cardHeight+30+tracks.size*6);
         bottom=Math.max(bottom,block.bottom);
       }
       // DNS badges are independent of topology and never get graph edges.
@@ -421,8 +428,12 @@ class FritzNetworkInsightMapCard extends HTMLElement {
           place(id,leftIn-cardWidth/2,dnsTop,band[0].level,true);
           placed.add(id);dnsTop+=cardHeight+16;
         }
-        if(dnsIds.size)bottom=Math.max(bottom,dnsTop-16);
+        if(dnsIds.size){
+          clear=Math.max(clear,dnsTop-16);
+          bottom=Math.max(bottom,clear);
+        }
       }
+      bandBounds.push({top,clear,bottom});
       top=bottom+50;
     });
     // DNS-only snapshots and configurations with two first-row components.
@@ -448,9 +459,10 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       for(const b of panels)for(const k of ["x","y","width","height"])b[k]*=zoom;
       for(const b of labels){b.x*=zoom;b.y*=zoom;}
       for(const owner of owners.values()){owner.rail*=zoom;owner.lead*=zoom;owner.firstBranch*=zoom;}
+      for(const band of bandBounds)for(const k of ["top","clear","bottom"])band[k]*=zoom;
     }
     return {full:true,width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
-      cardHeight:cardHeight*zoom,fontSize:15*zoom,positions,blocks,owners,panels,labels,tracks,
+      cardHeight:cardHeight*zoom,fontSize:15*zoom,positions,blocks,owners,panels,labels,tracks,bandBounds,
       rail:railStart*zoom,levelGap:rowGap*zoom,unit:zoom};
   }
   _graphGeometry(graph,width,height,zoom=this._mapZoom||1){
@@ -517,26 +529,65 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     }
     const index=tracks.get(edge);
     if(index!==undefined){
-      // Infrastructure paths use individual central lanes, not a joined
-      // bus that would suggest connections not supplied by the backend.
-      const rail=geometry.rail+index*22*u;
-      const upper=p.y<=q.y,pId=upper?edge.source:edge.target,qId=upper?edge.target:edge.source;
+      // Layout routing only. The backend still supplies the endpoints.
+      // Between consecutive bands use the front and back of the device
+      // platforms, with a direct vertical or gently curved connection.
+      // Only a link passing other bands needs a central transit lane.
+      const railFor=e=>geometry.rail+tracks.get(e)*22*u;
+      const upper=p.y<q.y||(p.y===q.y&&p.x<=q.x);
+      const pId=upper?edge.source:edge.target,qId=upper?edge.target:edge.source;
       const start=upper?p:q,end=upper?q:p;
-      const inward=id=>geometry.blocks.get(id).side<0?"right":geometry.blocks.get(id).side>0?"left":"front";
-      const from=anchor(pId,start,inward(pId)),to=anchor(qId,end,inward(qId));
-      const offset=(id)=>{
-        const incident=[...tracks.keys()].filter(e=>e.source===id||e.target===id);
-        return (incident.indexOf(edge)-(incident.length-1)/2)*Math.min(12,36/Math.max(1,incident.length-1))*u;
+      const sourceBand=geometry.blocks.get(pId).band,targetBand=geometry.blocks.get(qId).band;
+      const opposite=(e,id)=>e.source===id?e.target:e.source;
+      const incident=(id,down)=>{
+        const band=geometry.blocks.get(id).band;
+        return [...tracks.keys()].filter(e=>{
+          if(e.source!==id&&e.target!==id)return false;
+          const other=geometry.blocks.get(opposite(e,id)).band;
+          return down?other>band:other<band;
+        }).sort((a,b)=>{
+          const x=e=>{
+            const peer=opposite(e,id),block=geometry.blocks.get(peer);
+            return Math.abs(block.band-band)===1?geometry.positions.get(peer).x:railFor(e);
+          };
+          return x(a)-x(b)||tracks.get(a)-tracks.get(b);
+        });
       };
-      const startCentered=geometry.blocks.get(pId).side===0,endCentered=geometry.blocks.get(qId).side===0;
-      // Even endpoints in the same row get distinct horizontal lanes.
-      // Keep offsets bounded so the strokes still touch the platform.
-      const laneOffset=(index-(tracks.size-1)/2)*Math.min(7,32/Math.max(1,tracks.size-1))*u;
-      if(startCentered)from[0]+=offset(pId);else from[1]+=laneOffset;
-      if(endCentered)to[0]+=offset(qId);else to[1]+=laneOffset;
-      const fromY=startCentered?start.y+start.height+(18+index*6)*u:from[1];
-      const toY=endCentered?end.y+end.height+(18+index*6)*u:to[1];
-      return this._roundedFullMapPath([from,[from[0],fromY],[rail,fromY],[rail,toY],[to[0],toY],to],30*u);
+      const offset=(id,down)=>{
+        const edges=incident(id,down);
+        return (edges.indexOf(edge)-(edges.length-1)/2)*Math.min(16,56/Math.max(1,edges.length-1))*u;
+      };
+      const curve=(x,y,nx,ny)=>{
+        const mid=(y+ny)/2;
+        return " C "+[x,mid,nx,mid,nx,ny].join(" ");
+      };
+      const line=(x,y)=>" L "+x+" "+y;
+      if(sourceBand===targetBand){
+        const from=anchor(pId,start,"right"),to=anchor(qId,end,"left");
+        const peers=[...tracks.keys()].filter(e=>
+          (e.source===pId&&e.target===qId)||(e.source===qId&&e.target===pId));
+        const shift=(peers.indexOf(edge)-(peers.length-1)/2)*Math.min(10,24/Math.max(1,peers.length-1))*u;
+        from[1]+=shift;to[1]+=shift;
+        const mid=(from[0]+to[0])/2;
+        return "M "+from.join(" ")+" C "+[mid,from[1],mid,to[1],...to].join(" ");
+      }
+      const from=anchor(pId,start,"front"),to=anchor(qId,end,"back");
+      from[0]+=offset(pId,true);to[0]+=offset(qId,false);
+      // Fan out below the upper cards and any independent DNS badge.
+      // All departing lines use the same bend height so their order is
+      // preserved instead of producing reversed U-shaped crossings.
+      const bounds=geometry.bandBounds,clear=bounds[sourceBand].clear+8*u;
+      const fanY=clear+(bounds[sourceBand+1].top-clear)*.64;
+      let path="M "+from.join(" ")+line(from[0],clear);
+      if(targetBand===sourceBand+1){
+        return path+curve(from[0],clear,to[0],fanY)+line(...to);
+      }
+      const rail=railFor(edge);
+      // Start the final bend as soon as the preceding infrastructure
+      // cards are clear, rather than making a sharp last-minute turn.
+      const approach=bounds[targetBand-1].clear+8*u,entry=end.y-8*u;
+      return path+curve(from[0],clear,rail,fanY)+line(rail,approach)
+        +curve(rail,approach,to[0],entry)+line(...to);
     }
     // Defensive rendering of a future supplied edge outside a group.
     // Do not synthesize missing relationships.
