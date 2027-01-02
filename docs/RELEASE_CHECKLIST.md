@@ -1,26 +1,25 @@
-# Release checklist – 0.10.0
+# Release checklist – 0.10.1
 
-Status: **Published stable release** (2027-01-01). [Previous 0.9.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/c827ef5f058b12b1867856d832c0ed9282b54cc9/docs/RELEASE_CHECKLIST.md).
+Status: **Published stable release** (2027-01-02). [Previous 0.10.0 checklist](https://github.com/arator68/fritzbox-network-insight/blob/8b4360532cb2cd43e93e380ab8d7c87eccf95bbb/docs/RELEASE_CHECKLIST.md).
 
 ## Scope
 
-- Published stable baseline: 0.9.0 (main at `c827ef5f058b12b1867856d832c0ed9282b54cc9`).
-- Freeze develop at `ac525b1f79e62585d15a52e0ccae672fe14c528a` (0.10.0-dev.2687), including PRs #159, #160, #162, #163, #164, #165 and #166.
-- Include the optional embedded map, verified SNMP switch attachments, bounded LLDP/FDB reads, TP-Link port mapping, repeater uplink refinement, and conservative virtual AVM segment handling.
-- Keep existing identity and evidence rules; make no claim of complete physical topology. Issue #153 remains open pending reporter feedback on the latest development version.
+- Published stable baseline: 0.10.0 (main at `f59a580d96b8ab4de8ee93cae69c0c436b28ed3b`).
+- Freeze develop at `8b4360532cb2cd43e93e380ab8d7c87eccf95bbb` (0.11.0-dev.2706); same source tree as tested fix branch 0.11.0-dev.2705. Include only PR #170, stable version/documentation metadata, and this release record.
+- Exclude PR #169 (interactive full-network map). No changes to frontend, polling, dependencies, registered entity IDs or device identity rules beyond the narrowly verified LLDP port MAC match.
+- Preserve the distinction between historical LLDP neighbor evidence, FDB reachability, and AVM Mesh observations. No inferred aliases or physical cable claims from FDB alone.
 
 ## Validation and release gates
 
-- [x] Maintainer requested release preparation on 2027-01-01.
-- [x] Exact develop head: Validate [2687](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763258) (Python and JavaScript checks, unit tests, Hassfest and dev artifact), [HACS Validation 746](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763270) and [Codacy Security Scan 43](https://github.com/arator68/fritzbox-network-insight/actions/runs/52976763170) succeeded.
-- [x] Reporter of #161 confirmed 0.10.0-dev.2685: T1500G-8T under SG3428X-M2, repeater below T1500G-8T without redundant upstream line, PS5 at port 1, and 28 and 8 ports in Switch Monitor. Issue closed.
-- [x] Request latest dev test from reporter of #153 on 2027-01-01; confirmation still pending.
-- [x] Exact candidate `d8dab93f9511950d7833b86226c983e9baccc886`: branch/PR Validate 2692/2693 and HACS Validation 752/753 passed; 1,053 tests passed; Hassfest duplicate-translation warnings eliminated.
-- [x] Maintainer's practical acceptance recorded in [PR #167](https://github.com/arator68/fritzbox-network-insight/pull/167): holographic overview (7 infrastructure components, 66 end devices, 0 unassigned), repeater detail views, SG3428 Switch Monitor (28 ports, 9 active, LLDP desktop at port 9) and empty filtered Core log. The on-disk manifest, backup, independent registry comparison and separate classic/embedded layout checks were not independently documented.
-- [x] PR #167 merged into main at `f59a580d96b8ab4de8ee93cae69c0c436b28ed3b`; identical tree to candidate. [Validate 2694](https://github.com/arator68/fritzbox-network-insight/actions/runs/53152060780) and [HACS Validation 754](https://github.com/arator68/fritzbox-network-insight/actions/runs/53152060756) passed.
-- [x] Manual [Validate 2695](https://github.com/arator68/fritzbox-network-insight/actions/runs/53152159827) succeeded. Verified matching tag and uploaded ZIP (1030522 bytes; GitHub-reported `sha256:406d21b8bb0fc8ca3ac4f8afdedf1ab247fc9cf96dae2f91276b88693a175c1b`).
-- [x] Published [0.10.0](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.10.0) at 2027-01-01T14:33:14Z and verified Latest, non-draft/non-prerelease status.
-- [ ] Verify Marketplace discovery and update without pre-releases, then restart.
-- [ ] Back-merge stable changes into develop and advance the development base to 0.11.0-dev.1; post-release synchronization PR prepared.
+- [x] Maintainer requested 0.10.1 release preparation on 2027-01-02.
+- [x] PR #170 passed [Validate 2704](https://github.com/arator68/fritzbox-network-insight/actions/runs/53183736730), [HACS Validation 763](https://github.com/arator68/fritzbox-network-insight/actions/runs/53183736734) and [Codacy Security Scan 47](https://github.com/arator68/fritzbox-network-insight/actions/runs/53183736777): 1,060 tests including seven new LLDP regression tests and the existing #153/#161 suites.
+- [x] Maintainer tested 0.11.0-dev.2705 in the existing Home Assistant installation after a restart without manual discovery: wired repeater correctly found by LLDP with port 24 and measured switch-port speed, separate downstream switch on port 2 shown with FDB reachability and measured switch-port speed once its observations were complete, correct existing map. No separate clean-install or exhaustive registry comparison is claimed.
+- [x] Develop merge [Validate 2706](https://github.com/arator68/fritzbox-network-insight/actions/runs/53189576433), [HACS Validation 764](https://github.com/arator68/fritzbox-network-insight/actions/runs/53189576423), and [Codacy Security Scan 48](https://github.com/arator68/fritzbox-network-insight/actions/runs/53189576438) succeeded.
+- [x] Exact stable candidate [Validate 2708](https://github.com/arator68/fritzbox-network-insight/actions/runs/53263717413), [HACS 767](https://github.com/arator68/fritzbox-network-insight/actions/runs/53263717414), [PR Validate 2709](https://github.com/arator68/fritzbox-network-insight/actions/runs/53263731299), and [PR HACS 768](https://github.com/arator68/fritzbox-network-insight/actions/runs/53263731224) succeeded (1,060 tests). Candidate artifact 18450873988 was created from the exact stable candidate. Maintainer explicitly approved direct release based on the functionally identical tested dev.2705 build; no separate stable candidate runtime test claimed.
+- [x] Merge [PR #171](https://github.com/arator68/fritzbox-network-insight/pull/171) to main. Main commit `ac8bc82d22e84bab6114a442794adbcd8dc07489` has zero file differences from the validated candidate. [Validate 2710](https://github.com/arator68/fritzbox-network-insight/actions/runs/53264052319) and [HACS 769](https://github.com/arator68/fritzbox-network-insight/actions/runs/53264052291) succeeded.
+- [x] Manual [Validate 2711](https://github.com/arator68/fritzbox-network-insight/actions/runs/53264204417) succeeded on main with stable_version 0.10.1. Tag 0.10.1 resolves to the same validated commit; the draft editor showed the attached `fritzbox_network_insight.zip` (1010 KB) and regular Latest selected.
+- [x] Published the regular [latest release 0.10.1](https://github.com/arator68/fritzbox-network-insight/releases/tag/0.10.1) on 2027-01-02 at 08:09 CET; GitHub confirmed Latest and the validated commit.
+- [ ] Verify Marketplace discovery, installation, restart and runtime logs of the published package.
+- [ ] Back-merge stable changes into develop with the 0.11.0-dev.1 manifest and documentation links restored (post-release sync PR).
 
-Independent clean-install and exhaustive registry comparisons are not yet documented. No resolution of issue #153 is asserted. Marketplace verification of the published package and reporter feedback remain pending.
+The practical fix was verified on the maintainer's existing installation. No separate 0.10.1 candidate runtime/log check has yet been documented. No new resolution of #153 is asserted. The new map remains separate.
