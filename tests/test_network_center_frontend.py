@@ -91,31 +91,96 @@ card._data={network_center:{schema_version:1,nodes:allNodes,component_ids:comps,
 const before=JSON.stringify(card._data),gg=card._mapGraph(card._view()),geom=card._graphGeometry(gg,1000,800,1);
 assert.deepEqual(Array.from(gg.edges),links);
 assert.equal(geom.positions.size,allNodes.length);
-assert.equal(geom.positions.get('s').y,geom.positions.get('w').y);
+// The infrastructure stays in a central backbone; each supplied row
+// has two visual wings without changing ownership or edges.
 assert(geom.positions.get('s').x<geom.positions.get('w').x);
+assert(geom.positions.get('s').y===geom.positions.get('w').y);
 assert(geom.positions.get('r').y<geom.positions.get('s').y);
 assert(geom.positions.get('t').y>geom.positions.get('s').y);
+assert(geom.positions.get('r').y<geom.positions.get('t').y);
 for(const [owner,ids] of Object.entries(groupMembers)){
- const block=geom.blocks.get(owner);
+ const root=geom.positions.get(owner),block=geom.blocks.get(owner);
  for(const id of ids){
-  const pos=geom.positions.get(id);
-  assert(pos.y>geom.positions.get(owner).y+geom.cardHeight);
-  assert(pos.x-geom.cardWidth/2>=block.left&&pos.x+geom.cardWidth/2<=block.right);
-  assert(pos.y+geom.cardHeight<=block.bottom);
+  const pos=geom.positions.get(id),placement=geom.owners.get(id);
+  assert.equal(placement.id,owner);
+  assert.equal(placement.medium,links.find(e=>e.source===owner&&e.target===id).medium);
+  const panel=geom.panels.find(p=>p.owner===owner&&p.medium===placement.medium);
+  assert(placement.side>0?pos.x-pos.width/2>root.x+root.width/2:pos.x+pos.width/2<root.x-root.width/2);
+  assert(pos.x-pos.width/2>=panel.x&&pos.x+pos.width/2<=panel.x+panel.width);
+  assert(pos.y>=panel.y&&pos.y+pos.height<=panel.y+panel.height);
+  assert(pos.y+pos.height<=block.bottom);
+  assert(pos.width<root.width&&pos.height<root.height);
  }
 }
-for(const [id,p] of geom.positions)for(const [other,q] of geom.positions){
- if(id===other)continue;
- assert(Math.abs(p.x-q.x)>=geom.cardWidth||Math.abs(p.y-q.y)>=geom.cardHeight,'overlapping cards '+id+'/'+other);
+function verifyFullGeometry(geom,links,infra){
+for(const [id,p] of geom.positions){
+ assert(p.x-p.width/2>=0&&p.x+p.width/2<=geom.width&&p.y>=0&&p.y+p.height<=geom.height);
+ for(const [other,q] of geom.positions){
+  if(id===other)continue;
+  assert(Math.abs(p.x-q.x)>=(p.width+q.width)/2||
+   p.y+p.height<=q.y||q.y+q.height<=p.y,'overlapping cards '+id+'/'+other);
+ }
 }
-const localLane=(e)=>card._mapCardPath(e,geom).match(/ L ([\d.]+) [\d.]+ V /)[1];
-assert.notEqual(localLane(links[4]),localLane(links[5])); // different media
-assert.notEqual(localLane(links[4]),localLane(links[12])); // different groups
-for(const e of links)assert(card._mapPath(e,geom).startsWith('M '));
-assert.equal(geom.labels.length,2);
+for(const a of geom.panels)for(const b of geom.panels)if(a!==b){
+ assert(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y,'overlapping media panels');
+}
+const leftOfBackbone=Math.max(0,...geom.panels.filter(p=>geom.blocks.get(p.owner).side<0).map(p=>p.x+p.width));
+const rightOfBackbone=Math.min(geom.width,...geom.panels.filter(p=>geom.blocks.get(p.owner).side>0).map(p=>p.x));
+for(const e of links){
+ const path=card._mapPath(e,geom);
+ assert(path.startsWith('M '));assert(path.includes(' Q '));
+ // Sample the real quadratic/line drawing routes rather than only testing
+ // endpoints: no relation may traverse an unrelated device's rectangle.
+ let from;
+ const check=(x,y)=>{
+  assert(Number.isFinite(x)&&Number.isFinite(y));
+  if(infra.includes(e))assert(x>leftOfBackbone&&x<rightOfBackbone,'infrastructure crosses clients');
+  for(const [id,p] of geom.positions){
+   if(id===e.source||id===e.target)continue;
+   assert(!(x>p.x-p.width/2+1&&x<p.x+p.width/2-1&&y>p.y+1&&y<p.y+p.height-1),
+    'path crosses unrelated card '+e.source+'/'+e.target+'/'+id);
+  }
+ };
+ for(const match of path.matchAll(/([MLQ])\s*([^MLQ]*)/g)){
+  const nums=match[2].trim().split(/\s+/).map(Number);
+  const to=nums.slice(-2);
+  if(match[1]==='M')check(...to);
+  else{
+   const samples=Math.ceil((Math.hypot(to[0]-from[0],to[1]-from[1])+20)/4);
+   for(let i=0;i<=samples;i++){
+    const t=i/samples,v=1-t;
+    const point=match[1]==='Q'?[v*v*from[0]+2*v*t*nums[0]+t*t*to[0],v*v*from[1]+2*v*t*nums[1]+t*t*to[1]]
+     :[v*from[0]+t*to[0],v*from[1]+t*to[1]];
+    check(...point);
+   }
+  }
+  from=to;
+ }
+}
+}
+verifyFullGeometry(geom,links,infra);
+assert.notEqual(geom.owners.get('r1').rail,geom.owners.get('r2').rail);
+assert.notEqual(geom.owners.get('r1').lead,geom.owners.get('r2').lead);
+assert.equal(geom.labels.filter(label=>!label.medium).length,2);
+assert(!geom.owners.has('loose')&&!geom.owners.has('off'));
+assert(geom.labels.some(label=>label.medium==='lan')&&geom.labels.some(label=>label.medium==='wlan'));
+const scaled=card._graphGeometry(gg,1000,800,.5);
+assert.equal(scaled.width,geom.width*.5);
+assert.equal(scaled.positions.get('r1').width,geom.positions.get('r1').width*.5);
+assert.equal(scaled.owners.get('r1').rail,geom.owners.get('r1').rail*.5);
 assert.equal(JSON.stringify(card._data),before);
 const markup=card._mapHtml(card._view());
-assert(markup.includes('fnc-full-group-panel'));
+assert(markup.includes('fnc-full-group-panel" data-medium="lan"'));
+assert(markup.includes('fnc-full-group-panel" data-medium="wlan"'));
+assert(markup.includes('data-full-edge-type="infrastructure"'));
+assert(markup.includes('data-full-edge-type="client"'));
+assert(markup.includes('data-full-merged="client:wlan"'));
+assert(markup.includes('data-full-merged="infrastructure:lan"'));
+const union=card._mergedFullMapPaths(gg,geom);
+assert(union['client:wlan'].includes(' Q '));
+assert(union['client:lan']);
+assert.equal(union['client:unknown'],'');
+assert.equal(gg.edges.length,links.length);
 assert(markup.includes('fnc-full-legend'));
 assert(!markup.includes('data-halo-edge')); // no stacked glows
 assert(markup.includes('class="lan" data-edge-index="0"'));
@@ -127,6 +192,43 @@ card._highlightFullMapNode(fakeRoot,'r1');
 for(let i=0;i<links.length;i++)assert.equal(elements[i].flags['fnc-full-active'],links[i].target==='r1');
 card._highlightFullMapNode(fakeRoot,null);
 assert(elements.every(e=>!e.flags['fnc-full-muted']));
+// A realistic large LAN/WLAN layout with seven infrastructure nodes,
+// 60 assigned end devices, six loose/offline nodes, and a DNS service.
+const largeIds=['lr','lf','lk','ls','lx','lw','lt'];
+const largeRows=[[largeIds[0]],largeIds.slice(1,5),largeIds.slice(5)];
+const sizes=[17,12,11,5,1,14,0];
+const largeInfra=[[0,1,'wlan'],[0,2,'wlan'],[0,3,'lan'],[0,4,'lan'],[3,5,'lan'],[3,6,'lan']]
+ .map(([a,b,m])=>edge(largeIds[a],largeIds[b],m));
+const largeEdges=[...largeInfra],largeGroups=new Map();
+for(const [i,id] of largeIds.entries()){
+ const members=[];
+ for(let j=0;j<sizes[i];j++){
+  const child=id+'-'+j,medium=(i===0?j===0:[3,4,6].includes(i))?'lan':'wlan';
+  members.push(child);
+  // A reversed published edge must still render the same association.
+  largeEdges.push(j%2?edge(child,id,medium):edge(id,child,medium));
+ }
+ largeGroups.set(id,members);
+}
+const largeLoose=['unknown-device','off1','off2','off3','off4','off5'];
+const largeGraph={full:true,componentRows:largeRows,groups:largeGroups,edges:largeEdges,
+ rows:[...largeRows,...largeGroups.values(),largeLoose],offlineIds:new Set(largeLoose.slice(1)),
+ dnsServers:[{id:'dns'}]};
+const largeGeometry=card._graphGeometry(largeGraph,1920,900,1);
+assert.equal(largeGeometry.positions.size,74); // 73 devices + independent DNS badge
+assert(largeGeometry.width>largeGeometry.height); // suited to landscape display
+assert(largeGeometry.owners.get('lr-0').medium==='lan');
+assert(largeGeometry.owners.get('lr-1').medium==='wlan');
+assert(largeGeometry.positions.has('dns-service:dns'));
+assert(!largeGeometry.owners.has('dns-service:dns'));
+verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+const unknownGraph={full:true,componentRows:[['a']],groups:new Map([['a',['b','c']]]),
+ edges:[edge('a','b',null)],rows:[['a'],['b','c']],offlineIds:new Set(),dnsServers:[]};
+const unknownGeom=card._graphGeometry(unknownGraph,800,400,1);
+assert.equal(unknownGeom.owners.get('b').medium,'unknown');
+assert.equal(unknownGeom.owners.get('c').medium,'unknown');
+assert.equal(unknownGraph.edges.length,1); // no edge fabricated for c
+assert(card._mergedFullMapPaths(unknownGraph,unknownGeom)['client:unknown']);
 card._data=originalData;
 // Mock native scroll geometry: zoom is anchored to the point under the cursor.
 const handlers={},canvas={style:{}},stage={style:{},querySelector:()=>canvas,
