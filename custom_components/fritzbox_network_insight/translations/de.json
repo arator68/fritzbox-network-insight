@@ -176,6 +176,63 @@
       "router_fritz_os": {
         "name": "FRITZ!OS"
       },
+      "router_wan_access_type": {
+        "name": "Anschlussart"
+      },
+      "router_physical_link_status": {
+        "name": "Physischer WAN-Verbindungsstatus"
+      },
+      "router_device_uptime": {
+        "name": "Router-Betriebszeit"
+      },
+      "router_dsl_status": {
+        "name": "DSL-Status"
+      },
+      "router_dsl_download_sync": {
+        "name": "DSL-Synchronisation Download"
+      },
+      "router_dsl_upload_sync": {
+        "name": "DSL-Synchronisation Upload"
+      },
+      "router_dsl_download_attainable": {
+        "name": "DSL-Leitungskapazität Download"
+      },
+      "router_dsl_upload_attainable": {
+        "name": "DSL-Leitungskapazität Upload"
+      },
+      "router_dsl_download_snr_margin": {
+        "name": "DSL-Störabstand Download"
+      },
+      "router_dsl_upload_snr_margin": {
+        "name": "DSL-Störabstand Upload"
+      },
+      "router_dsl_download_attenuation": {
+        "name": "DSL-Leitungsdämpfung Download"
+      },
+      "router_dsl_upload_attenuation": {
+        "name": "DSL-Leitungsdämpfung Upload"
+      },
+      "router_dsl_crc_errors": {
+        "name": "DSL-CRC-Fehler (lokal)"
+      },
+      "router_dsl_remote_crc_errors": {
+        "name": "DSL-CRC-Fehler (Gegenstelle)"
+      },
+      "router_dsl_fec_errors": {
+        "name": "DSL-FEC-Fehler (lokal)"
+      },
+      "router_dsl_remote_fec_errors": {
+        "name": "DSL-FEC-Fehler (Gegenstelle)"
+      },
+      "router_dsl_retrains": {
+        "name": "DSL-Neusynchronisationen"
+      },
+      "router_dsl_errored_seconds": {
+        "name": "DSL-Fehlersekunden"
+      },
+      "router_dsl_severely_errored_seconds": {
+        "name": "DSL-Schwerfehlersekunden"
+      },
       "discovery_timestamp": {
         "name": "Letzte Geräteerkennung"
       },

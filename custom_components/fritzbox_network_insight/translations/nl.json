@@ -176,6 +176,63 @@
       "router_fritz_os": {
         "name": "FRITZ!OS"
       },
+      "router_wan_access_type": {
+        "name": "WAN-toegangstype"
+      },
+      "router_physical_link_status": {
+        "name": "Status fysieke WAN-verbinding"
+      },
+      "router_device_uptime": {
+        "name": "Bedrijfstijd router"
+      },
+      "router_dsl_status": {
+        "name": "DSL-status"
+      },
+      "router_dsl_download_sync": {
+        "name": "DSL-synchronisatiesnelheid download"
+      },
+      "router_dsl_upload_sync": {
+        "name": "DSL-synchronisatiesnelheid upload"
+      },
+      "router_dsl_download_attainable": {
+        "name": "Haalbare DSL-downloadsnelheid"
+      },
+      "router_dsl_upload_attainable": {
+        "name": "Haalbare DSL-uploadsnelheid"
+      },
+      "router_dsl_download_snr_margin": {
+        "name": "DSL-ruismarge download"
+      },
+      "router_dsl_upload_snr_margin": {
+        "name": "DSL-ruismarge upload"
+      },
+      "router_dsl_download_attenuation": {
+        "name": "DSL-lijndemping download"
+      },
+      "router_dsl_upload_attenuation": {
+        "name": "DSL-lijndemping upload"
+      },
+      "router_dsl_crc_errors": {
+        "name": "DSL-CRC-fouten (lokaal)"
+      },
+      "router_dsl_remote_crc_errors": {
+        "name": "DSL-CRC-fouten (extern)"
+      },
+      "router_dsl_fec_errors": {
+        "name": "DSL-FEC-fouten (lokaal)"
+      },
+      "router_dsl_remote_fec_errors": {
+        "name": "DSL-FEC-fouten (extern)"
+      },
+      "router_dsl_retrains": {
+        "name": "DSL-hersynchronisaties"
+      },
+      "router_dsl_errored_seconds": {
+        "name": "DSL-foutseconden"
+      },
+      "router_dsl_severely_errored_seconds": {
+        "name": "DSL-seconden met ernstige fouten"
+      },
       "discovery_timestamp": {
         "name": "Laatste apparaatdetectie"
       },

@@ -176,6 +176,63 @@
       "router_fritz_os": {
         "name": "FRITZ!OS"
       },
+      "router_wan_access_type": {
+        "name": "Tipo di accesso WAN"
+      },
+      "router_physical_link_status": {
+        "name": "Stato del collegamento WAN fisico"
+      },
+      "router_device_uptime": {
+        "name": "Tempo di attività del router"
+      },
+      "router_dsl_status": {
+        "name": "Stato DSL"
+      },
+      "router_dsl_download_sync": {
+        "name": "Sincronizzazione DSL in download"
+      },
+      "router_dsl_upload_sync": {
+        "name": "Sincronizzazione DSL in upload"
+      },
+      "router_dsl_download_attainable": {
+        "name": "Capacità DSL in download"
+      },
+      "router_dsl_upload_attainable": {
+        "name": "Capacità DSL in upload"
+      },
+      "router_dsl_download_snr_margin": {
+        "name": "Margine di rumore DSL in download"
+      },
+      "router_dsl_upload_snr_margin": {
+        "name": "Margine di rumore DSL in upload"
+      },
+      "router_dsl_download_attenuation": {
+        "name": "Attenuazione DSL in download"
+      },
+      "router_dsl_upload_attenuation": {
+        "name": "Attenuazione DSL in upload"
+      },
+      "router_dsl_crc_errors": {
+        "name": "Errori CRC DSL (locali)"
+      },
+      "router_dsl_remote_crc_errors": {
+        "name": "Errori CRC DSL (remoti)"
+      },
+      "router_dsl_fec_errors": {
+        "name": "Errori FEC DSL (locali)"
+      },
+      "router_dsl_remote_fec_errors": {
+        "name": "Errori FEC DSL (remoti)"
+      },
+      "router_dsl_retrains": {
+        "name": "Risincronizzazioni DSL"
+      },
+      "router_dsl_errored_seconds": {
+        "name": "Secondi con errori DSL"
+      },
+      "router_dsl_severely_errored_seconds": {
+        "name": "Secondi con errori gravi DSL"
+      },
       "discovery_timestamp": {
         "name": "Ultimo rilevamento dispositivi"
       },

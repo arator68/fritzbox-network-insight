@@ -20,6 +20,26 @@ from .router_device import router_mac
 _LOGGER = logging.getLogger(__name__)
 
 # key -> (TR-064 service, action, response key, conversion, unit)
+# DSL fields are only read for an explicitly reported DSL WAN access type.
+DSL_FIELDS = {
+    "dsl_status": ("WANDSLInterfaceConfig", "GetInfo", "NewStatus", "label", None),
+    "dsl_download_sync": ("WANDSLInterfaceConfig", "GetInfo", "NewDownstreamCurrRate", "dsl_rate", "bit/s"),
+    "dsl_upload_sync": ("WANDSLInterfaceConfig", "GetInfo", "NewUpstreamCurrRate", "dsl_rate", "bit/s"),
+    "dsl_download_attainable": ("WANDSLInterfaceConfig", "GetInfo", "NewDownstreamMaxRate", "dsl_rate", "bit/s"),
+    "dsl_upload_attainable": ("WANDSLInterfaceConfig", "GetInfo", "NewUpstreamMaxRate", "dsl_rate", "bit/s"),
+    "dsl_download_snr_margin": ("WANDSLInterfaceConfig", "GetInfo", "NewDownstreamNoiseMargin", "dsl_db", "dB"),
+    "dsl_upload_snr_margin": ("WANDSLInterfaceConfig", "GetInfo", "NewUpstreamNoiseMargin", "dsl_db", "dB"),
+    "dsl_download_attenuation": ("WANDSLInterfaceConfig", "GetInfo", "NewDownstreamAttenuation", "dsl_db", "dB"),
+    "dsl_upload_attenuation": ("WANDSLInterfaceConfig", "GetInfo", "NewUpstreamAttenuation", "dsl_db", "dB"),
+    "dsl_crc_errors": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewCRCErrors", "uint32", None),
+    "dsl_remote_crc_errors": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewATUCCRCErrors", "uint32", None),
+    "dsl_fec_errors": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewFECErrors", "uint32", None),
+    "dsl_remote_fec_errors": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewATUCFECErrors", "uint32", None),
+    "dsl_retrains": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewLinkRetrain", "uint32", None),
+    "dsl_errored_seconds": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewErroredSecs", "uint32", "s"),
+    "dsl_severely_errored_seconds": ("WANDSLInterfaceConfig", "GetStatisticsTotal", "NewSeverelyErroredSecs", "uint32", "s"),
+}
+
 FIELDS = {
     "download_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_DownstreamCurrentUtilization", "mean_rate", "B/s"),
     "upload_rate": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewX_AVM-DE_UpstreamCurrentUtilization", "mean_rate", "B/s"),
@@ -30,11 +50,42 @@ FIELDS = {
     "external_ipv4": ("WANIPConnection", "GetExternalIPAddress", "NewExternalIPAddress", "ipv4", None),
     "uptime": ("WANIPConnection", "GetStatusInfo", "NewUptime", "counter", "s"),
     "fritz_os": ("DeviceInfo", "GetInfo", "NewSoftwareVersion", "text", None),
+    "wan_access_type": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewWANAccessType", "label", None),
+    "physical_link_status": ("WANCommonInterfaceConfig", "GetCommonLinkProperties", "NewPhysicalLinkStatus", "label", None),
+    "device_uptime": ("DeviceInfo", "GetInfo", "NewUpTime", "uint32", "s"),
+    **DSL_FIELDS,
 }
 
 def _valid(value: Any, kind: str) -> Any | None:
     if value is None or isinstance(value, bool):
         return None
+    if kind == "label":
+        if not isinstance(value, str):
+            return None
+        label = value.strip()
+        return label if label and len(label) <= 64 and label.lower() not in {
+            "unknown", "unavailable",
+        } else None
+    if kind in ("uint32", "dsl_rate", "dsl_db"):
+        # SOAP ui4 is an unsigned integer, not a fractional counter.
+        # Reject the maximum value as a possible sentinel for line metrics.
+        if isinstance(value, str):
+            if not (value.strip().isascii() and value.strip().isdecimal()):
+                return None
+            try:
+                value = int(value.strip())
+            except ValueError:
+                return None
+        if not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFF:
+            return None
+        if kind == "dsl_rate":
+            # TR-098 DSL payload bandwidth is reported in kbit/s.
+            return value * 1000 if 0 < value < 0xFFFFFFFF else None
+        if kind == "dsl_db":
+            # TR-098 margin/attenuation values are in tenths of a decibel.
+            # Do not publish unsigned representations of negative/sentinel values.
+            return value / 10 if value <= 0x7FFFFFFF else None
+        return value
     if kind == "mean_rate":
         if not isinstance(value, str):
             return None
@@ -62,11 +113,51 @@ def _valid(value: Any, kind: str) -> Any | None:
     value = str(value).strip()
     return value or None
 
+def _read_dsl_metrics(connection: Any) -> dict[str, Any]:
+    """Collect line values from at most two read-only requests.
+
+    An unsupported or unauthorized optional DSL action must not invalidate
+    the existing WAN metrics. Never publish line measurements while DSL is
+    not synchronized, because routers may return placeholder values then.
+    """
+    service = "WANDSLInterfaceConfig"
+    result: dict[str, Any] = {}
+    try:
+        info = connection.call_action(service, "GetInfo")
+    except Exception as err:
+        _LOGGER.debug("Optional DSL information unavailable (%s)", type(err).__name__)
+        return result
+    if not isinstance(info, dict):
+        return result
+    status = _valid(info.get("NewStatus"), "label")
+    if status is not None:
+        result["dsl_status"] = status
+    if (status is None or status.lower() != "up"
+            or info.get("NewEnable") in (False, 0, "0", "false", "False")):
+        return result
+    try:
+        statistics = connection.call_action(service, "GetStatisticsTotal")
+    except Exception as err:
+        _LOGGER.debug("Optional DSL statistics unavailable (%s)", type(err).__name__)
+        statistics = None
+    for key, (_service, action, field, kind, _unit) in DSL_FIELDS.items():
+        if key == "dsl_status":
+            continue
+        response = info if action == "GetInfo" else statistics
+        if isinstance(response, dict):
+            value = _valid(response.get(field), kind)
+            if value is not None:
+                result[key] = value
+    return result
+
+
 def read_router_metrics(connection: Any) -> dict[str, Any]:
     """Query supported actions individually; missing services never create values."""
     result: dict[str, Any] = {}
     responses: dict[tuple[str, str], dict[str, Any] | None] = {}
     for key, (service, action, field, kind, _unit) in FIELDS.items():
+        if key in DSL_FIELDS:
+            continue
         pair = (service, action)
         if pair not in responses:
             try:
@@ -137,6 +228,10 @@ def read_router_metrics(connection: Any) -> dict[str, Any]:
                 statuses.add(value.strip().lower())
     if len(statuses) == 1:
         result["wan_connection_status"] = statuses.pop()
+    # Do not probe a DSL modem merely because it is advertised or because
+    # the model has an integrated modem: it may be using Ethernet/WAN.
+    if result.get("wan_access_type", "").lower() == "dsl":
+        result.update(_read_dsl_metrics(connection))
     return result
 
 class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
@@ -170,9 +265,20 @@ class FritzBoxRouterMetricSensor(CoordinatorEntity, SensorEntity):
         elif metric in ("max_download_rate", "max_upload_rate"):
             self._attr_device_class = SensorDeviceClass.DATA_RATE
             self._attr_state_class = SensorStateClass.MEASUREMENT
-        elif metric == "uptime":
+        elif metric in ("uptime", "device_uptime"):
             self._attr_device_class = SensorDeviceClass.DURATION
             self._attr_state_class = SensorStateClass.MEASUREMENT
+        elif metric in DSL_FIELDS:
+            kind = DSL_FIELDS[metric][3]
+            if kind == "dsl_rate":
+                self._attr_device_class = SensorDeviceClass.DATA_RATE
+                self._attr_state_class = SensorStateClass.MEASUREMENT
+            elif kind == "dsl_db":
+                self._attr_state_class = SensorStateClass.MEASUREMENT
+            elif kind == "uint32":
+                if unit == "s":
+                    self._attr_device_class = SensorDeviceClass.DURATION
+                self._attr_state_class = SensorStateClass.TOTAL_INCREASING
 
     @property
     def available(self) -> bool:

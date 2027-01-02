@@ -165,6 +165,185 @@ class RouterMonitoringTests(unittest.TestCase):
         self.assertEqual(values["external_ipv4"], "198.51.100.8")
         self.assertEqual(values["uptime"], 0)
 
+    def test_device_uptime_and_wan_type_reuse_existing_actions(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        info = ("DeviceInfo", "GetInfo")
+        wan = ("WANIPConnection", "GetStatusInfo")
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "Ethernet", "NewPhysicalLinkStatus": "Up"},
+            info: {"NewUpTime": 5000, "NewSoftwareVersion": "fixture"},
+            wan: {"NewUptime": 40, "NewConnectionStatus": "Connected"},
+        })
+        values = read_router_metrics(connection)
+        self.assertEqual(values["device_uptime"], 5000)
+        self.assertEqual(values["uptime"], 40)
+        self.assertEqual(values["wan_access_type"], "Ethernet")
+        self.assertEqual(values["physical_link_status"], "Up")
+        self.assertEqual(connection.calls.count(common), 1)
+        self.assertEqual(connection.calls.count(info), 1)
+        self.assertFalse(any(service == "WANDSLInterfaceConfig"
+                             for service, _ in connection.calls))
+
+    def test_dsl_fields_and_documented_units(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        info = ("WANDSLInterfaceConfig", "GetInfo")
+        stats = ("WANDSLInterfaceConfig", "GetStatisticsTotal")
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "DSL"},
+            info: {
+                "NewEnable": True, "NewStatus": "Up",
+                "NewDownstreamCurrRate": 109328, "NewUpstreamCurrRate": "42500",
+                "NewDownstreamMaxRate": 123456, "NewUpstreamMaxRate": 50000,
+                "NewDownstreamNoiseMargin": 91, "NewUpstreamNoiseMargin": 87,
+                "NewDownstreamAttenuation": 143, "NewUpstreamAttenuation": 102,
+                "NewUpstreamPower": 0, "NewDownstreamPower": 0,
+            },
+            stats: {
+                "NewCRCErrors": 0, "NewATUCCRCErrors": 7,
+                "NewFECErrors": 123, "NewATUCFECErrors": 12,
+                "NewLinkRetrain": 2, "NewErroredSecs": 4,
+                "NewSeverelyErroredSecs": 1,
+            },
+        })
+        values = read_router_metrics(connection)
+        self.assertEqual(values, {
+            "wan_access_type": "DSL", "dsl_status": "Up",
+            "dsl_download_sync": 109328000, "dsl_upload_sync": 42500000,
+            "dsl_download_attainable": 123456000, "dsl_upload_attainable": 50000000,
+            "dsl_download_snr_margin": 9.1, "dsl_upload_snr_margin": 8.7,
+            "dsl_download_attenuation": 14.3, "dsl_upload_attenuation": 10.2,
+            "dsl_crc_errors": 0, "dsl_remote_crc_errors": 7,
+            "dsl_fec_errors": 123, "dsl_remote_fec_errors": 12,
+            "dsl_retrains": 2, "dsl_errored_seconds": 4,
+            "dsl_severely_errored_seconds": 1,
+        })
+        self.assertEqual(connection.calls.count(info), 1)
+        self.assertEqual(connection.calls.count(stats), 1)
+
+    def test_non_dsl_access_is_never_probed(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        for access in ("Cable", "Ethernet", "Fiber", None, False, "Unknown"):
+            with self.subTest(access=access):
+                connection = FakeConnection({common: {"NewWANAccessType": access}})
+                self.assertFalse(any(key.startswith("dsl_")
+                                     for key in read_router_metrics(connection)))
+                self.assertFalse(any(service == "WANDSLInterfaceConfig"
+                                     for service, _ in connection.calls))
+
+    def test_down_or_unconfirmed_dsl_never_publishes_placeholder_line_values(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        info = ("WANDSLInterfaceConfig", "GetInfo")
+        for status in ("Down", "Initializing", None, "unknown"):
+            connection = FakeConnection({
+                common: {"NewWANAccessType": "DSL"},
+                info: {"NewStatus": status, "NewDownstreamCurrRate": 100000,
+                       "NewDownstreamNoiseMargin": 0},
+            })
+            values = read_router_metrics(connection)
+            self.assertNotIn("dsl_download_sync", values)
+            self.assertNotIn("dsl_download_snr_margin", values)
+            self.assertNotIn(("WANDSLInterfaceConfig", "GetStatisticsTotal"), connection.calls)
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "DSL"},
+            info: {"NewStatus": "Up", "NewEnable": False, "NewDownstreamCurrRate": 100000},
+        })
+        self.assertNotIn("dsl_download_sync", read_router_metrics(connection))
+
+    def test_partial_invalid_dsl_values_are_not_replaced_by_zero(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        info = ("WANDSLInterfaceConfig", "GetInfo")
+        stats = ("WANDSLInterfaceConfig", "GetStatisticsTotal")
+        connection = FakeConnection({
+            common: {"NewWANAccessType": "DSL"},
+            info: {"NewStatus": "Up", "NewDownstreamCurrRate": 0,
+                   "NewUpstreamCurrRate": 123.5, "NewDownstreamNoiseMargin": 0xFFFFFFFF,
+                   "NewUpstreamNoiseMargin": True, "NewDownstreamAttenuation": "not a value",
+                   "NewUpstreamAttenuation": 0},
+            stats: {"NewCRCErrors": -1, "NewFECErrors": 0,
+                    "NewLinkRetrain": "3.5", "NewErroredSecs": 0x100000000},
+        })
+        self.assertEqual(read_router_metrics(connection), {
+            "wan_access_type": "DSL", "dsl_status": "Up",
+            "dsl_upload_attenuation": 0.0, "dsl_fec_errors": 0,
+        })
+
+    def test_optional_dsl_failure_preserves_existing_router_metrics(self):
+        common = ("WANCommonInterfaceConfig", "GetCommonLinkProperties")
+        info = ("WANDSLInterfaceConfig", "GetInfo")
+        stats = ("WANDSLInterfaceConfig", "GetStatisticsTotal")
+        for error in (RuntimeError, FritzAuthorizationError, FritzSecurityError):
+            for failing_action in (info, stats):
+                with self.subTest(error=error, failing_action=failing_action):
+                    connection = FakeConnection({
+                        common: {"NewWANAccessType": "DSL",
+                                 "NewLayer1DownstreamMaxBitRate": 100000000},
+                        info: {"NewStatus": "Up", "NewUpstreamCurrRate": 10000},
+                        stats: {"NewCRCErrors": 2},
+                        failing_action: error("fixture-secret"),
+                    })
+                    with self.assertLogs(__name__, level="DEBUG") as log:
+                        values = read_router_metrics(connection)
+                    self.assertEqual(values["max_download_rate"], 100000000)
+                    self.assertNotIn("dsl_crc_errors", values)
+                    if failing_action == stats:
+                        self.assertEqual(values["dsl_upload_sync"], 10000000)
+                    else:
+                        self.assertNotIn("dsl_upload_sync", values)
+                    self.assertFalse(any("fixture-secret" in message for message in log.output))
+
+    def test_metric_entity_identity_and_units(self):
+        from types import SimpleNamespace
+        cls = next(node for node in TREE.body if isinstance(node, ast.ClassDef)
+                   and node.name == "FritzBoxRouterMetricSensor")
+
+        class CoordinatorEntity:
+            def __init__(self, coordinator):
+                self.coordinator = coordinator
+
+            @property
+            def available(self):
+                return True
+
+        class SensorEntity:
+            pass
+
+        scope = dict(SCOPE, CoordinatorEntity=CoordinatorEntity, SensorEntity=SensorEntity,
+                     DeviceInfo=dict, DOMAIN="fritzbox_network_insight",
+                     SensorDeviceClass=SimpleNamespace(DATA_SIZE="size", DATA_RATE="rate",
+                                                       DURATION="duration"),
+                     SensorStateClass=SimpleNamespace(MEASUREMENT="measurement",
+                                                      TOTAL_INCREASING="total_increasing"))
+        exec(compile(ast.Module(body=[cls], type_ignores=[]), str(SOURCE), "exec"), scope)
+        entity_type = scope["FritzBoxRouterMetricSensor"]
+        router = SimpleNamespace(router_monitoring=SimpleNamespace(data={
+            "dsl_download_sync": 100000000, "dsl_crc_errors": 0, "device_uptime": 60,
+        }))
+        mac = "AA:BB:CC:DD:EE:FF"
+        for key, unit, state_class, value in (
+            ("dsl_download_sync", "bit/s", "measurement", 100000000),
+            ("dsl_crc_errors", None, "total_increasing", 0),
+            ("device_uptime", "s", "measurement", 60),
+            ("dsl_errored_seconds", "s", "total_increasing", None),
+        ):
+            with self.subTest(key=key):
+                entity = entity_type(router, None, mac, key)
+                self.assertEqual(entity._attr_unique_id, f"host_aabbccddeeff_router_{key}")
+                self.assertEqual(entity.entity_id, f"sensor.fritzbox_network_insight_aabbccddeeff_{key}")
+                self.assertEqual(getattr(entity, "_attr_native_unit_of_measurement", None), unit)
+                self.assertEqual(entity._attr_state_class, state_class)
+                self.assertEqual(entity.native_value, value)
+                self.assertEqual(entity.available, value is not None)
+
+    def test_new_router_translations_are_complete(self):
+        import json
+        root = SOURCE.parent
+        paths = [root / "strings.json", *sorted((root / "translations").glob("*.json"))]
+        for path in paths:
+            names = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+            for key in SCOPE["FIELDS"]:
+                with self.subTest(path=path.name, key=key):
+                    self.assertTrue(names["router_" + key]["name"])
+
 
 if __name__ == "__main__":
     unittest.main()
