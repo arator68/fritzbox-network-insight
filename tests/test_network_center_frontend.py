@@ -124,11 +124,11 @@ for(const [id,p] of geom.positions){
 for(const a of geom.panels)for(const b of geom.panels)if(a!==b){
  assert(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y,'overlapping media panels');
 }
-const leftOfBackbone=Math.max(0,...geom.panels.filter(p=>geom.blocks.get(p.owner).side<0).map(p=>p.x+p.width));
-const rightOfBackbone=Math.min(geom.width,...geom.panels.filter(p=>geom.blocks.get(p.owner).side>0).map(p=>p.x));
+const leftOfBackbone=Math.max(0,...geom.panels.filter(p=>p.side<0).map(p=>p.x+p.width));
+const rightOfBackbone=Math.min(geom.width,...geom.panels.filter(p=>p.side>0).map(p=>p.x));
 for(const e of links){
  const path=card._mapPath(e,geom);
- assert(path.startsWith('M '));assert(path.includes(' Q '));
+ assert(path.startsWith('M '));assert(path.includes(' Q ')||path.includes(' C '));
  // Sample the real quadratic/line drawing routes rather than only testing
  // endpoints: no relation may traverse an unrelated device's rectangle.
  let from;
@@ -141,7 +141,7 @@ for(const e of links){
     'path crosses unrelated card '+e.source+'/'+e.target+'/'+id);
   }
  };
- for(const match of path.matchAll(/([MLQ])\s*([^MLQ]*)/g)){
+ for(const match of path.matchAll(/([MLQC])\s*([^MLQC]*)/g)){
   const nums=match[2].trim().split(/\s+/).map(Number);
   const to=nums.slice(-2);
   if(match[1]==='M')check(...to);
@@ -150,6 +150,7 @@ for(const e of links){
    for(let i=0;i<=samples;i++){
     const t=i/samples,v=1-t;
     const point=match[1]==='Q'?[v*v*from[0]+2*v*t*nums[0]+t*t*to[0],v*v*from[1]+2*v*t*nums[1]+t*t*to[1]]
+     :match[1]==='C'?[v*v*v*from[0]+3*v*v*t*nums[0]+3*v*t*t*nums[2]+t*t*t*to[0],v*v*v*from[1]+3*v*v*t*nums[1]+3*v*t*t*nums[3]+t*t*t*to[1]]
      :[v*from[0]+t*to[0],v*from[1]+t*to[1]];
     check(...point);
    }
@@ -162,6 +163,14 @@ verifyFullGeometry(geom,links,infra);
 assert.notEqual(geom.owners.get('r1').rail,geom.owners.get('r2').rail);
 assert.notEqual(geom.owners.get('r1').lead,geom.owners.get('r2').lead);
 assert.equal(geom.labels.filter(label=>!label.medium).length,2);
+assert.equal(new Set(geom.tracks.values()).size,infra.length);
+// A nearest panel must not first rise above its platform rim then dip.
+const directEdge=links.find(e=>e.source==='t'&&e.target==='t1');
+const directPath=card._mapPath(directEdge,geom);
+const initial=directPath.match(/^M ([^ ]+) ([^ ]+) C ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)/).slice(1).map(Number);
+assert(initial[3]>=Math.min(initial[1],initial[7])&&initial[3]<=Math.max(initial[1],initial[7]));
+assert(initial[5]>=Math.min(initial[1],initial[7])&&initial[5]<=Math.max(initial[1],initial[7]));
+assert.equal(initial[7],geom.owners.get('t1').firstBranch);
 assert(!geom.owners.has('loose')&&!geom.owners.has('off'));
 assert(geom.labels.some(label=>label.medium==='lan')&&geom.labels.some(label=>label.medium==='wlan'));
 const scaled=card._graphGeometry(gg,1000,800,.5);
@@ -219,9 +228,31 @@ assert.equal(largeGeometry.positions.size,74); // 73 devices + independent DNS b
 assert(largeGeometry.width>largeGeometry.height); // suited to landscape display
 assert(largeGeometry.owners.get('lr-0').medium==='lan');
 assert(largeGeometry.owners.get('lr-1').medium==='wlan');
+assert.equal(largeGeometry.blocks.get('lr').side,0);
+assert.deepEqual(new Set(largeGroups.get('lr').map(id=>largeGeometry.owners.get(id).side)),new Set([-1,1]));
+assert.equal(new Set(largeGeometry.tracks.values()).size,largeInfra.length);
 assert(largeGeometry.positions.has('dns-service:dns'));
 assert(!largeGeometry.owners.has('dns-service:dns'));
 verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+// Simulate SVG rim coordinates from the actual holographic DOM. Both
+// the measured and fallback routes must remain clear of unrelated cards.
+largeGeometry.platformAnchors=new Map([...largeGeometry.positions].map(([id,p])=>[id,{
+ left:{x:p.x-p.width*.32,y:p.y+p.height*.48},
+ right:{x:p.x+p.width*.32,y:p.y+p.height*.48},
+ back:{x:p.x,y:p.y+p.height*.35},
+ front:{x:p.x,y:p.y+p.height*.58}
+}]));
+verifyFullGeometry(largeGeometry,largeEdges,largeInfra);
+const switchClient=largeEdges.find(e=>e.source==='ls'&&e.target==='ls-0');
+const switchPath=card._mapPath(switchClient,largeGeometry);
+const smooth=switchPath.match(/^M ([^ ]+) ([^ ]+) C ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)/).slice(1).map(Number);
+assert.equal(smooth[1],largeGeometry.platformAnchors.get('ls').left.y);
+assert.equal(smooth[3],smooth[1]);
+assert.equal(smooth[5],smooth[7]);
+assert.equal(smooth[7],largeGeometry.owners.get('ls-0').firstBranch);
+const ends=largeInfra.slice(0,2).map(e=>Number(card._mapPath(e,largeGeometry).split(' ').at(-1)));
+assert.notEqual(ends[0],ends[1]); // separate WLAN connections even in the same row
+
 const unknownGraph={full:true,componentRows:[['a']],groups:new Map([['a',['b','c']]]),
  edges:[edge('a','b',null)],rows:[['a'],['b','c']],offlineIds:new Set(),dnsServers:[]};
 const unknownGeom=card._graphGeometry(unknownGraph,800,400,1);

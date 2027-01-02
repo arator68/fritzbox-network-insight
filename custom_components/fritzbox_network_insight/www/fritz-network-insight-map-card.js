@@ -304,7 +304,7 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     const infrastructure=graph.edges.filter(e=>components.has(e.source)&&components.has(e.target));
     const order=new Map([...components].map((id,i)=>[id,i]));
     const kind=e=>e.medium==="lan"?"lan":e.medium==="wlan"?"wlan":"unknown";
-    const localEdges=new Map(),trackGroups=new Map();
+    const localEdges=new Map();
     for(const edge of graph.edges){
       for(const [owner,child] of [[edge.source,edge.target],[edge.target,edge.source]]){
         if(!components.has(owner)||components.has(child))continue;
@@ -314,25 +314,13 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         members.get(child).add(kind(edge));
       }
     }
-    for(const edge of infrastructure){
-      const upper=order.get(edge.source)<=order.get(edge.target)?edge.source:edge.target;
-      const key=JSON.stringify([upper,kind(edge)]);
-      if(!trackGroups.has(key))trackGroups.set(key,[]);
-      trackGroups.get(key).push(edge);
-    }
     const span=e=>Math.abs(order.get(e.source)-order.get(e.target));
-    const tracks=new Map();
-    [...trackGroups.values()].sort((a,b)=>Math.max(...b.map(span))-Math.max(...a.map(span)))
-      .forEach((edges,i)=>edges.forEach(e=>tracks.set(e,i)));
+    // Give each supplied infrastructure relation its own visual lane.
+    // In particular, LAN and WLAN may not share the same vertical stroke.
+    const tracks=new Map([...infrastructure].sort((a,b)=>span(b)-span(a)).map((e,i)=>[e,i]));
     const placed=new Set(),bands=[];
-    const entry=(id,level,side)=>{
-      const children=(graph.groups.get(id)||[]).filter(child=>!components.has(child)&&!placed.has(child));
-      const groups=new Map([["lan",[]],["wlan",[]],["unknown",[]]]);
-      for(const child of children){
-        const media=localEdges.get(id)?.get(child);
-        groups.get(media?.size===1?[...media][0]:"unknown").push(child);
-        placed.add(child);
-      }
+    const makeWing=(groups,side)=>{
+      const children=[...groups.values()].flat();
       const sections=[...groups].filter(([,ids])=>ids.length).map(([medium,ids])=>({medium,ids,columns:1}));
       // Allocate a bounded column count proportionally to the number of
       // clients per medium, keeping each section entirely separate.
@@ -349,20 +337,43 @@ class FritzNetworkInsightMapCard extends HTMLElement {
         section.height=46+rows*clientHeight+(rows-1)*rowGap+16;
       }
       const width=sections.reduce((sum,s)=>sum+s.width,0)+Math.max(0,sections.length-1)*gap;
-      return {id,level,side,sections,width};
+      return {side,sections,width};
+    };
+    const entry=(id,level,side,split=false)=>{
+      const children=(graph.groups.get(id)||[]).filter(child=>!components.has(child)&&!placed.has(child));
+      const groups=new Map([["lan",[]],["wlan",[]],["unknown",[]]]);
+      for(const child of children){
+        const media=localEdges.get(id)?.get(child);
+        groups.get(media?.size===1?[...media][0]:"unknown").push(child);
+        placed.add(child);
+      }
+      // A large solitary top-level component can use both wings instead
+      // of leaving half of the first band empty. Only placement changes.
+      if(split&&children.length>10){
+        const left=new Map(),right=new Map();
+        let quota=Math.floor(children.length/2);
+        for(const [medium,ids] of groups){
+          const n=Math.min(quota,ids.length);
+          left.set(medium,ids.slice(0,n));right.set(medium,ids.slice(n));quota-=n;
+        }
+        return {id,level,side:0,wings:[makeWing(left,-1),makeWing(right,1)]};
+      }
+      return {id,level,side,wings:[makeWing(groups,side)]};
     };
     componentRows.forEach((row,level)=>{
       const ids=row.filter(id=>!dnsIds.has(id));
       for(let i=0;i<ids.length;i+=2){
         // Preserve the supplied row and order; the two wings are only a
         // spatial subdivision, not an assignment of upstream parents.
-        bands.push(ids[i+1]!==undefined?[entry(ids[i],level,-1),entry(ids[i+1],level,1)]:[entry(ids[i],level,1)]);
+        bands.push(ids[i+1]!==undefined?[entry(ids[i],level,-1),entry(ids[i+1],level,1)]:[entry(ids[i],level,1,level===0&&ids.length===1)]);
       }
     });
-    const entries=bands.flat();
-    const wingWidth=side=>Math.max(0,...entries.filter(b=>b.side===side).map(b=>b.width));
+    const entries=bands.flat(),wings=entries.flatMap(e=>e.wings);
+    const centered=entries.some(e=>e.side===0);
+    const wingWidth=side=>Math.max(0,...wings.filter(w=>w.side===side).map(w=>w.width));
     const leftIn=padding+wingWidth(-1)+sideGap+cardWidth;
-    const corridorWidth=96+trackGroups.size*18,rightIn=leftIn+corridorWidth;
+    const corridorWidth=Math.max(centered?cardWidth+40:96,96+tracks.size*22),rightIn=leftIn+corridorWidth;
+    const railStart=(leftIn+rightIn-Math.max(0,tracks.size-1)*22)/2;
     const rightEdge=rightIn+cardWidth+sideGap+wingWidth(1);
     const looseCount=new Set(graph.rows.flat().filter(id=>!components.has(id)&&!dnsIds.has(id)&&!placed.has(id))).size;
     const minLooseColumns=Math.min(8,looseCount);
@@ -374,34 +385,38 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     let top=padding;
     bands.forEach((band,bandIndex)=>{
       let bottom=top+cardHeight;
-      for(const {id,level,side,sections} of band){
-        const x=side<0?leftIn-cardWidth/2:rightIn+cardWidth/2;
+      for(const {id,level,side,wings} of band){
+        const x=side<0?leftIn-cardWidth/2:side>0?rightIn+cardWidth/2:(leftIn+rightIn)/2;
         place(id,x,top,level,true);placed.add(id);
         const block={left:x-cardWidth/2,right:x+cardWidth/2,top,bottom:top+cardHeight,center:x,level,side};
         blocks.set(id,block);
-        let edge=x+side*(cardWidth/2+sideGap);
-        sections.forEach((section,index)=>{
-          const {medium,ids,columns,width:panelWidth,height:panelHeight}=section;
-          const panelTop=top+52,left=side<0?edge-panelWidth:edge;
-          const rail=edge+side*17,lead=top+40-index*15;
-          panels.push({x:left,y:panelTop,width:panelWidth,height:panelHeight,medium,owner:id});
-          labels.push({key:medium==="lan"?"holo_lan":medium==="wlan"?"holo_wlan":"holo_unknown",
-            x:edge+side*39,y:panelTop+24,medium,align:side<0?"end":"start"});
-          ids.forEach((child,i)=>{
-            const r=Math.floor(i/columns),column=i%columns;
-            place(child,edge+side*(40+clientWidth/2+column*(clientWidth+gap)),
-              panelTop+46+r*(clientHeight+rowGap),level);
-            owners.set(child,{id,medium,rail,lead,index,count:sections.length,side});
+        for(const {side:wingSide,sections} of wings){
+          let edge=side===0?(wingSide<0?leftIn-cardWidth-sideGap:rightIn+cardWidth+sideGap):
+            x+wingSide*(cardWidth/2+sideGap);
+          sections.forEach((section,index)=>{
+            const {medium,ids,columns,width:panelWidth,height:panelHeight}=section;
+            const panelTop=top+52,left=wingSide<0?edge-panelWidth:edge;
+            const rail=edge+wingSide*17,lead=top+46-index*9,firstBranch=panelTop+30;
+            panels.push({x:left,y:panelTop,width:panelWidth,height:panelHeight,medium,owner:id,side:wingSide});
+            labels.push({key:medium==="lan"?"holo_lan":medium==="wlan"?"holo_wlan":"holo_unknown",
+              x:edge+wingSide*39,y:panelTop+24,medium,align:wingSide<0?"end":"start"});
+            ids.forEach((child,i)=>{
+              const r=Math.floor(i/columns),column=i%columns;
+              place(child,edge+wingSide*(40+clientWidth/2+column*(clientWidth+gap)),
+                panelTop+46+r*(clientHeight+rowGap),level);
+              owners.set(child,{id,medium,rail,lead,firstBranch,index,count:sections.length,side:wingSide});
+            });
+            edge+=wingSide*(panelWidth+gap);
+            block.bottom=Math.max(block.bottom,panelTop+panelHeight);
           });
-          edge+=side*(panelWidth+gap);
-          block.bottom=Math.max(block.bottom,panelTop+panelHeight);
-        });
+        }
+        if(side===0)block.bottom=Math.max(block.bottom,top+cardHeight+30+tracks.size*6);
         bottom=Math.max(bottom,block.bottom);
       }
       // DNS badges are independent of topology and never get graph edges.
       // Use the opposite free infrastructure slot when possible.
       if(bandIndex===0&&band.length===1){
-        let dnsTop=top;
+        let dnsTop=top+(band[0].side===0?cardHeight*.75:0);
         for(const id of dnsIds){
           place(id,leftIn-cardWidth/2,dnsTop,band[0].level,true);
           placed.add(id);dnsTop+=cardHeight+16;
@@ -432,11 +447,11 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       for(const b of blocks.values())for(const k of ["left","right","center","top","bottom"])b[k]*=zoom;
       for(const b of panels)for(const k of ["x","y","width","height"])b[k]*=zoom;
       for(const b of labels){b.x*=zoom;b.y*=zoom;}
-      for(const owner of owners.values()){owner.rail*=zoom;owner.lead*=zoom;}
+      for(const owner of owners.values()){owner.rail*=zoom;owner.lead*=zoom;owner.firstBranch*=zoom;}
     }
     return {full:true,width:width*zoom,height:height*zoom,cardWidth:cardWidth*zoom,
       cardHeight:cardHeight*zoom,fontSize:15*zoom,positions,blocks,owners,panels,labels,tracks,
-      rail:(leftIn+48)*zoom,levelGap:rowGap*zoom,unit:zoom};
+      rail:railStart*zoom,levelGap:rowGap*zoom,unit:zoom};
   }
   _graphGeometry(graph,width,height,zoom=this._mapZoom||1){
     if(this._selectedComponent)return this._detailMapGeometry(graph.rows,width,height,zoom);
@@ -471,31 +486,57 @@ class FritzNetworkInsightMapCard extends HTMLElement {
       const measured=geometry.platformAnchors?.get(id)?.[side];
       if(measured)return [measured.x,measured.y];
       const holo=this.config?.map_layout==="holographic";
-      return side==="back"?[pos.x,pos.y]:[pos.x+(side==="left"?-1:1)*pos.width*(holo ? .33 : .5),pos.y+pos.height*(holo ? .39 : .5)];
+      if(side==="back")return [pos.x,pos.y];
+      if(side==="front")return [pos.x,pos.y+pos.height*(holo ? .48 : 1)];
+      return [pos.x+(side==="left"?-1:1)*pos.width*(holo ? .33 : .5),pos.y+pos.height*(holo ? .39 : .5)];
     };
     if(owner){
       const rootId=owner.id,childId=rootId===edge.source?edge.target:edge.source;
       const root=geometry.positions.get(rootId),child=geometry.positions.get(childId);
       const from=anchor(rootId,root,owner.side<0?"left":"right"),to=anchor(childId,child,"back");
-      // The three media leave through separate header corridors. Each
-      // group's horizontal branches are above its own client row.
+      // Nearest panel: take the direct, smooth route to its first
+      // branch. No upward detour to an unnecessary header corridor.
       from[1]+=((owner.count-1)/2-owner.index)*8*u;
-      const exit=root.x+owner.side*(root.width/2+(owner.count-owner.index)*19*u);
       const branch=child.y-16*u;
-      return this._roundedFullMapPath([from,[exit,from[1]],[exit,owner.lead],
-        [owner.rail,owner.lead],[owner.rail,branch],[child.x,branch],[child.x,child.y],to],16*u);
+      if(owner.index===0){
+        const mid=(from[0]+owner.rail)/2;
+        const first=[owner.rail,owner.firstBranch];
+        const curve="M "+from.join(" ")+" C "+[mid,from[1],mid,first[1],...first].join(" ");
+        const rest=this._roundedFullMapPath([first,[owner.rail,branch],[child.x,branch],[child.x,child.y],to],16*u);
+        return curve+rest.slice(("M "+first.join(" ")).length);
+      }
+      // Farther media use their own header corridor, clear of the
+      // nearer panel and its client cards.
+      const exit=root.x+owner.side*(root.width/2+(owner.count-owner.index)*19*u);
+      const mid=(from[0]+exit)/2;
+      const start=[exit,owner.lead];
+      const curve="M "+from.join(" ")+" C "+[mid,from[1],mid,start[1],...start].join(" ");
+      const rest=this._roundedFullMapPath([start,[owner.rail,owner.lead],[owner.rail,branch],
+        [child.x,branch],[child.x,child.y],to],16*u);
+      return curve+rest.slice(("M "+start.join(" ")).length);
     }
     const index=tracks.get(edge);
     if(index!==undefined){
-      // Infrastructure paths stay inside the central corridor, never on a
-      // client wing. All supplied cross-links survive.
-      const rail=geometry.rail+index*18*u;
+      // Infrastructure paths use individual central lanes, not a joined
+      // bus that would suggest connections not supplied by the backend.
+      const rail=geometry.rail+index*22*u;
       const upper=p.y<=q.y,pId=upper?edge.source:edge.target,qId=upper?edge.target:edge.source;
-      const inward=id=>geometry.blocks.get(id).side<0?"right":"left";
-      const from=anchor(pId,upper?p:q,inward(pId)),to=anchor(qId,upper?q:p,inward(qId));
-      const separation=(edge.medium==="lan"?-7:edge.medium==="wlan"?7:0)*u;
-      from[1]+=separation;to[1]+=separation;
-      return this._roundedFullMapPath([from,[rail,from[1]],[rail,to[1]],to],30*u);
+      const start=upper?p:q,end=upper?q:p;
+      const inward=id=>geometry.blocks.get(id).side<0?"right":geometry.blocks.get(id).side>0?"left":"front";
+      const from=anchor(pId,start,inward(pId)),to=anchor(qId,end,inward(qId));
+      const offset=(id)=>{
+        const incident=[...tracks.keys()].filter(e=>e.source===id||e.target===id);
+        return (incident.indexOf(edge)-(incident.length-1)/2)*Math.min(12,36/Math.max(1,incident.length-1))*u;
+      };
+      const startCentered=geometry.blocks.get(pId).side===0,endCentered=geometry.blocks.get(qId).side===0;
+      // Even endpoints in the same row get distinct horizontal lanes.
+      // Keep offsets bounded so the strokes still touch the platform.
+      const laneOffset=(index-(tracks.size-1)/2)*Math.min(7,32/Math.max(1,tracks.size-1))*u;
+      if(startCentered)from[0]+=offset(pId);else from[1]+=laneOffset;
+      if(endCentered)to[0]+=offset(qId);else to[1]+=laneOffset;
+      const fromY=startCentered?start.y+start.height+(18+index*6)*u:from[1];
+      const toY=endCentered?end.y+end.height+(18+index*6)*u:to[1];
+      return this._roundedFullMapPath([from,[from[0],fromY],[rail,fromY],[rail,toY],[to[0],toY],to],30*u);
     }
     // Defensive rendering of a future supplied edge outside a group.
     // Do not synthesize missing relationships.
@@ -619,14 +660,15 @@ class FritzNetworkInsightMapCard extends HTMLElement {
     return result;
   }
   _mergedFullMapPaths(graph,geometry){
-    // Share visual strokes within each medium and role. Draw each common
-    // bus only once, so multiple dashed WLAN paths cannot fill their gaps.
-    // Individual backend edge paths still exist for selection and tooltips.
+    // Client panels share strokes per medium; distinct infrastructure
+    // relations retain their own paths even where they run in parallel.
     const result={};
-    for(const role of ["infrastructure","client"]){
-      const edges=graph.edges.filter(e=>geometry.tracks.has(e)===(role==="infrastructure"));
-      for(const [medium,d] of Object.entries(this._mergedHolographicPaths({edges},geometry)))
-        result[role+":"+medium]=d;
+    const clients=graph.edges.filter(e=>!geometry.tracks.has(e));
+    for(const [medium,d] of Object.entries(this._mergedHolographicPaths({edges:clients},geometry)))
+      result["client:"+medium]=d;
+    for(const medium of ["lan","wlan","unknown"]){
+      result["infrastructure:"+medium]=graph.edges.filter(e=>geometry.tracks.has(e)&&
+        (["lan","wlan"].includes(e.medium)?e.medium:"unknown")===medium).map(e=>this._mapPath(e,geometry)).join(" ");
     }
     return result;
   }
